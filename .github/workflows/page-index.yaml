@@ -1,0 +1,92 @@
+name: Page index
+
+# Refreshes the `pages` index behind the "general pages" part of site search by crawling the
+# production origin with the SelfCrawler indexer. The indexer checks the crawl before writing,
+# so a broken crawl fails this run and leaves the index alone.
+# See architecture/search/page-search.md and architecture/runbooks/refresh-page-index.md.
+
+on:
+  schedule:
+    - cron: "0 11 * * 1" # Mondays 11:00 UTC, after the nightly E2E slot
+  workflow_dispatch: # run by hand after a deploy that changes page text
+
+permissions:
+  contents: read
+  id-token: write # federated sign-in to Azure; no secret is stored
+
+concurrency:
+  group: page-index
+  cancel-in-progress: false
+
+jobs:
+  index:
+    # Windows, like CI-SERVER, which already builds the solution there; Chrome is preinstalled
+    runs-on: windows-latest
+    # The environment holds AZURE_CLIENT_ID and AZURE_TENANT_ID and deploys from main only. The
+    # identity's federated credential names this environment, and its only role is Search
+    # Index Data Contributor on the m4d Search service (the pages index and nothing else).
+    environment: page-index
+    timeout-minutes: 30
+
+    env:
+      M4D_CRAWL_ROOT: https://msc4dnc.azurewebsites.net # www is behind Cloudflare Bot Fight Mode
+      M4D_CRAWL_HEADLESS: "true"
+      DOTNET_CLI_TELEMETRY_OPTOUT: 1
+      # M4D_CRAWL_OUTPUT is set on each test step: the runner context (runner.temp) isn't
+      # available in job-level env, and a workflow that uses it there doesn't run at all
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.x"
+
+      - name: Build
+        run: dotnet build SelfCrawler/SelfCrawler.csproj
+
+      # Selenium Manager fetches the ChromeDriver that matches this Chrome; if the browser fails
+      # to start, this shows what was installed
+      - name: Show Chrome version
+        shell: pwsh
+        run: (Get-Item "C:\Program Files\Google\Chrome\Application\chrome.exe").VersionInfo.ProductVersion
+
+      # Crawl before signing in to Azure: the sign-in rests on GitHub's OIDC token, which lasts
+      # only minutes, too short to cover a build and a crawl. Crawl needs no Azure access. It
+      # runs the checks that don't need the index, and saves a crawl that passes to
+      # M4D_CRAWL_OUTPUT (one that fails goes beside it as SearchIndex.rejected.json, and the
+      # run stops). TreatNoTestsAsError fails the step if the filter ever matches no test.
+      - name: Crawl
+        run: dotnet test SelfCrawler/SelfCrawler.csproj --no-build --filter "FullyQualifiedName=SelfCrawler.Indexer.Crawl" --logger "console;verbosity=detailed" -- RunConfiguration.TreatNoTestsAsError=true
+        env:
+          M4D_CRAWL_OUTPUT: ${{ runner.temp }}/page-index/SearchIndex.json
+
+      - name: Sign in to Azure
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          # The identity has no role on the subscription, only on the m4d Search service
+          allow-no-subscriptions: true
+
+      # Reads the saved crawl, runs every check (including the 90% one against the index), then
+      # uploads it and deletes pages that have gone. It doesn't start Chrome. The indexer's
+      # DefaultAzureCredential uses the Azure CLI sign-in from the step above.
+      - name: Update the index
+        run: dotnet test SelfCrawler/SelfCrawler.csproj --no-build --filter "FullyQualifiedName=SelfCrawler.Indexer.LoadAndStore" --logger "console;verbosity=detailed" -- RunConfiguration.TreatNoTestsAsError=true
+        env:
+          M4D_CRAWL_OUTPUT: ${{ runner.temp }}/page-index/SearchIndex.json
+
+      # The crawl that was indexed (SearchIndex.json), or the one the checks rejected
+      # (SearchIndex.rejected.json, plus a .nobody.txt file if pages lacked #body-content).
+      # A saved SearchIndex.json can be restored with Indexer.LoadAndStore.
+      - name: Upload the crawl
+        uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: page-index
+          path: ${{ runner.temp }}/page-index/
+          if-no-files-found: warn
+          retention-days: 90

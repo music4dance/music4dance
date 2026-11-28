@@ -9,6 +9,11 @@ Re-crawls the site's content pages and replaces the `pages` index on `m4d.search
 which backs the "general pages" section of `/search`. Why it works this way, and the checks it
 runs before writing, are in [search/page-search](../search/page-search.md).
 
+The **Page index** GitHub workflow (`.github/workflows/page-index.yaml`) does this every
+Monday. To refresh sooner, run it by hand: Actions, Page index, Run workflow. The steps below
+are for running the crawl locally, when the workflow can't run or to test a change to the
+crawler.
+
 ## When to use
 
 - After a deploy that changes the text of a content page (About, FAQ, a dance style page and so on)

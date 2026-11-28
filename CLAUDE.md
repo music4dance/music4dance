@@ -10,7 +10,10 @@ Web app matching music to competitive/social ballroom dance styles based on mete
   - `DanceLib/` — domain models and business logic
   - `m4d/` — web app (controllers, views, config)
   - `m4dModels/` — data models and EF context
-  - `SelfCrawler/` — manual-only web crawling tests (never run in CI)
+  - `SelfCrawler/` — manual-only web crawling tests. Never run them as part of a routine local
+    test run or a CI check; run them only when explicitly asked. Some of them write to the live
+    `pages` search index. (The weekly Page index workflow, `.github/workflows/page-index.yaml`,
+    runs the indexer against production on its own; nothing else should run them automatically.)
 - **Frontend**: Vue 3 + TypeScript, Vite, Vitest, Bootstrap 5 + SCSS
 - **Package manager**: Yarn (not npm)
 

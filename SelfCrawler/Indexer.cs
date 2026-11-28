@@ -289,9 +289,12 @@ public class Indexer : IDisposable
     private static SearchClient CreateSearchClient(string id = "pages")
     {
         var endpoint = new Uri(@"https://m4d.search.windows.net");
-        var credential = new DefaultAzureCredential();
+        // Never a managed identity: GitHub's Windows runners are Azure VMs, so the IMDS probe
+        // can answer there (or fail without falling through) instead of reaching the Azure CLI
+        // sign-in the Page index workflow leaves behind. Locally this changes nothing.
+        var credential = new DefaultAzureCredential(
+            new DefaultAzureCredentialOptions { ExcludeManagedIdentityCredential = true });
 
-        // Create a client
         return new SearchClient(endpoint, id, credential);
     }
 }

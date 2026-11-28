@@ -1,10 +1,10 @@
 # Page index automation
 
 **Type:** Plan
-**Status:** Partially implemented (PR 1, the indexer changes, built 2026-11-26)
-**Last verified:** 2026-11-26
-**Code:** `SelfCrawler/Indexer.cs`, `SelfCrawler/Crawler.cs`, `.github/workflows/` (new
-`page-index.yaml`)
+**Status:** Partially implemented (the indexer changes, 2026-11-26; the Azure setup,
+2026-11-27; the workflow, 2026-11-28; waiting on the first run)
+**Last verified:** 2026-11-28
+**Code:** `SelfCrawler/Indexer.cs`, `SelfCrawler/Crawler.cs`, `.github/workflows/page-index.yaml`
 
 Refresh the `pages` index behind site search on a schedule, instead of a person running the
 `SelfCrawler` indexer by hand ([runbooks/refresh-page-index](../runbooks/refresh-page-index.md)).
@@ -62,7 +62,20 @@ The original design:
 | Delete removed pages | After uploading, list every key in the index (`Search("*")`, select `Url`) and `DeleteDocuments` the ones the crawl didn't produce. |
 | Sanity checks before any write | Abort, writing nothing, if: the crawl found fewer than 90% as many pages as the index holds; any page has empty `Content`; any title looks like an error or challenge page (`Error`, `Just a moment`, `Sign in`); or any page fell back to `<body>`. A bad crawl then leaves yesterday's index in place, so adding deletion can't empty the index. |
 
-### 2. The workflow (`.github/workflows/page-index.yaml`)
+### 2. The workflow (`.github/workflows/page-index.yaml`): built
+
+Built from the sketch below, with these changes. It runs on `windows-latest`, like CI-SERVER,
+which already builds the solution there, rather than on Linux. In place of one
+`CrawlAndStore` step, it runs `Indexer.Crawl` first and `Indexer.LoadAndStore` after signing
+in to Azure, because the federated sign-in lasts only minutes, too short to cover a build and a
+crawl. A test filter that matches nothing fails the step. A step prints the runner's Chrome
+version, to help when the browser fails to start. The run has a 30-minute timeout and never
+overlaps another run. The output goes to a folder, and the whole
+folder is uploaded, so a rejected crawl (`.rejected.json`, `.nobody.txt`) is kept as well as
+an accepted one. As-built details are in
+[ci-cd-and-release](../infrastructure/ci-cd-and-release.md#page-index).
+
+The original sketch:
 
 ```yaml
 name: Page index
@@ -110,13 +123,16 @@ this is the only workflow that runs a SelfCrawler test, and it runs only that on
 If `SelfCrawler` turns out not to build or run on Linux, use `windows-latest`, which also has
 Chrome.
 
-`SelfCrawler` references the `Selenium.WebDriver.ChromeDriver` package, which ships a fixed
-ChromeDriver version, and a driver only works with the matching Chrome. If the runner's Chrome
-is a different version, the first run fails at startup. Then either drop the package and let
-Selenium Manager fetch the right driver (as the manual runbook already assumes), or install the
-matching Chrome with `browser-actions/setup-chrome`.
+`SelfCrawler` used to reference the `Selenium.WebDriver.ChromeDriver` package, which ships a
+fixed ChromeDriver version, and a driver only works with the matching Chrome. The runner's
+Chrome updates every few weeks, so the job would have broken whenever the two drifted apart.
+PR 2 dropped the package: Selenium Manager (part of `Selenium.WebDriver`) now fetches the
+driver that matches whatever Chrome is installed, on the runner and locally.
 
-### 3. Azure setup (one-off, no cost)
+### 3. Azure setup (one-off, no cost): done
+
+Done on 2026-11-27 as described here: the identity, its federated credential and role, and the
+`page-index` environment limited to `main`, with its two variables.
 
 The client and tenant ids aren't secrets, so they go in the environment's
 variables and no secret is stored anywhere.
@@ -161,9 +177,10 @@ token.
 1. PR 1: the indexer changes in section 1. **Built.** Then run `CrawlAndStore` by hand against
    `msc4dnc.azurewebsites.net` once, to delete the two stale documents and add the two missing
    dance pages.
-2. Azure setup and the GitHub environment (section 3).
-3. PR 2: the workflow. Trigger it by hand, check the artifact and a live search, then leave the
-   schedule on.
+2. Azure setup and the GitHub environment (section 3). **Done.**
+3. PR 2: the workflow. **Built.** Once it's merged, trigger it by hand (Actions, Page index,
+   Run workflow), check the artifact and a live search, then leave the schedule on. That first
+   run replaces the by-hand `CrawlAndStore` in step 1.
 4. Fold this plan into [search/page-search](../search/page-search.md), turn
    [runbooks/refresh-page-index](../runbooks/refresh-page-index.md) into "run the workflow" (with
    the local crawl as the fallback), update the GitHub-has-no-Azure-access row in

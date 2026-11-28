@@ -2,9 +2,10 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-11-07
+**Last verified:** 2026-11-28
 **Code:** `.github/workflows/ci-server.yaml`, `.github/workflows/ci-client.yaml`,
-`.github/workflows/dco.yml`, `.github/workflows/e2e.yaml`, `azure-pipelines.yml`,
+`.github/workflows/dco.yml`, `.github/workflows/e2e.yaml`, `.github/workflows/page-index.yaml`,
+`azure-pipelines.yml`,
 `scripts/verify-line-endings.ps1`
 
 How a change gets from a pull request to the test site and then to production: which checks run
@@ -18,9 +19,9 @@ in [runbooks/deploy](../runbooks/deploy.md). This doc doesn't repeat them.
 | | GitHub Actions | Azure DevOps |
 | --- | --- | --- |
 | Definition | `.github/workflows/*` | `azure-pipelines.yml` (the only pipeline file) |
-| Job | Build, lint, test, sign-off check, nightly e2e | Build and deploy to `m4d-test` or `msc4dnc` |
-| Runs | Automatically on PRs and pushes to `main`; e2e nightly | Manually, with runtime parameters |
-| Touches Azure | No. No secrets, no service connections | Yes, through the `m4d-release` service connection |
+| Job | Build, lint, test, sign-off check, nightly e2e, weekly page index | Build and deploy to `m4d-test` or `msc4dnc` |
+| Runs | Automatically on PRs and pushes to `main`; e2e nightly; page index weekly | Manually, with runtime parameters |
+| Touches Azure | Only the Page index workflow, through a keyless federated credential whose one role is writing the `pages` search index. No secrets, no service connections | Yes, through the `m4d-release` service connection |
 
 The two are not linked. GitHub checks never deploy, and the Azure pipeline doesn't look at
 GitHub check results or run any tests itself.
@@ -33,6 +34,7 @@ GitHub check results or run any tests itself.
 | CI-CLIENT | `ci-client.yaml` | PR to `main`, push to `main`, manual | `ubuntu-latest` | Line endings; `yarn lint:ci`; `yarn build` (which includes type-check); `yarn run test:ci` |
 | DCO | `dco.yml` | PR to `main`, manual | `ubuntu-latest` | Every commit in the PR has a `Signed-off-by:` trailer |
 | E2E | `e2e.yaml` | Nightly at 10:00 UTC, manual | `ubuntu-latest` | Playwright suite against `m4d.Sandbox` |
+| Page index | `page-index.yaml` | Mondays at 11:00 UTC, manual | `windows-latest` | Not a check: crawls the production origin and refreshes the `pages` search index |
 
 ### CI-SERVER
 
@@ -42,8 +44,8 @@ GitHub check results or run any tests itself.
   which appear when a CVE is published against an unchanged dependency, can't fail an unrelated
   PR at build time.
 - **Tests.** Runs every test project in `music4dance.sln` except `SelfCrawler`, which needs a
-  browser and the live site and is manual-only. Results are written as `.trx` to `./TestResults`
-  but aren't uploaded or published.
+  browser and the live site. (The Page index workflow runs one `SelfCrawler` test, the
+  indexer.) Results are written as `.trx` to `./TestResults` but aren't uploaded or published.
 - Runs on Windows. The client is not built here; the server build doesn't need it.
 
 ### CI-CLIENT
@@ -96,6 +98,35 @@ the run if `check-activity` errored, or said to run and `playwright` didn't succ
 deliberately not a PR check yet. See
 [playwright-e2e-testing](../dev-testing/playwright-e2e-testing.md) for the suite and the
 promotion plan.
+
+### Page index
+
+Runs the `SelfCrawler` indexer against `https://msc4dnc.azurewebsites.net`, headless, to
+refresh the `pages` index behind site search. It runs in two steps, with the Azure sign-in
+between them: `Indexer.Crawl` crawls and saves the JSON without Azure access, then
+`Indexer.LoadAndStore` checks it against the index and updates the index. The sign-in rests on
+GitHub's OIDC token, which lasts only minutes, so it comes after the build and the crawl rather
+than before. The checks run before anything is written, so a broken crawl fails the run and
+leaves the index as it was. Both test steps pass `RunConfiguration.TreatNoTestsAsError=true`,
+so a renamed test fails the run instead of matching nothing and passing. The crawl
+(or the rejected crawl) is uploaded as the `page-index` artifact for 90 days. How the index and
+the checks work is in [search/page-search](../search/page-search.md); running it by hand is in
+[runbooks/refresh-page-index](../runbooks/refresh-page-index.md).
+
+- **Azure access.** The job runs in the `page-index` GitHub environment, which can deploy from
+  `main` only and holds two variables (not secrets), `AZURE_CLIENT_ID` and `AZURE_TENANT_ID`.
+  `azure/login` exchanges the job's OIDC token for the user-assigned managed identity
+  `m4d-page-indexer` (resource group `m4d-Web`), whose federated credential accepts only
+  `repo:music4dance/music4dance:environment:page-index`. Its one role is Search Index Data
+  Contributor on the Free tier `m4d` Search service, which holds only the `pages` index, so it
+  can't reach the song indexes, the database or the App Service. It signs in with
+  `allow-no-subscriptions`, since it has no subscription role.
+- **Failures.** GitHub emails whoever last changed the workflow's schedule when a scheduled run
+  fails. Selenium Manager fetches the ChromeDriver that matches the runner's Chrome (no driver
+  package is pinned); if Chrome fails to start, the Chrome version step shows what was there.
+- **The schedule can stop.** GitHub disables scheduled workflows in a public repository after 60
+  days with no repository activity, and says so only by email. Re-enable it from the Actions
+  tab.
 
 ### Other automation (repository settings, no workflow file)
 
@@ -213,6 +244,7 @@ deployed", and the record of what's live is the Azure DevOps run history.
 - 2026-09 (#294): `yarn lint:ci` gate in CI-CLIENT.
 - 2026-09 (#295): `-warnaserror` in CI-SERVER, with restore split out.
 - 2026-10-01: This doc created.
+- 2026-11-28: Page index workflow, GitHub's first (and only) Azure access.
 
 ## Related
 

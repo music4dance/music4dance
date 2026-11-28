@@ -2,16 +2,17 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-11-26
+**Last verified:** 2026-11-28
 **Code:** `m4d/APIControllers/SearchController.cs`, `m4dModels/PageSearch.cs`,
 `m4dModels/PageIndexSync.cs`, `SelfCrawler/Indexer.cs`, `SelfCrawler/Crawler.cs`, `m4d/ClientApp/src/pages/search/`,
 `m4d/Views/Home/SiteMap.cshtml`, `m4d/ViewModels/SiteMapInfo.cs`
 
 The "general pages" section of the site search: free-text search over the site's own content
 pages (dance pages, About, FAQ and so on), as opposed to the song library. Its index is built
-offline by a Selenium crawler in `SelfCrawler` and is refreshed only when someone runs that
-crawler (see [runbooks/refresh-page-index](../runbooks/refresh-page-index.md)). The plan for
-refreshing it automatically is [plans/page-index-automation](../plans/page-index-automation.md).
+offline by a Selenium crawler in `SelfCrawler`. The weekly Page index GitHub workflow runs that
+crawler against production ([ci-cd-and-release](../infrastructure/ci-cd-and-release.md#page-index)),
+and it can also be run by hand ([runbooks/refresh-page-index](../runbooks/refresh-page-index.md)).
+The rollout is tracked in [plans/page-index-automation](../plans/page-index-automation.md).
 
 ## Where it shows up
 
@@ -128,14 +129,17 @@ live site instead.
 
 **What makes the index go stale.** Static page text changes with a deploy; dance descriptions
 and links are edited in the database (`PATCH api/dances/{id}`, see
-[dance-domain-model](../dances/dance-domain-model.md)) and change without a deploy; adding a dance
-or a site-map entry adds a page. None of these update the index until the crawler runs again.
+[dance-domain-model](../dances/dance-domain-model.md)) and change without a deploy; adding a
+dance or a site-map entry adds a page. None of these update the index until the crawler runs
+again: normally the next Monday's workflow run (GitHub stops a schedule after 60 days without
+repository activity).
 
 ## Known issues
 
-- **Nothing refreshes the index on its own.** A crawl on 2026-11-26 found two dance pages
-  (Pattern, Triple Two) missing from search, and two stale documents (`song_holidaymusic`, and
-  `dances_tango-=OPballroom=CP` from an old key encoding) that the next `CrawlAndStore` deletes.
+- **The index is out of date until the workflow first runs.** A crawl on 2026-11-26 found two
+  dance pages (Pattern, Triple Two) missing from search, and two stale documents
+  (`song_holidaymusic`, and `dances_tango-=OPballroom=CP` from an old key encoding) that the
+  first refresh deletes.
 - **The query isn't URL-encoded** in `PageResults.vue` (nor in `PostResults.vue` and
   `HelpResults.vue`): a search containing `&` or `#` is cut short.
 - **`Server: Test SelfCrawler` runs the whole project**, which crawls three times
@@ -144,8 +148,8 @@ or a site-map entry adds a page. None of these update the index until the crawle
 
 ## Future improvements
 
-- Refresh the index on a schedule without a person running it:
-  [plans/page-index-automation](../plans/page-index-automation.md).
+- Fold [plans/page-index-automation](../plans/page-index-automation.md) into this doc once the
+  workflow has run.
 - URL-encode the query in the three search-result components.
 
 ## History
@@ -158,6 +162,7 @@ or a site-map entry adds a page. None of these update the index until the crawle
   environment variables, headless mode, a tagged user agent, checks before writing, stale
   pages deleted, failures fail the test (PR 1 of
   [plans/page-index-automation](../plans/page-index-automation.md)).
+- 2026-11-28: The weekly Page index workflow (PR 2 of the plan).
 
 ## Related
 
