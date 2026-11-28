@@ -1,0 +1,73 @@
+name: Page index
+
+# Refreshes the `pages` index behind the "general pages" part of site search by crawling the
+# production origin with the SelfCrawler indexer. The indexer checks the crawl before writing,
+# so a broken crawl fails this run and leaves the index alone.
+# See architecture/search/page-search.md and architecture/runbooks/refresh-page-index.md.
+
+on:
+  schedule:
+    - cron: "0 11 * * 1" # Mondays 11:00 UTC, after the nightly E2E slot
+  workflow_dispatch: # run by hand after a deploy that changes page text
+
+permissions:
+  contents: read
+  id-token: write # federated sign-in to Azure; no secret is stored
+
+concurrency:
+  group: page-index
+  cancel-in-progress: false
+
+jobs:
+  index:
+    # Windows, like CI-SERVER, which already builds the solution there; Chrome is preinstalled
+    runs-on: windows-latest
+    # The environment holds AZURE_CLIENT_ID and AZURE_TENANT_ID and deploys from main only. The
+    # identity's federated credential names this environment, and its only role is Search
+    # Index Data Contributor on the m4d Search service (the pages index and nothing else).
+    environment: page-index
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.x"
+
+      - name: Sign in to Azure
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          # The identity has no role on the subscription, only on the m4d Search service
+          allow-no-subscriptions: true
+
+      # The Selenium.WebDriver.ChromeDriver package pins a driver version; when the runner's
+      # Chrome doesn't match it, the crawler fails at startup. This makes that easy to see.
+      - name: Show Chrome version
+        shell: pwsh
+        run: (Get-Item "C:\Program Files\Google\Chrome\Application\chrome.exe").VersionInfo.ProductVersion
+
+      # The indexer's DefaultAzureCredential uses the Azure CLI sign-in from the step above
+      - name: Crawl and index
+        run: dotnet test SelfCrawler/SelfCrawler.csproj --filter "FullyQualifiedName~Indexer.CrawlAndStore" --logger "console;verbosity=detailed"
+        env:
+          M4D_CRAWL_ROOT: https://msc4dnc.azurewebsites.net # www is behind Cloudflare Bot Fight Mode
+          M4D_CRAWL_HEADLESS: "true"
+          M4D_CRAWL_OUTPUT: ${{ runner.temp }}/page-index/SearchIndex.json
+          DOTNET_CLI_TELEMETRY_OPTOUT: 1
+
+      # The crawl that was indexed (SearchIndex.json), or the one the checks rejected
+      # (SearchIndex.rejected.json, plus SearchIndex.nobody.txt if pages lacked #body-content).
+      # A saved SearchIndex.json can be restored with Indexer.LoadAndStore.
+      - name: Upload the crawl
+        uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: page-index
+          path: ${{ runner.temp }}/page-index/
+          if-no-files-found: warn
+          retention-days: 90
