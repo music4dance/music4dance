@@ -28,6 +28,12 @@ jobs:
     environment: page-index
     timeout-minutes: 30
 
+    env:
+      M4D_CRAWL_ROOT: https://msc4dnc.azurewebsites.net # www is behind Cloudflare Bot Fight Mode
+      M4D_CRAWL_HEADLESS: "true"
+      M4D_CRAWL_OUTPUT: ${{ runner.temp }}/page-index/SearchIndex.json
+      DOTNET_CLI_TELEMETRY_OPTOUT: 1
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -37,6 +43,23 @@ jobs:
         with:
           dotnet-version: "10.x"
 
+      - name: Build
+        run: dotnet build SelfCrawler/SelfCrawler.csproj
+
+      # Selenium Manager fetches the ChromeDriver that matches this Chrome; if the browser fails
+      # to start, this shows what was installed
+      - name: Show Chrome version
+        shell: pwsh
+        run: (Get-Item "C:\Program Files\Google\Chrome\Application\chrome.exe").VersionInfo.ProductVersion
+
+      # Crawl before signing in to Azure: the sign-in rests on GitHub's OIDC token, which lasts
+      # only minutes, too short to cover a build and a crawl. Crawl needs no Azure access. It
+      # runs the checks that don't need the index, and saves a crawl that passes to
+      # M4D_CRAWL_OUTPUT (one that fails goes beside it as SearchIndex.rejected.json, and the
+      # run stops). TreatNoTestsAsError fails the step if the filter ever matches no test.
+      - name: Crawl
+        run: dotnet test SelfCrawler/SelfCrawler.csproj --no-build --filter "FullyQualifiedName=SelfCrawler.Indexer.Crawl" --logger "console;verbosity=detailed" -- RunConfiguration.TreatNoTestsAsError=true
+
       - name: Sign in to Azure
         uses: azure/login@v2
         with:
@@ -45,23 +68,14 @@ jobs:
           # The identity has no role on the subscription, only on the m4d Search service
           allow-no-subscriptions: true
 
-      # The Selenium.WebDriver.ChromeDriver package pins a driver version; when the runner's
-      # Chrome doesn't match it, the crawler fails at startup. This makes that easy to see.
-      - name: Show Chrome version
-        shell: pwsh
-        run: (Get-Item "C:\Program Files\Google\Chrome\Application\chrome.exe").VersionInfo.ProductVersion
-
-      # The indexer's DefaultAzureCredential uses the Azure CLI sign-in from the step above
-      - name: Crawl and index
-        run: dotnet test SelfCrawler/SelfCrawler.csproj --filter "FullyQualifiedName~Indexer.CrawlAndStore" --logger "console;verbosity=detailed"
-        env:
-          M4D_CRAWL_ROOT: https://msc4dnc.azurewebsites.net # www is behind Cloudflare Bot Fight Mode
-          M4D_CRAWL_HEADLESS: "true"
-          M4D_CRAWL_OUTPUT: ${{ runner.temp }}/page-index/SearchIndex.json
-          DOTNET_CLI_TELEMETRY_OPTOUT: 1
+      # Reads the saved crawl, runs every check (including the 90% one against the index), then
+      # uploads it and deletes pages that have gone. It doesn't start Chrome. The indexer's
+      # DefaultAzureCredential uses the Azure CLI sign-in from the step above.
+      - name: Update the index
+        run: dotnet test SelfCrawler/SelfCrawler.csproj --no-build --filter "FullyQualifiedName=SelfCrawler.Indexer.LoadAndStore" --logger "console;verbosity=detailed" -- RunConfiguration.TreatNoTestsAsError=true
 
       # The crawl that was indexed (SearchIndex.json), or the one the checks rejected
-      # (SearchIndex.rejected.json, plus SearchIndex.nobody.txt if pages lacked #body-content).
+      # (SearchIndex.rejected.json, plus a .nobody.txt file if pages lacked #body-content).
       # A saved SearchIndex.json can be restored with Indexer.LoadAndStore.
       - name: Upload the crawl
         uses: actions/upload-artifact@v4

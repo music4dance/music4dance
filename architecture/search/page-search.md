@@ -139,7 +139,7 @@ repository activity).
 - **The index is out of date until the workflow first runs.** A crawl on 2026-11-26 found two
   dance pages (Pattern, Triple Two) missing from search, and two stale documents
   (`song_holidaymusic`, and `dances_tango-=OPballroom=CP` from an old key encoding) that the
-  first `CrawlAndStore` deletes.
+  first refresh deletes.
 - **The query isn't URL-encoded** in `PageResults.vue` (nor in `PostResults.vue` and
   `HelpResults.vue`): a search containing `&` or `#` is cut short.
 - **`Server: Test SelfCrawler` runs the whole project**, which crawls three times

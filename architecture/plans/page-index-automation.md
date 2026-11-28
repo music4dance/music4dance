@@ -65,9 +65,12 @@ The original design:
 ### 2. The workflow (`.github/workflows/page-index.yaml`): built
 
 Built from the sketch below, with these changes. It runs on `windows-latest`, like CI-SERVER,
-which already builds the solution there, rather than on Linux. A step prints the runner's Chrome
-version, to help when the browser fails to start. The run has a
-30-minute timeout and never overlaps another run. The output goes to a folder, and the whole
+which already builds the solution there, rather than on Linux. In place of one
+`CrawlAndStore` step, it runs `Indexer.Crawl` first and `Indexer.LoadAndStore` after signing
+in to Azure, because the federated sign-in lasts only minutes, too short to cover a build and a
+crawl. A test filter that matches nothing fails the step. A step prints the runner's Chrome
+version, to help when the browser fails to start. The run has a 30-minute timeout and never
+overlaps another run. The output goes to a folder, and the whole
 folder is uploaded, so a rejected crawl (`.rejected.json`, `.nobody.txt`) is kept as well as
 an accepted one. As-built details are in
 [ci-cd-and-release](../infrastructure/ci-cd-and-release.md#page-index).

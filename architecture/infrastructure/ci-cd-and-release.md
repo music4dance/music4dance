@@ -101,9 +101,14 @@ promotion plan.
 
 ### Page index
 
-Runs `Indexer.CrawlAndStore` from `SelfCrawler` against `https://msc4dnc.azurewebsites.net`,
-headless, to refresh the `pages` index behind site search. The indexer checks the crawl before
-writing anything, so a broken crawl fails the run and leaves the index as it was. The crawl
+Runs the `SelfCrawler` indexer against `https://msc4dnc.azurewebsites.net`, headless, to
+refresh the `pages` index behind site search. It runs in two steps, with the Azure sign-in
+between them: `Indexer.Crawl` crawls and saves the JSON without Azure access, then
+`Indexer.LoadAndStore` checks it against the index and updates the index. The sign-in rests on
+GitHub's OIDC token, which lasts only minutes, so it comes after the build and the crawl rather
+than before. The checks run before anything is written, so a broken crawl fails the run and
+leaves the index as it was. Both test steps pass `RunConfiguration.TreatNoTestsAsError=true`,
+so a renamed test fails the run instead of matching nothing and passing. The crawl
 (or the rejected crawl) is uploaded as the `page-index` artifact for 90 days. How the index and
 the checks work is in [search/page-search](../search/page-search.md); running it by hand is in
 [runbooks/refresh-page-index](../runbooks/refresh-page-index.md).

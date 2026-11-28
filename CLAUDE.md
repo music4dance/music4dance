@@ -12,7 +12,7 @@ Web app matching music to competitive/social ballroom dance styles based on mete
   - `m4dModels/` — data models and EF context
   - `SelfCrawler/` — web crawling tests, run by hand and never as CI checks. The one exception
     is the weekly Page index workflow (`.github/workflows/page-index.yaml`), which runs only
-    `Indexer.CrawlAndStore` against production.
+    the indexer (`Indexer.Crawl`, then `Indexer.LoadAndStore`) against production.
 - **Frontend**: Vue 3 + TypeScript, Vite, Vitest, Bootstrap 5 + SCSS
 - **Package manager**: Yarn (not npm)
 
@@ -116,7 +116,7 @@ and `dotnet build` invocations when you need a from-scratch build.
 | ----------------------------- | ---------------------------------------- |
 | Server tests (no SelfCrawler) | VS Code task: `Server: Test`             |
 | Full suite                    | VS Code task: `Test All`                 |
-| SelfCrawler (manual only)     | VS Code task: `Server: Test SelfCrawler` |
+| SelfCrawler (manual)          | VS Code task: `Server: Test SelfCrawler` |
 
 **Warning**: Running `runTests` without specifying files uses VS Code test explorer and discovers SelfCrawler, causing spurious Selenium failures. Always use the tasks above, or specify explicit `.ts` file paths for client tests.
 
