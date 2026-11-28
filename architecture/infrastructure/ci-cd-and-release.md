@@ -44,8 +44,8 @@ GitHub check results or run any tests itself.
   which appear when a CVE is published against an unchanged dependency, can't fail an unrelated
   PR at build time.
 - **Tests.** Runs every test project in `music4dance.sln` except `SelfCrawler`, which needs a
-  browser and the live site. (The Page index workflow runs one `SelfCrawler` test, the indexer.) Results are written as `.trx` to `./TestResults`
-  but aren't uploaded or published.
+  browser and the live site. (The Page index workflow runs one `SelfCrawler` test, the
+  indexer.) Results are written as `.trx` to `./TestResults` but aren't uploaded or published.
 - Runs on Windows. The client is not built here; the server build doesn't need it.
 
 ### CI-CLIENT
@@ -117,8 +117,11 @@ the checks work is in [search/page-search](../search/page-search.md); running it
   can't reach the song indexes, the database or the App Service. It signs in with
   `allow-no-subscriptions`, since it has no subscription role.
 - **Failures.** GitHub emails whoever last changed the workflow's schedule when a scheduled run
-  fails. If the run fails at startup, check the Chrome version step against the pinned
-  `Selenium.WebDriver.ChromeDriver` package.
+  fails. Selenium Manager fetches the ChromeDriver that matches the runner's Chrome (no driver
+  package is pinned); if Chrome fails to start, the Chrome version step shows what was there.
+- **The schedule can stop.** GitHub disables scheduled workflows in a public repository after 60
+  days with no repository activity, and says so only by email. Re-enable it from the Actions
+  tab.
 
 ### Other automation (repository settings, no workflow file)
 

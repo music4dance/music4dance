@@ -129,9 +129,10 @@ live site instead.
 
 **What makes the index go stale.** Static page text changes with a deploy; dance descriptions
 and links are edited in the database (`PATCH api/dances/{id}`, see
-[dance-domain-model](../dances/dance-domain-model.md)) and change without a deploy; adding a dance
-or a site-map entry adds a page. None of these update the index until the crawler runs again: at the latest, the next
-Monday's workflow run.
+[dance-domain-model](../dances/dance-domain-model.md)) and change without a deploy; adding a
+dance or a site-map entry adds a page. None of these update the index until the crawler runs
+again: normally the next Monday's workflow run (GitHub stops a schedule after 60 days without
+repository activity).
 
 ## Known issues
 

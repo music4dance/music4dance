@@ -176,7 +176,7 @@ into `runbooks/` as its area is consolidated.
 | Shared-id ownership: give each shared id to the song it belongs to | Partially implemented: Sort out ids (per card and per page) shipped 2026-11; bulk task, bad-id report and telling a missing track from a failed lookup next | [plans/shared-id-ownership](plans/shared-id-ownership.md) |
 | Dance family voting next steps | Proposed | [plans/dance-family-voting-next](plans/dance-family-voting-next.md) |
 | Update message beyond one App Service plan (App Config / Blob) | Partially implemented: persisted, shared file within a plan shipped 2026-10-25 | [plans/persistent-update-message](plans/persistent-update-message.md) |
-| Page index automation: run the `SelfCrawler` indexer weekly from GitHub Actions against the origin, with a keyless credential scoped to the `pages` service, plus deletion and sanity checks | Partially implemented: indexer changes built 2026-11-26; workflow and Azure setup done 2026-11-28; waiting on the first run, then fold | [plans/page-index-automation](plans/page-index-automation.md) |
+| Page index automation: run the `SelfCrawler` indexer weekly from GitHub Actions against the origin, with a keyless credential scoped to the `pages` service, plus deletion and sanity checks | Partially implemented: indexer changes built 2026-11-26; Azure setup done 2026-11-27; workflow built 2026-11-28; waiting on the first run, then fold | [plans/page-index-automation](plans/page-index-automation.md) |
 
 ## Coverage gaps
 

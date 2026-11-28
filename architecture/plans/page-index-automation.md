@@ -1,8 +1,8 @@
 # Page index automation
 
 **Type:** Plan
-**Status:** Partially implemented (the indexer changes, 2026-11-26; the workflow and Azure
-setup, 2026-11-28; waiting on the first run)
+**Status:** Partially implemented (the indexer changes, 2026-11-26; the Azure setup,
+2026-11-27; the workflow, 2026-11-28; waiting on the first run)
 **Last verified:** 2026-11-28
 **Code:** `SelfCrawler/Indexer.cs`, `SelfCrawler/Crawler.cs`, `.github/workflows/page-index.yaml`
 
@@ -66,7 +66,7 @@ The original design:
 
 Built from the sketch below, with these changes. It runs on `windows-latest`, like CI-SERVER,
 which already builds the solution there, rather than on Linux. A step prints the runner's Chrome
-version, so a mismatch with the pinned ChromeDriver package is easy to see. The run has a
+version, to help when the browser fails to start. The run has a
 30-minute timeout and never overlaps another run. The output goes to a folder, and the whole
 folder is uploaded, so a rejected crawl (`.rejected.json`, `.nobody.txt`) is kept as well as
 an accepted one. As-built details are in
@@ -120,11 +120,11 @@ this is the only workflow that runs a SelfCrawler test, and it runs only that on
 If `SelfCrawler` turns out not to build or run on Linux, use `windows-latest`, which also has
 Chrome.
 
-`SelfCrawler` references the `Selenium.WebDriver.ChromeDriver` package, which ships a fixed
-ChromeDriver version, and a driver only works with the matching Chrome. If the runner's Chrome
-is a different version, the first run fails at startup. Then either drop the package and let
-Selenium Manager fetch the right driver (as the manual runbook already assumes), or install the
-matching Chrome with `browser-actions/setup-chrome`.
+`SelfCrawler` used to reference the `Selenium.WebDriver.ChromeDriver` package, which ships a
+fixed ChromeDriver version, and a driver only works with the matching Chrome. The runner's
+Chrome updates every few weeks, so the job would have broken whenever the two drifted apart.
+PR 2 dropped the package: Selenium Manager (part of `Selenium.WebDriver`) now fetches the
+driver that matches whatever Chrome is installed, on the runner and locally.
 
 ### 3. Azure setup (one-off, no cost): done
 
