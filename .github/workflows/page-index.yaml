@@ -31,8 +31,9 @@ jobs:
     env:
       M4D_CRAWL_ROOT: https://msc4dnc.azurewebsites.net # www is behind Cloudflare Bot Fight Mode
       M4D_CRAWL_HEADLESS: "true"
-      M4D_CRAWL_OUTPUT: ${{ runner.temp }}/page-index/SearchIndex.json
       DOTNET_CLI_TELEMETRY_OPTOUT: 1
+      # M4D_CRAWL_OUTPUT is set on each test step: the runner context (runner.temp) isn't
+      # available in job-level env, and a workflow that uses it there doesn't run at all
 
     steps:
       - name: Checkout repository
@@ -59,6 +60,8 @@ jobs:
       # run stops). TreatNoTestsAsError fails the step if the filter ever matches no test.
       - name: Crawl
         run: dotnet test SelfCrawler/SelfCrawler.csproj --no-build --filter "FullyQualifiedName=SelfCrawler.Indexer.Crawl" --logger "console;verbosity=detailed" -- RunConfiguration.TreatNoTestsAsError=true
+        env:
+          M4D_CRAWL_OUTPUT: ${{ runner.temp }}/page-index/SearchIndex.json
 
       - name: Sign in to Azure
         uses: azure/login@v2
@@ -73,6 +76,8 @@ jobs:
       # DefaultAzureCredential uses the Azure CLI sign-in from the step above.
       - name: Update the index
         run: dotnet test SelfCrawler/SelfCrawler.csproj --no-build --filter "FullyQualifiedName=SelfCrawler.Indexer.LoadAndStore" --logger "console;verbosity=detailed" -- RunConfiguration.TreatNoTestsAsError=true
+        env:
+          M4D_CRAWL_OUTPUT: ${{ runner.temp }}/page-index/SearchIndex.json
 
       # The crawl that was indexed (SearchIndex.json), or the one the checks rejected
       # (SearchIndex.rejected.json, plus a .nobody.txt file if pages lacked #body-content).
