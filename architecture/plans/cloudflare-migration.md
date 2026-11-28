@@ -519,6 +519,11 @@ Instead, mirror the Front Door plan's `X-Azure-FDID` idea:
   Admins sign in on the `azurewebsites.net` host when they need it for uploads.
 - Point the pipeline's readiness check at `/health/startup`, which returns 200 as soon as the
   process listens.
+- Keep a way in for the Page index workflow, which crawls the content pages anonymously on
+  `msc4dnc.azurewebsites.net` from GitHub runners with no fixed IPs. The 301 above would send
+  it to `www` and Bot Fight Mode. Exempt it with a secret header that the crawler sends (from a
+  GitHub secret), or move the crawl to a self-hosted runner. See
+  [search/page-search](../search/page-search.md#automatic-refresh).
 
 An alternative to the secret header is **Authenticated Origin Pulls**, which Free allows:
 - Cloudflare presents its client certificate on every connection to the origin.
