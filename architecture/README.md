@@ -54,6 +54,7 @@ procedural, to become a runbook.
 | [saved-searches](search/saved-searches.md) | Ref | Search logging, "My Searches", anonymize/merge |
 | [search-index-versioning](search/search-index-versioning.md) | Ref | Index schema versions (`CodeVersion` / `ConfigVersion`, `SongIndexNext`), current index state, launch profiles, known cleanup debt |
 | [index-backup-streaming](search/index-backup-streaming.md) | Ref | Unlimited full-index streaming (composite key-set pagination) for backups, clones, migrations and reloads |
+| [page-search](search/page-search.md) | Ref | Site-wide free-text search over content pages: the `pages` index on the Free tier `m4d` service, `SearchController`, and the `SelfCrawler` indexer that builds it |
 
 ## Music services and playlists
 
@@ -140,6 +141,7 @@ into `runbooks/` as its area is consolidated.
 | Configure service-failure email alerts | [runbooks/configure-failure-email](runbooks/configure-failure-email.md) |
 | Renew the AutoMapper license key (yearly; emailed 30 days ahead) | [runbooks/renew-automapper-license](runbooks/renew-automapper-license.md) |
 | Refresh the cold-start dance and artist fallback snapshots | [runbooks/refresh-fallback-snapshots](runbooks/refresh-fallback-snapshots.md) |
+| Refresh the page search index (the `SelfCrawler` indexer, by hand) | [runbooks/refresh-page-index](runbooks/refresh-page-index.md) |
 | Read production logs (app logs and HTTP request logs) | [runbooks/read-production-logs](runbooks/read-production-logs.md) |
 | Upload / download files on the App Service (Kudu; FTP is off) | [runbooks/transfer-files-to-app-service](runbooks/transfer-files-to-app-service.md) |
 | Capture memory diagnostics / dumps | [runbooks/capture-memory-diagnostics](runbooks/capture-memory-diagnostics.md) |
@@ -174,6 +176,7 @@ into `runbooks/` as its area is consolidated.
 | Shared-id ownership: give each shared id to the song it belongs to | Partially implemented: Sort out ids (per card and per page) shipped 2026-11; bulk task, bad-id report and telling a missing track from a failed lookup next | [plans/shared-id-ownership](plans/shared-id-ownership.md) |
 | Dance family voting next steps | Proposed | [plans/dance-family-voting-next](plans/dance-family-voting-next.md) |
 | Update message beyond one App Service plan (App Config / Blob) | Partially implemented: persisted, shared file within a plan shipped 2026-10-25 | [plans/persistent-update-message](plans/persistent-update-message.md) |
+| Page index automation: run the `SelfCrawler` indexer weekly from GitHub Actions against the origin, with a keyless credential scoped to the `pages` service, plus deletion and sanity checks | Partially implemented: indexer changes (checks, deletion, env settings, headless) built 2026-11-26; workflow and Azure setup next | [plans/page-index-automation](plans/page-index-automation.md) |
 
 ## Coverage gaps
 

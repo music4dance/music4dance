@@ -25,24 +25,69 @@ public static class DriverHelpers
     }
 }
 
+/// <summary>
+/// The indexer's crawler settings from environment variables, so an unattended run (the
+/// page-index job) can point it elsewhere without a code change. Unset, they give the manual
+/// defaults: the local dev server in a visible Chrome window. Only the Indexer reads them; the
+/// link and error checkers crawl the root they're given, or localhost.
+/// </summary>
+public static class CrawlerSettings
+{
+    public const string DefaultRoot = "https://localhost:5001";
+
+    /// <summary><c>M4D_CRAWL_ROOT</c>: the site to crawl, e.g. https://msc4dnc.azurewebsites.net.</summary>
+    public static string Root => (Environment.GetEnvironmentVariable("M4D_CRAWL_ROOT") is { Length: > 0 } root
+        ? root
+        : DefaultRoot).TrimEnd('/');
+
+    /// <summary><c>M4D_CRAWL_HEADLESS=true</c>: run Chrome without a window.</summary>
+    public static bool Headless => Flag("M4D_CRAWL_HEADLESS");
+
+    public static bool Flag(string name) =>
+        bool.TryParse(Environment.GetEnvironmentVariable(name), out var value) && value;
+}
+
 public class Crawler<T> : IDisposable
 {
     private readonly string _root;
     private const string _altRoot = "https://www.music4dance.net";
 
-    private readonly IWebDriver _driver;
+    private readonly ChromeDriver _driver;
 
-    public Crawler(string root = "https://localhost:5001")
+    public Crawler() : this(CrawlerSettings.DefaultRoot)
+    {
+    }
+
+    public Crawler(string root, bool headless = false)
     {
         var chromeOptions = new ChromeOptions();
         chromeOptions.AddArguments("--ignore-certificate-errors");
+        if (headless)
+        {
+            chromeOptions.AddArguments("--headless=new", "--window-size=1920,1080", "--disable-dev-shm-usage");
+        }
         chromeOptions.SetLoggingPreference(LogType.Browser, LogLevel.All);
         _driver = new ChromeDriver(
             ChromeDriverService.CreateDefaultService(), chromeOptions, TimeSpan.FromMinutes(2));
-        _root = root;
+        _root = root.TrimEnd('/');
+        Console.WriteLine($"Crawling {_root}{(headless ? " (headless)" : "")}");
         _driver.LogTimeouts();
         _driver.SetTimeouts(TimeSpan.FromMinutes(2));
         _driver.LogTimeouts();
+    }
+
+    /// <summary>
+    /// Appends <paramref name="tag"/> to Chrome's user agent so these requests are easy to find
+    /// in the request log, and drops the "Headless" from HeadlessChrome so the BotFilter lists
+    /// don't take the crawler for a bot and serve it the bot stub instead of the real page.
+    /// </summary>
+    public void TagUserAgent(string tag)
+    {
+        var agent = _driver.ExecuteScript("return navigator.userAgent") as string
+            ?? throw new InvalidOperationException("Chrome didn't report its user agent");
+        agent = $"{agent.Replace("HeadlessChrome", "Chrome")} {tag}";
+        _ = _driver.ExecuteCdpCommand("Emulation.setUserAgentOverride", new() { ["userAgent"] = agent });
+        Console.WriteLine($"User agent: {agent}");
     }
 
     public void Dispose()
@@ -72,7 +117,8 @@ public class Crawler<T> : IDisposable
             references.Add(RemoveRoot(reference));
         }
 
-        var pages = references.Select(p => crawl(p, _root, _driver));
+        // The site map can link one page from two places; crawl it once
+        var pages = references.Distinct().Select(p => crawl(p, _root, _driver));
 
         return [.. pages];
     }

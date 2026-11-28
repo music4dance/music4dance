@@ -115,7 +115,7 @@ public class HomeController(
     public IActionResult TechnicalBlog()
     {
         return Vue3(
-            "Techincal Blog",
+            "Technical Blog",
             "Some articles about technical issues I've solved, often involving the music4dance site",
             "tech-blog");
     }
