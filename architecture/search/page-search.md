@@ -217,8 +217,9 @@ alternatives considered:
   environment variables, headless mode, a tagged user agent, checks before writing, stale
   pages deleted, failures fail the test (#447).
 - 2026-11-27: The `m4d-page-indexer` identity and the `page-index` GitHub environment set up.
-- 2026-11-28: The weekly Page index workflow (#448). Its first run, by hand, indexed 77 pages,
-  including Pattern and Triple Two, which had been missing. The page-index-automation plan was
+- 2026-11-28: A by-hand `CrawlAndStore` against production added the missing Pattern and Triple
+  Two pages and deleted the two stale documents. The weekly Page index workflow (#448) then ran
+  for the first time (77 pages, nothing to delete), and the page-index-automation plan was
   folded into this doc.
 
 ## Related
