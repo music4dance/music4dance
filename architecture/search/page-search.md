@@ -9,10 +9,9 @@
 
 The "general pages" section of the site search: free-text search over the site's own content
 pages (dance pages, About, FAQ and so on), as opposed to the song library. Its index is built
-offline by a Selenium crawler in `SelfCrawler`. The weekly Page index GitHub workflow runs that
-crawler against production ([ci-cd-and-release](../infrastructure/ci-cd-and-release.md#page-index)),
-and it can also be run by hand ([runbooks/refresh-page-index](../runbooks/refresh-page-index.md)).
-The rollout is tracked in [plans/page-index-automation](../plans/page-index-automation.md).
+offline by a Selenium crawler in `SelfCrawler`, which the weekly Page index GitHub workflow runs
+against production ([automatic refresh](#automatic-refresh)). It can also be run by hand
+([runbooks/refresh-page-index](../runbooks/refresh-page-index.md)).
 
 ## Where it shows up
 
@@ -134,12 +133,67 @@ dance or a site-map entry adds a page. None of these update the index until the 
 again: normally the next Monday's workflow run (GitHub stops a schedule after 60 days without
 repository activity).
 
+## Automatic refresh
+
+The **Page index** workflow (`.github/workflows/page-index.yaml`) refreshes the index every
+Monday at 11:00 UTC. Run it by hand (Actions, Page index, Run workflow) after a deploy that
+changes page text. On `windows-latest` it:
+
+1. Builds `SelfCrawler`.
+2. Runs `Indexer.Crawl` headless against `https://msc4dnc.azurewebsites.net`. This needs no
+   Azure access. A crawl that fails the checks is saved as `.rejected.json` and stops the run.
+3. Signs in to Azure (`azure/login`).
+4. Runs `Indexer.LoadAndStore`, which checks the saved crawl against the index (including the
+   90% check) and replaces the index.
+5. Uploads the output folder (the indexed crawl, or the rejected one) as the `page-index`
+   artifact, kept 90 days. A saved `SearchIndex.json` can be restored with `LoadAndStore`.
+
+The crawl comes before the sign-in because the federated sign-in rests on GitHub's OIDC token,
+which lasts only minutes, too short to cover a build and a crawl. Both test steps name their
+test exactly and pass `RunConfiguration.TreatNoTestsAsError=true`, so a renamed test fails the
+run rather than passing with nothing run. A run takes about four minutes, half of it the build.
+GitHub emails whoever last changed the schedule when a scheduled run fails.
+
+**Access.** The job runs in the `page-index` GitHub environment, which deploys from `main` only
+and holds `AZURE_CLIENT_ID` and `AZURE_TENANT_ID` as variables; no secret is stored. Those name
+the user-assigned managed identity `m4d-page-indexer` (resource group `m4d-Web`), whose
+federated credential accepts only `repo:music4dance/music4dance:environment:page-index`. Its one
+role is **Search Index Data Contributor** on the `m4d` service. Because `pages` has that service
+to itself, the job can write `pages` and nothing else: no song index, no database, no App
+Service. It signs in with `allow-no-subscriptions`, since it has no subscription role, and the
+indexer's `DefaultAzureCredential` (with managed identity excluded, since the runners are Azure
+VMs) takes its token from that Azure CLI sign-in. To rebuild this access, see
+[runbooks/refresh-page-index](../runbooks/refresh-page-index.md#recreating-the-workflows-azure-access).
+CI is described in [ci-cd-and-release](../infrastructure/ci-cd-and-release.md#page-index).
+
+**Bot defenses.**
+
+- **It crawls the origin, not `www`.** Cloudflare Bot Fight Mode is on, and on the Free plan it
+  can't be skipped for a path, host or header ([plans/cloudflare-migration](../plans/cloudflare-migration.md)).
+  A headless browser from a GitHub datacenter IP is the traffic it challenges. Only the bare
+  apex redirects to `www`, so the default host serves the pages directly.
+- **Cloudflare Phase 7 (origin lock), if it's ever done, must keep a way in for the job.**
+  Runner IPs aren't fixed, so that means a secret header the lock exempts, or a self-hosted
+  runner. The Phase 7 section of the Cloudflare plan lists this.
+- **CrawlerThrottle** limits only crawler user agents (20 a minute on `/dances`,
+  `/customsearch` and `/song`). The job's user agent isn't one, and it loads about 80 pages a
+  week, one at a time.
+
+**Why it works this way.** The constraint was no new paid service. GitHub Actions minutes are
+free for a public repository, and the identity and its federated credential cost nothing. The
+alternatives considered:
+
+| Option | Why not |
+| --- | --- |
+| A step after the production deploy in Azure DevOps | It misses database edits to dance descriptions, which never go through a deploy, and ties a crawl failure to a deploy. Still worth adding as an extra trigger (see below). |
+| Build the documents inside the app, without a browser | Dance descriptions are in memory, but static page text exists only in the compiled Vue bundles, so it would need a second extractor kept in step with the first. Revisit if server-side rendering ships (option E in [plans/bot-load-and-public-page-rendering](../plans/bot-load-and-public-page-rendering.md)). |
+| An Azure AI Search indexer | Indexers pull from data sources (Blob, SQL, Cosmos DB); there's no website source, so the crawl would still have to write somewhere first. |
+| Client-side search over a prebuilt JSON | Drops a service but needs the same crawl, and adds a download to the search page. |
+| Move `pages` to the paid `music4dance` service | Would give the job's credential write access to the song indexes (RBAC is per service) and put page search behind song-search throttling. Kept as the fallback if the Free tier service is lost. |
+| A scheduled run on a home machine | Depends on that machine being on, and on its local database being fresh. |
+
 ## Known issues
 
-- **The index is out of date until the workflow first runs.** A crawl on 2026-11-26 found two
-  dance pages (Pattern, Triple Two) missing from search, and two stale documents
-  (`song_holidaymusic`, and `dances_tango-=OPballroom=CP` from an old key encoding) that the
-  first refresh deletes.
 - **The query isn't URL-encoded** in `PageResults.vue` (nor in `PostResults.vue` and
   `HelpResults.vue`): a search containing `&` or `#` is cut short.
 - **`Server: Test SelfCrawler` runs the whole project**, which crawls three times
@@ -148,9 +202,10 @@ repository activity).
 
 ## Future improvements
 
-- Fold [plans/page-index-automation](../plans/page-index-automation.md) into this doc once the
-  workflow has run.
 - URL-encode the query in the three search-result components.
+- Start the Page index workflow after each production deploy (from the Azure DevOps pipeline),
+  so static text changes reach search the same day.
+- Open an issue when a run fails, rather than rely on the failure email alone.
 
 ## History
 
@@ -160,14 +215,17 @@ repository activity).
 - 2026-11-19: Page search given its own health name and circuit breaker, `PageSearchService`.
 - 2026-11-26: This doc written. The indexer made safe to run unattended: settings from
   environment variables, headless mode, a tagged user agent, checks before writing, stale
-  pages deleted, failures fail the test (PR 1 of
-  [plans/page-index-automation](../plans/page-index-automation.md)).
-- 2026-11-28: The weekly Page index workflow (PR 2 of the plan).
+  pages deleted, failures fail the test (#447).
+- 2026-11-27: The `m4d-page-indexer` identity and the `page-index` GitHub environment set up.
+- 2026-11-28: A by-hand `CrawlAndStore` against production added the missing Pattern and Triple
+  Two pages and deleted the two stale documents. The weekly Page index workflow (#448) then ran
+  for the first time (77 pages, nothing to delete), and the page-index-automation plan was
+  folded into this doc.
 
 ## Related
 
-- [runbooks/refresh-page-index](../runbooks/refresh-page-index.md): refreshing the index by hand
-- [plans/page-index-automation](../plans/page-index-automation.md): refreshing it automatically
+- [runbooks/refresh-page-index](../runbooks/refresh-page-index.md): running the workflow, or the crawl locally
+- [ci-cd-and-release](../infrastructure/ci-cd-and-release.md#page-index): the Page index workflow among the other workflows
 - [blog-help-sitemap](../pages/blog-help-sitemap.md): the site map the crawler reads its page list from
 - [service-resilience](../infrastructure/service-resilience.md): the per-service circuit breakers
 - [song-search-service](song-search-service.md): the song half of `/search`

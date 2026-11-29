@@ -2,17 +2,15 @@
 
 **Type:** Runbook
 **Status:** Current
-**Last verified:** 2026-11-26
-**Code:** `SelfCrawler/Indexer.cs`, `m4dModels/PageIndexSync.cs`
+**Last verified:** 2026-11-28
+**Code:** `.github/workflows/page-index.yaml`, `SelfCrawler/Indexer.cs`, `m4dModels/PageIndexSync.cs`
 
 Re-crawls the site's content pages and replaces the `pages` index on `m4d.search.windows.net`,
 which backs the "general pages" section of `/search`. Why it works this way, and the checks it
 runs before writing, are in [search/page-search](../search/page-search.md).
 
-The **Page index** GitHub workflow (`.github/workflows/page-index.yaml`) does this every
-Monday. To refresh sooner, run it by hand: Actions, Page index, Run workflow. The steps below
-are for running the crawl locally, when the workflow can't run or to test a change to the
-crawler.
+The **Page index** GitHub workflow does this every Monday. Run it by hand to refresh sooner.
+Crawl locally only when the workflow can't run, or to test a change to the crawler.
 
 ## When to use
 
@@ -20,7 +18,26 @@ crawler.
 - After dance descriptions or links are edited in production
 - After adding a dance, or a site-map entry with `Crawl = true`
 
-## Prerequisites / access
+## Run the workflow (the usual way)
+
+1. On GitHub, open Actions, Page index, and choose **Run workflow** on `main`.
+2. When it finishes (about four minutes), the **Update the index** step's log ends with
+   `Index updated: N pages uploaded, M deleted (was K)` and lists any deleted keys.
+3. If it **fails**, open the failed step:
+   - **Crawl** failed: the crawl broke one of the checks, and nothing was written. The
+     `page-index` artifact holds the rejected crawl (`SearchIndex.rejected.json`); fix the
+     cause and rerun. If Chrome didn't start, compare the **Show Chrome version** step with
+     the error.
+   - **Sign in to Azure** failed: check the `page-index` environment's variables and the
+     identity's federated credential
+     ([below](#recreating-the-workflows-azure-access)).
+   - **Update the index** failed: read its message. Too few pages compared with the index
+     means pages were removed; if that was on purpose, run the crawl locally with
+     `M4D_CRAWL_ALLOW_SHRINK` (below), since the workflow doesn't set it.
+
+## Run the crawl locally (fallback)
+
+### Prerequisites / access
 
 - Chrome installed (Selenium Manager fetches the matching driver)
 - `az login` as an account with **Search Index Data Contributor** on the `m4d` Search service
@@ -28,7 +45,7 @@ crawler.
 - Either the production origin (recommended), or a local dev server with a reasonably current
   database (use the `reload-local-data` skill if it's old)
 
-## Steps
+### Steps
 
 1. Choose what to crawl.
    - **Production** (indexes the live site): set the root to the origin. Don't use `www`:
@@ -72,13 +89,38 @@ that don't need the index and saves the JSON (or the rejected JSON), and needs n
 
 ## Rollback
 
-Each crawl that passes the checks overwrites the JSON file, so copy it first if you want a way
-back. To restore a saved crawl, point `M4D_CRAWL_OUTPUT` at it and run `Indexer.LoadAndStore`
+Every workflow run keeps its crawl as the `page-index` artifact for 90 days, so the usual way
+back is to download `SearchIndex.json` from the last good run. A local crawl that passes the
+checks overwrites the local JSON file, so copy it first if you want it. To restore a saved crawl, point `M4D_CRAWL_OUTPUT` at it and run `Indexer.LoadAndStore`
 (which doesn't start Chrome). That runs the same checks and makes the index match the file
 exactly, deleting pages that aren't in it.
+
+## Recreating the workflow's Azure access
+
+The workflow's access was set up by hand on 2026-11-27 and costs nothing. To rebuild it (for
+example after the identity was deleted), sign in as an owner of the subscription and run:
+
+```powershell
+$rg = "m4d-Web" # the resource group of the m4d Search service
+az identity create -g $rg -n m4d-page-indexer
+az identity federated-credential create -g $rg --identity-name m4d-page-indexer `
+  --name github-page-index --issuer https://token.actions.githubusercontent.com `
+  --subject "repo:music4dance/music4dance:environment:page-index" `
+  --audiences api://AzureADTokenExchange
+$principal = az identity show -g $rg -n m4d-page-indexer --query principalId -o tsv
+$search = az search service show -g $rg -n m4d --query id -o tsv
+az role assignment create --assignee-object-id $principal --assignee-principal-type ServicePrincipal `
+  --role "Search Index Data Contributor" --scope $search
+```
+
+Then, in the repository's settings, create (or check) the `page-index` environment:
+deployment branches limited to `main` ("Selected branches and tags"), and the variables
+`AZURE_CLIENT_ID` (the identity's `clientId`, from `az identity show -g m4d-Web -n
+m4d-page-indexer --query clientId -o tsv`) and `AZURE_TENANT_ID`. They're variables, not
+secrets. The federated credential's subject names the environment, so only a job running in it
+can get a token.
 
 ## Related
 
 - [search/page-search](../search/page-search.md): how page search and the index work
-- [plans/page-index-automation](../plans/page-index-automation.md): replacing this runbook with a
-  scheduled job
+- [ci-cd-and-release](../infrastructure/ci-cd-and-release.md#page-index): the workflow among the other workflows
