@@ -172,11 +172,10 @@ public class SongController : ContentController
 
         // Matching costs an Azure Search round-trip sized to the number of tracks in the
         // filter, so only fetch as many playlist/album tracks (in order) as this viewer's
-        // subscription tier will actually display, rather than paging through (and, worse,
-        // genre-enriching - see MusicServiceManager.LookupPlaylist) a large playlist just to
-        // discard everything past matchLimit.
+        // subscription tier will actually display, rather than paging through a large
+        // playlist just to discard everything past matchLimit.
         var playlist = await MusicServiceManager.LookupPlaylist(
-                spotify, $"/{kind}/{id}", includeGenres: false, maxTracks: matchLimit);
+                spotify, $"/{kind}/{id}", maxTracks: matchLimit);
 
         if (playlist == null)
         {
@@ -1837,7 +1836,6 @@ public class SongController : ContentController
     // B= Broken
     // D= Deprecated Properties
     // S= Spotify Region
-    // G= Spotify Genre
     // P= Batch Process
     [Authorize(Roles = "dbAdmin")]
     public ActionResult BatchCleanService(string type = "D", int count = -1)
@@ -2115,51 +2113,7 @@ public class SongController : ContentController
             changed |= CleanDeprecatedProperties(song.SongId, props);
         }
 
-        var updateGenre = type.Contains('G');
-
-        Song newSong = null;
-        if (changed || updateGenre)
-        {
-            newSong = await Song.Create(song.SongId, props, dms);
-        }
-
-        if (!updateGenre)
-        {
-            return newSong;
-        }
-
-        return await UpdateSpotifyGenre(newSong, dms) || changed ? newSong : null;
-    }
-
-    private async Task<bool> UpdateSpotifyGenre(Song song, DanceMusicCoreService dms)
-    {
-        var spotify = MusicService.GetService(ServiceType.Spotify);
-        var tags = song.GetUserTags(spotify.User);
-
-        foreach (var prop in SpotifySongProperties(song.SongProperties))
-        {
-            var track = await MusicServiceManager.GetMusicServiceTrack(prop.Value, spotify);
-            if (track.Genres is { Length: > 0 })
-            {
-                tags = tags.Add(
-                    new m4dModels.TagList(
-                        dms.NormalizeTags(
-                            string.Join("|", track.Genres.Select(m4dModels.TagList.Clean)),
-                            "Music")));
-            }
-        }
-
-        return song.EditSongTags(spotify.ApplicationUser, tags, dms.DanceStats);
-    }
-
-    private static IEnumerable<SongProperty> SpotifySongProperties(IEnumerable<SongProperty> props)
-    {
-        foreach (var prop in props.Where(
-            p =>
-                p.Name.StartsWith("Purchase") && p.Name.EndsWith(":SS")))
-        {
-            yield return prop;
-        }
+        return changed ? await Song.Create(song.SongId, props, dms) : null;
     }
 
     private async Task<bool> CleanBrokenServices(Song song, ICollection<SongProperty> props)

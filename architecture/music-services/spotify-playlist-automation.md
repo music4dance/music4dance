@@ -2,7 +2,7 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-11-04 (Logic App inventory retaken)
+**Last verified:** 2026-11-29 (mixes soft deleted; Logic App inventory retaken 2026-11-04)
 **Code:** `m4d/Controllers/PlayListController.cs`, `m4d/Utilities/AdmAuthentication.cs`,
 `m4d/Utilities/ServiceAccountPrincipal.cs`, `m4d/Services/ServiceAccountTokenStore.cs`,
 `m4d/Services/ServiceAccountMonitor.cs`, `m4d/Utilities/MusicServiceManager.cs`,
@@ -138,8 +138,19 @@ below) and the service account's expiry is checked four times a day.
 
 | `type` | Work | Spotify calls | Identity |
 | --- | --- | --- | --- |
-| `SongsFromSpotify` (default) | For each active playlist: `LoadServicePlaylist` → `LookupPlaylist` reads the tracks. New tracks (not in `SongIds`) become songs via `SongsFromTracks`, are merged with `MatchSongs(…, Merge)`, and are committed via `CommitCatalog`. `Name`/`Description` are refreshed. | Read only (`GET /playlists/{id}`, tracks, artists/genres) | App token (public playlists) |
+| `SongsFromSpotify` (default) | For each active playlist: `LoadServicePlaylist` → `LookupPlaylist` reads the tracks. New tracks (not in `SongIds`) become songs via `SongsFromTracks`, are merged with `MatchSongs(…, Merge)`, and are committed via `CommitCatalog`. `Name`/`Description` are refreshed. | Read only (`GET /playlists/{id}`, tracks) | App token (public playlists) |
 | `SpotifyFromSearch` | For each active playlist (filtered by `seasonal`): run the saved search (`Data1`), take the Spotify ids, then `SetPlaylistTracks` | **Write**: `PUT /playlists/{id}/tracks` for the first 100, `POST` for the rest | Service account |
+
+**Spotify-generated mixes aren't followed.** A Spotify id starting `37i9dQZF1E` is a generated
+mix (genre, mood and seasonal mixes, radios, Daily Mixes; editorial playlists start
+`37i9dQZF1D`), and `PlayList.IsSpotifyGeneratedMix` says so. An algorithm chooses a mix's contents
+and they drift: three Halloween mixes kept adding non-Halloween Salsa and Bachata songs, with the
+Halloween and Holiday tags, after the season. Those three rows were soft deleted by hand
+(2026-11-29; SQL, not code), so the batch skips them, and nothing stops a new one being added, so
+don't add one. Seasonal playlists people built (and Spotify's editorial ones) are imported all
+year as before: the tags their owners chose are trusted. The tags the mixes had already added are
+removed by the seasonal tag cleanup
+([bulk-operations](../users-admin/bulk-operations.md#seasonal-tag-cleanup)).
 
 `SetPlaylistTracks` splits the tracks into calls of at most 100 (Spotify's per-call limit): a
 replace sends the first 100 with a `PUT` and appends the rest with `POST`s. An empty replace
@@ -241,6 +252,9 @@ automation.
 - 2026-11-04: Inventory retaken (six Logic Apps, including UpdateSubscriptions and the disabled
   UpdateSpotify). All six moved from `www.music4dance.net` to `msc4dnc.azurewebsites.net` ahead
   of the Cloudflare proxy.
+- 2026-11-29: The three Spotify-generated mixes were soft deleted, and imports no longer fetch
+  album and artist genres (Spotify deprecated them). See
+  [genre-tag-quality](../plans/genre-tag-quality.md).
 
 ## Related
 

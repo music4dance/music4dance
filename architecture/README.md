@@ -73,7 +73,7 @@ procedural, to become a runbook.
 | [account-management](users-admin/account-management.md) | Ref | Identity, username/password policy, privacy, deletion, user merge |
 | [user-name-visibility](users-admin/user-name-visibility.md) | Ref | Who sees real names vs pseudonyms vs `UNAVAILABLE` |
 | [admin-pages](users-admin/admin-pages.md) | Ref | Vue-rendered admin index pages and their paging strategies |
-| [bulk-operations](users-admin/bulk-operations.md) | Ref | Bulk song changes: filter-driven `BatchAdminEdit` / `BatchAdminModify` + `SongModifier`, and Admin Search modify/refresh by editor and date range |
+| [bulk-operations](users-admin/bulk-operations.md) | Ref | Bulk song changes: filter-driven `BatchAdminEdit` / `BatchAdminModify` + `SongModifier`, and Admin Search modify/refresh by editor and date range, and the seasonal tag cleanup |
 | [payments-and-premium](users-admin/payments-and-premium.md) | Ref | Stripe Checkout purchases and donations, subscription tiers, the `premium`/`trial` roles, expiry, and where premium is gated on server and client |
 
 ## Pages and engagement
@@ -172,6 +172,7 @@ into `runbooks/` as its area is consolidated.
 | Memory diagnostics: history, allocation tracking, pressure health check | Proposed | [plans/memory-diagnostics-next](plans/memory-diagnostics-next.md) |
 | Visitor engagement next steps (post-launch priorities, enhancements) | Proposed | [plans/visitor-engagement-next](plans/visitor-engagement-next.md) |
 | Add-song matching: compare artists, titles and lengths the way the shared-id review does | Proposed | [plans/add-song-matching-next](plans/add-song-matching-next.md) |
+| Genre tag quality: Spotify artist-level genres spread over every song (holiday bleed), seasonal playlist tags imported year round, Apple compilation genres; options from season windows to Apple as the primary source | Partially implemented: Spotify mixes soft deleted, Spotify genre fetching removed, seasonal tag cleanup batch built (2026-11-29); Apple-side fixes and the broader Spotify-genre decision open | [plans/genre-tag-quality](plans/genre-tag-quality.md) |
 | Artist alias fix-up: optionally rewrite credits to the name `ArtistAliases` gives (folding into individual artists, artist pages and song-page links shipped 2026-11-22) | Proposed (optional) | [plans/artist-alias-fixup](plans/artist-alias-fixup.md) |
 | Shared-id ownership: give each shared id to the song it belongs to | Partially implemented: Sort out ids (per card and per page) shipped 2026-11; bulk task, bad-id report and telling a missing track from a failed lookup next | [plans/shared-id-ownership](plans/shared-id-ownership.md) |
 | Dance family voting next steps | Proposed | [plans/dance-family-voting-next](plans/dance-family-voting-next.md) |

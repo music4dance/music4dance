@@ -767,7 +767,7 @@ public class MusicServiceManager(IConfiguration configuration)
 
     public async Task<GenericPlaylist> LookupPlaylist(MusicService service, string url,
         IEnumerable<string> oldTrackList = null, IPrincipal principal = null,
-        bool includeGenres = true, int? maxTracks = null)
+        int? maxTracks = null)
     {
         dynamic results;
         try
@@ -818,12 +818,11 @@ public class MusicServiceManager(IConfiguration configuration)
             results,
             (Func<string, Task<dynamic>>)(req => GetMusicServiceResults(req, service)),
             // ReSharper disable once PossibleMultipleEnumeration
-            oldTrackList,
-            includeGenres);
+            oldTrackList);
 
         // Once the caller has as many tracks as it will ever use (e.g. the playlist viewer's
-        // subscription-tier match limit), stop paginating - fetching (and, if includeGenres,
-        // genre-enriching) the rest of a large playlist/album is otherwise pure waste. TotalCount
+        // subscription-tier match limit), stop paginating - fetching the rest of a large
+        // playlist/album is otherwise pure waste. TotalCount
         // (captured above, from the API's own paging metadata) still reflects the true size.
         while ((maxTracks == null || tracks.Count < maxTracks.Value) &&
                (results = await NextMusicServiceResults(results, service, principal)) != null)
@@ -834,8 +833,7 @@ public class MusicServiceManager(IConfiguration configuration)
                     results,
                     (Func<string, Task<dynamic>>)(req => GetMusicServiceResults(req, service)),
                     // ReSharper disable once PossibleMultipleEnumeration
-                    oldTrackList,
-                    includeGenres));
+                    oldTrackList));
             tracks = t;
         }
 
@@ -860,9 +858,9 @@ public class MusicServiceManager(IConfiguration configuration)
 
     public async Task<GenericPlaylist> LookupPlaylistWithAudioData(MusicService service, string url,
         IEnumerable<string> oldTrackList = null, IPrincipal principal = null,
-        bool includeGenres = true, int? maxTracks = null)
+        int? maxTracks = null)
     {
-        var playlist = await LookupPlaylist(service, url, oldTrackList, principal, includeGenres, maxTracks);
+        var playlist = await LookupPlaylist(service, url, oldTrackList, principal, maxTracks);
         if (playlist != null && service.Id == ServiceType.Spotify)
         {
             await FillEchoTracks(playlist);

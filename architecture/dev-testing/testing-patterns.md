@@ -254,7 +254,7 @@ made live calls.
 **Solution:** The manager sends every request through its `Http` property
 (`internal HttpClient Http { get; init; } = HttpClientHelper.Client`). A test sets it to an
 `HttpClient` over a fake `HttpMessageHandler`, so the whole path runs (request building, auth
-lookup, response parsing, the genre and artist follow-up requests) with no network. The handler
+lookup, response parsing, the audio-feature follow-up requests) with no network. The handler
 answers from fixtures and returns 404 for anything it doesn't know.
 
 ```csharp

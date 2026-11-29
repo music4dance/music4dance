@@ -54,7 +54,7 @@ Services are registered at static-class initialization time and looked up by eit
 
 **Capabilities:**
 
-- Full `ParseSearchResults` / `ParseTrackResults` — populates title, artist, album, duration, track number, album art, genres, preview URL, playability
+- Full `ParseSearchResults` / `ParseTrackResults` — populates title, artist, album, duration, track number, album art, preview URL, playability (no genres: Spotify deprecated them in 2026)
 - `BuildLookupRequest` — handles track, album, and playlist URLs
 - `BuildPlayListLink` — constructs playlist URLs for a given user/playlist ID
 - `GetNextRequest` — follows Spotify's paginated `tracks.next` links

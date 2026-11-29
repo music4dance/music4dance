@@ -68,7 +68,7 @@ still use the legacy iTunes API. Apple Music fields are under `attributes` unles
 | `Duration`     | `trackTimeMillis÷1000`  | `durationInMillis÷1000`                 | `duration_ms÷1000`             |
 | `TrackNumber`  | `trackNumber`           | `trackNumber`                           | `track_number` (+ disc offset) |
 | `ReleaseDate`  | `releaseDate`           | `releaseDate` (date only)               | (not set)                      |
-| `Genres`       | `[primaryGenreName]`    | first of `genreNames` other than "Music" | fetched from album/artist hrefs |
+| `Genres`       | `[primaryGenreName]`    | first of `genreNames` other than "Music" | (not set: Spotify deprecated genres in 2026) |
 | `SampleUrl`    | `previewUrl`            | `previews[0].url`                       | `preview_url`                  |
 | `ImageUrl`     | `artworkUrl30`          | `artwork.url` at 30x30                  | smallest image in `album.images` |
 | `ISRC`         | (not present)           | `isrc`                                  | `external_ids.isrc`            |
