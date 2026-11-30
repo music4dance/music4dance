@@ -268,8 +268,10 @@ public class PartnerKeysController(
                 drained = await PartnerUnmatchedDrain.ForSongIndex(dms, logger)
                     .Drain(queue, UnmatchedPageBatches, HttpContext.RequestAborted);
             }
-            catch (Exception ex) when (ex is Azure.RequestFailedException or Azure.Identity.AuthenticationFailedException)
+            catch (Exception ex)
             {
+                // Storage, SQL or Search trouble, an SDK timeout or the request being aborted:
+                // the rows already drained still show, and the messages wait for the next drain
                 logger.LogWarning(ex, "Couldn't drain the partner unmatched queue");
                 error ??= "Couldn't read the API's unmatched queue just now; this list may be behind.";
             }
@@ -281,18 +283,14 @@ public class PartnerKeysController(
             .Take(UnmatchedPageSize)
             .ToListAsync();
 
-        var songs = new Dictionary<Guid, Song>();
+        // Two Search queries for the whole page, however many candidates
+        IReadOnlyDictionary<Guid, Song> songs = new Dictionary<Guid, Song>();
         try
         {
-            foreach (var id in shown.SelectMany(t => t.Candidates.Append(t.SongId ?? Guid.Empty)).Where(id => id != Guid.Empty).Distinct())
-            {
-                if (await Database.SongIndex.FindMergedSong(id) is { } song)
-                {
-                    songs[id] = song;
-                }
-            }
+            songs = await Database.SongIndex.FindCurrentSongs(
+                shown.SelectMany(t => t.Candidates.Append(t.SongId ?? Guid.Empty)));
         }
-        catch (Exception ex) when (ex is Azure.RequestFailedException or InvalidOperationException)
+        catch (Exception ex)
         {
             logger.LogWarning(ex, "Couldn't load candidate songs for the partner unmatched page");
             error ??= "Search is unavailable, so candidate songs aren't shown.";
@@ -324,13 +322,14 @@ public class PartnerKeysController(
     [Authorize(Roles = AdminRole)]
     public async Task<ActionResult> AttachUnmatched(int id, string songId)
     {
-        var track = await Database.Context.PartnerUnmatchedTracks.FindAsync(id);
+        var (track, stale) = await PendingTrack(id);
         if (track == null)
         {
-            return NotFound();
+            return stale;
         }
 
-        if (!Guid.TryParse(songId?.Trim(), out var gid) || await Database.SongIndex.FindMergedSong(gid) is not { } song)
+        if (!Guid.TryParse(songId?.Trim(), out var gid) ||
+            !(await Database.SongIndex.FindCurrentSongs([gid])).TryGetValue(gid, out var song))
         {
             return UnmatchedBack(error: $"No song with id {songId}.");
         }
@@ -350,25 +349,39 @@ public class PartnerKeysController(
     //
     // POST: /PartnerKeys/MarkUnmatchedAdded
     // After the song was added on the Add Song page (/Song/Augment?id=…, where the dances are
-    // chosen), finds it by the partner's ids and records it
+    // chosen), finds it by the partner's ids and records it. The Apple Music and Spotify ids name
+    // one recording; an ISRC is often shared by compilations and remasters, so it's used only when
+    // exactly one song holds it.
     [HttpPost]
     [ValidateAntiForgeryToken]
     [Authorize(Roles = AdminRole)]
     public async Task<ActionResult> MarkUnmatchedAdded(int id)
     {
-        var track = await Database.Context.PartnerUnmatchedTracks.FindAsync(id);
+        var (track, stale) = await PendingTrack(id);
         if (track == null)
         {
-            return NotFound();
+            return stale;
         }
 
-        var ids = UnmatchedTracks.Key(track.Isrc, track.AppleMusicId, track.SpotifyId, null, null).Split(',');
-        var song = track.HasIds ? (await Database.SongIndex.FindSongsByServiceIds(ids)).FirstOrDefault() : null;
-        if (song == null)
+        var trackIds = UnmatchedTracks.Key(null, track.AppleMusicId, track.SpotifyId, null, null);
+        var holders = track.HasTrackId
+            ? await Database.SongIndex.FindSongsByServiceIds(trackIds.Split(','))
+            : [];
+        if (holders.Count == 0 && !string.IsNullOrEmpty(track.Isrc))
         {
-            return UnmatchedBack(error: "No song holds this track's ids yet. Add it first, or dismiss it.");
+            holders = await Database.SongIndex.FindSongsByServiceIds([UnmatchedTracks.Key(track.Isrc, null, null, null, null)]);
         }
 
+        switch (holders.Count)
+        {
+            case 0:
+                return UnmatchedBack(error: "No song holds this track's ids yet. Add it first, or dismiss it.");
+            case > 1:
+                return UnmatchedBack(error:
+                    $"{holders.Count} songs hold this track's ids, so it's not clear which was added. Use Attach with the song's id.");
+        }
+
+        var song = holders[0];
         Resolve(track, PartnerUnmatchedStatus.Added, song.SongId);
         _ = await Database.Context.SaveChangesAsync();
         return UnmatchedBack($"Recorded {song.Title} by {song.Artist} as added.");
@@ -381,15 +394,31 @@ public class PartnerKeysController(
     [Authorize(Roles = AdminRole)]
     public async Task<ActionResult> DismissUnmatched(int id)
     {
-        var track = await Database.Context.PartnerUnmatchedTracks.FindAsync(id);
+        var (track, stale) = await PendingTrack(id);
         if (track == null)
         {
-            return NotFound();
+            return stale;
         }
 
         Resolve(track, PartnerUnmatchedStatus.Dismissed, null);
         _ = await Database.Context.SaveChangesAsync();
         return UnmatchedBack($"Dismissed {track.Title ?? track.TrackKey}.");
+    }
+
+    // The track, or the response for one that's gone or already resolved (a double submit, or a
+    // stale tab after another admin acted), so an action never runs twice
+    private async Task<(PartnerUnmatchedTrack Track, ActionResult Stale)> PendingTrack(int id)
+    {
+        var track = await Database.Context.PartnerUnmatchedTracks.FindAsync(id);
+        if (track == null)
+        {
+            return (null, NotFound());
+        }
+
+        return track.Status == PartnerUnmatchedStatus.Pending
+            ? (track, null)
+            : (null, UnmatchedBack(error:
+                $"{track.Title ?? track.TrackKey} was already marked {track.Status} by {track.ResolvedBy}; nothing changed."));
     }
 
     // The page drains a few batches; the background drain catches up on anything larger

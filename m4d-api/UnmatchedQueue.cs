@@ -111,36 +111,41 @@ public class UnmatchedRecorder(IUnmatchedSink sink, ILogger<UnmatchedRecorder> l
             _overflowLogged = false;
         }
 
-        foreach (var (key, message) in batch)
+        var entries = batch.ToList();
+        for (var i = 0; i < entries.Count; i++)
         {
             try
             {
-                await sink.Send(message, cancellationToken);
-            }
-            catch (OperationCanceledException)
-            {
-                Requeue(key, message);
+                await sink.Send(entries[i].Value, cancellationToken);
             }
             catch (Exception ex)
             {
-                logger.LogWarning(ex, "Could not queue unmatched track {Key} for {Client}; keeping it for the next flush",
-                    key.Key, key.Client);
-                Requeue(key, message);
+                // The queue is most likely down for all of them (a role change, an outage): stop
+                // at the first failure, log once, and keep this and the rest for the next flush,
+                // rather than retrying and logging every track
+                if (ex is not OperationCanceledException)
+                {
+                    logger.LogWarning(ex, "Could not queue unmatched tracks; keeping {Count} for the next flush",
+                        entries.Count - i);
+                }
+
+                Requeue(entries.Skip(i));
+                return;
             }
         }
     }
 
-    private void Requeue((string Client, string Key) key, UnmatchedMessage message)
+    // Requeued tracks were already accepted, so they go back even past MaxPending: the cap only
+    // limits new tracks
+    private void Requeue(IEnumerable<KeyValuePair<(string Client, string Key), UnmatchedMessage>> entries)
     {
         lock (_gate)
         {
-            if (_pending.TryGetValue(key, out var newer))
+            foreach (var (key, message) in entries)
             {
-                _pending[key] = newer with { Count = newer.Count + message.Count, FirstSeen = message.FirstSeen };
-            }
-            else if (_pending.Count < MaxPending)
-            {
-                _pending[key] = message;
+                _pending[key] = _pending.TryGetValue(key, out var newer)
+                    ? newer with { Count = newer.Count + message.Count, FirstSeen = message.FirstSeen }
+                    : message;
             }
         }
     }

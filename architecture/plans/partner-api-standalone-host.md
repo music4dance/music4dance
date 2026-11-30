@@ -665,8 +665,10 @@ The page for it can borrow the shared-id page's song cards. Its two actions reus
   keeps one entry per track and client, with the latest lookup's result and candidates and a
   count, and `UnmatchedFlusher` sends them every 5 minutes and on shutdown. A popular miss is one
   message per interval per instance, not one per call. A Storage failure keeps the entries for
-  the next flush (fail open, like the usage meter). The buffer holds at most 5,000 tracks; past
-  that, new tracks are dropped until the next flush, with one warning.
+  the next flush (fail open, like the usage meter). A flush stops at its first failed send and
+  logs one warning, rather than retrying and logging every track while the queue is down. The
+  buffer takes at most 5,000 new tracks; past that, new tracks are dropped until the next flush,
+  with one warning. Tracks put back after a failed send always go back, even past that limit.
 - **Message.** `UnmatchedMessage` in `m4d-api/UnmatchedTracks.cs`, linked into the web app:
   client, result, the partner's ids (ISRC normalized to uppercase without dashes), title, artist,
   duration, the candidates (song id and, for `ambiguous`, `MatchedBy`), the count, and first and
@@ -676,8 +678,18 @@ The page for it can borrow the shared-id page's song cards. Its two actions reus
 - **Drain** (`m4d/PublicApi/PartnerUnmatchedDrain.cs`). `PartnerUnmatchedDrainService` runs
   every 15 minutes on a web app with `PartnerApi:UnmatchedQueueUri` set, and the review page
   drains up to 5 batches of 32 when it opens. A message is deleted only after its rows are
-  saved, so a failure (Storage, SQL, or Search when following merges) leaves it for the next
-  drain. A message that's unreadable, or has failed 5 times, is dropped with a warning.
+  saved.
+  - **Outages** (Storage, SQL, Search, timeouts; `PartnerUnmatchedDrain.IsOutage`) stop the
+    batch and leave the message for the next drain. They never drop it, however many times it
+    has been received, so a long Search outage doesn't lose ambiguous lookups.
+  - A message that can't be read is dropped at once. One that fails for any other reason on its
+    5th receive is dropped too. Both log a warning.
+  - If the delete fails after the save (an expired pop receipt, a Storage blip), the message
+    still counts as done. It comes back and is counted again, which overstates demand slightly
+    but loses nothing. The delete isn't cancelled when the page request is aborted.
+  - Songs are looked up with `SongIndex.FindCurrentSongs`: one query by `SongId` and one by
+    `AlternateIds` for the songs merged since, however many ids. The review page loads all its
+    candidates the same way. `FindMergedSong` alone only finds merged songs, not current ones.
   - `ambiguous`: one `SharedIdLog.Record` per pair of candidate songs, with the partner's ids
     each of the two holds, source `Partner API ({clientId})`, and the partner's title, artist
     and length as the detail. Each song is followed through `FindMergedSong` first; a song
@@ -695,9 +707,13 @@ The page for it can borrow the shared-id page's song cards. Its two actions reus
     which adds their ISRCs and runs the `SharedIdLog.CheckIds` guard.
   - **Add song** opens the Add Song page (`/Song/Augment?id=…`) with the Apple Music (or
     Spotify) id, so the song is added with its dances through the usual path. **mark added**
-    then finds it by the partner's ids and records it. The plan's `CreateSong` route would have
+    then finds it by the partner's Apple Music and Spotify ids, falling back to the ISRC only
+    when exactly one song holds it (compilations and remasters often share one). It refuses when
+    more than one song matches, and points to Attach instead. The plan's `CreateSong` route would have
     saved a song with no dances, which the partner can't use.
   - **Dismiss.**
+  - Every action refuses a track that's no longer pending (a double submit, or a stale tab after
+    another admin acted), so it never runs twice or overwrites who resolved it.
   - A track with only an ISRC has no service track to look up, so it can only be added by hand
     or dismissed.
 - **Access:** `webAppQueueDrainer` in `m4d-api/infra/main.bicep` gives the web app's identity

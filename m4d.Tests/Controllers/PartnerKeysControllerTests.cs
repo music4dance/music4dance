@@ -31,7 +31,7 @@ public class PartnerKeysControllerTests
 {
     private sealed record Setup(
         PartnerKeysController Controller, UserManager<ApplicationUser> Users,
-        RoleManager<IdentityRole> Roles, ApplicationUser Developer);
+        RoleManager<IdentityRole> Roles, ApplicationUser Developer, DanceMusicContext Context);
 
     private static async Task<Setup> Create()
     {
@@ -64,7 +64,7 @@ public class PartnerKeysControllerTests
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
         };
 
-        return new Setup(controller, users, roles, developer);
+        return new Setup(controller, users, roles, developer, context);
     }
 
     private static string RouteValue(ActionResult result, string key) =>
@@ -149,5 +149,65 @@ public class PartnerKeysControllerTests
         var result = await setup.Controller.Usage("nosuch", new FakeUsage());
 
         Assert.IsInstanceOfType<NotFoundResult>(result);
+    }
+
+    private static async Task<PartnerUnmatchedTrack> AddTrack(DanceMusicContext context,
+        PartnerUnmatchedStatus status = PartnerUnmatchedStatus.Pending)
+    {
+        var track = new PartnerUnmatchedTrack
+        {
+            TrackKey = "I:123", AppleMusicId = "123", Title = "Blue Bayou", Requests = 1, Status = status,
+            ResolvedBy = status == PartnerUnmatchedStatus.Pending ? null : "other-admin",
+        };
+        _ = context.PartnerUnmatchedTracks.Add(track);
+        _ = await context.SaveChangesAsync();
+        return track;
+    }
+
+    [TestMethod]
+    public async Task DismissUnmatched_ResolvesAPendingTrack()
+    {
+        var setup = await Create();
+        SignIn(setup.Controller, "dbAdmin");
+        var track = await AddTrack(setup.Context);
+
+        var result = await setup.Controller.DismissUnmatched(track.Id);
+
+        Assert.IsNull(RouteValue(result, "error"));
+        Assert.AreEqual(PartnerUnmatchedStatus.Dismissed, track.Status);
+        Assert.AreEqual("someone", track.ResolvedBy);
+    }
+
+    [TestMethod]
+    [DataRow(PartnerUnmatchedStatus.Attached)]
+    [DataRow(PartnerUnmatchedStatus.Dismissed)]
+    public async Task UnmatchedActions_LeaveAResolvedTrackAlone(PartnerUnmatchedStatus status)
+    {
+        // A double submit, or a stale tab after another admin acted
+        var setup = await Create();
+        SignIn(setup.Controller, "dbAdmin");
+        var track = await AddTrack(setup.Context, status);
+
+        foreach (var result in new[]
+                 {
+                     await setup.Controller.DismissUnmatched(track.Id),
+                     await setup.Controller.MarkUnmatchedAdded(track.Id),
+                     await setup.Controller.AttachUnmatched(track.Id, Guid.NewGuid().ToString()),
+                 })
+        {
+            StringAssert.Contains(RouteValue(result, "error"), "already marked");
+        }
+
+        Assert.AreEqual(status, track.Status);
+        Assert.AreEqual("other-admin", track.ResolvedBy);
+    }
+
+    [TestMethod]
+    public async Task UnmatchedActions_UnknownTrackIsNotFound()
+    {
+        var setup = await Create();
+        SignIn(setup.Controller, "dbAdmin");
+
+        Assert.IsInstanceOfType<NotFoundResult>(await setup.Controller.DismissUnmatched(999));
     }
 }

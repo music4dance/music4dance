@@ -18,6 +18,7 @@ public class PartnerUnmatchedDrainTests
 
         public List<ReceivedUnmatched> Messages { get; } = [];
         public List<string> Deleted { get; } = [];
+        public bool FailDelete { get; set; }
 
         public bool IsConnected => true;
 
@@ -38,6 +39,11 @@ public class PartnerUnmatchedDrainTests
 
         public Task Delete(ReceivedUnmatched message, CancellationToken cancellationToken)
         {
+            if (FailDelete)
+            {
+                throw new Azure.RequestFailedException(404, "pop receipt expired");
+            }
+
             Deleted.Add(message.MessageId);
             return Task.CompletedTask;
         }
@@ -48,10 +54,10 @@ public class PartnerUnmatchedDrainTests
     private static readonly Guid MergedB = Guid.Parse("00000000-0000-0000-0000-0000000000bb");
     private static readonly DateTimeOffset Seen = DateTimeOffset.Parse("2026-11-29T12:00:00Z");
 
-    private DanceMusicCoreService _dms;
+    private DanceMusicCoreService _dms = null!;
 
     // Every song is current unless a test says otherwise
-    private Dictionary<Guid, Guid?> _current;
+    private Dictionary<Guid, Guid?> _current = null!;
 
     [TestInitialize]
     public void Initialize()
@@ -66,9 +72,21 @@ public class PartnerUnmatchedDrainTests
     [TestCleanup]
     public void Cleanup() => _dms.Dispose();
 
-    private PartnerUnmatchedDrain Drain() =>
-        new(_dms, id => Task.FromResult(_current.TryGetValue(id, out var current) ? current : id),
-            NullLogger.Instance);
+    private PartnerUnmatchedDrain Drain() => Drain(_ => { });
+
+    // A drain whose song lookup runs <paramref name="lookup"/> first, to make it fail
+    private PartnerUnmatchedDrain Drain(Action<IReadOnlyCollection<Guid>> lookup) =>
+        new(_dms, ids =>
+        {
+            lookup(ids);
+            return Task.FromResult<IReadOnlyDictionary<Guid, Guid>>(ids
+                .Select(id => (Id: id, Current: _current.TryGetValue(id, out var current) ? current : id))
+                .Where(s => s.Current.HasValue)
+                .ToDictionary(s => s.Id, s => s.Current.GetValueOrDefault()));
+        }, NullLogger.Instance);
+
+    private static UnmatchedMessage Ambiguous() => Message("ambiguous",
+        candidates: [new UnmatchedCandidate(SongA.ToString(), ["isrc"]), new UnmatchedCandidate(SongB.ToString(), ["appleMusicId"])]);
 
     private static UnmatchedMessage Message(string match, string isrc = "USWB19902946", string apple = "123",
         int count = 1, DateTimeOffset? seen = null, params UnmatchedCandidate[] candidates) =>
@@ -132,7 +150,7 @@ public class PartnerUnmatchedDrainTests
     [TestMethod]
     public async Task Drain_KeysATrackWithoutIdsByTitleAndArtist()
     {
-        var queue = new FakeQueue().Add(Message("none", isrc: null, apple: null));
+        var queue = new FakeQueue().Add(Message("none", isrc: null!, apple: null!));
 
         _ = await Drain().Drain(queue, 1, CancellationToken.None);
 
@@ -193,35 +211,88 @@ public class PartnerUnmatchedDrainTests
     }
 
     [TestMethod]
-    public async Task Drain_DropsUnreadableAndRepeatedlyFailingMessages()
+    public async Task Drain_ProcessesMessagesThatWereReceivedOftenWithoutFailing()
     {
-        var queue = new FakeQueue();
-        queue.Messages.Add(new ReceivedUnmatched("bad", "pop", 1, null));
-        _ = queue.Add(Message("none"), dequeueCount: PartnerUnmatchedDrain.MaxDequeueCount + 1);
+        // Received many times during an earlier outage: nothing wrong with the message itself
+        var queue = new FakeQueue().Add(Message("none"), dequeueCount: PartnerUnmatchedDrain.MaxDequeueCount + 3);
 
         var result = await Drain().Drain(queue, 1, CancellationToken.None);
 
-        Assert.AreEqual(2, result.Dropped);
-        Assert.HasCount(2, queue.Deleted);
-        Assert.AreEqual(0, await _dms.Context.PartnerUnmatchedTracks.CountAsync());
+        Assert.AreEqual(1, result.Tracks);
+        Assert.AreEqual(1, await _dms.Context.PartnerUnmatchedTracks.CountAsync());
     }
 
     [TestMethod]
-    public async Task Drain_LeavesAMessageItCouldNotSaveForTheNextDrain()
+    public async Task Drain_DropsUnreadableMessages()
     {
-        var queue = new FakeQueue().Add(Message("none"));
-        var failing = new PartnerUnmatchedDrain(_dms,
-            _ => throw new InvalidOperationException("Search down"), NullLogger.Instance);
-        var ambiguous = new FakeQueue().Add(Message("ambiguous",
-            candidates: [new UnmatchedCandidate(SongA.ToString(), ["isrc"]), new UnmatchedCandidate(SongB.ToString(), ["appleMusicId"])]));
+        var queue = new FakeQueue();
+        queue.Messages.Add(new ReceivedUnmatched("bad", "pop", 1, null));
 
-        var result = await failing.Drain(ambiguous, 1, CancellationToken.None);
+        var result = await Drain().Drain(queue, 1, CancellationToken.None);
 
+        Assert.AreEqual(1, result.Dropped);
+        CollectionAssert.AreEqual(new[] { "bad" }, queue.Deleted);
+    }
+
+    [TestMethod]
+    [DataRow(1, 0)]
+    [DataRow(PartnerUnmatchedDrain.MaxDequeueCount, 1)]
+    public async Task Drain_DropsAMessageThatKeepsFailingForItsOwnReasons(int dequeueCount, int dropped)
+    {
+        var queue = new FakeQueue().Add(Ambiguous(), dequeueCount);
+
+        var result = await Drain(_ => throw new FormatException("bad candidate")).Drain(queue, 1, CancellationToken.None);
+
+        Assert.AreEqual(dropped, result.Dropped);
+        Assert.AreEqual(1 - dropped, result.Failed);
+        Assert.HasCount(dropped, queue.Deleted);
+    }
+
+    [TestMethod]
+    public async Task Drain_StopsInAnOutageAndNeverDrops()
+    {
+        var queue = new FakeQueue()
+            .Add(Ambiguous(), dequeueCount: PartnerUnmatchedDrain.MaxDequeueCount + 10)
+            .Add(Message("none"));
+        var calls = 0;
+
+        var result = await Drain(_ =>
+        {
+            calls++;
+            throw new InvalidOperationException("Azure Search service is unavailable");
+        }).Drain(queue, 5, CancellationToken.None);
+
+        Assert.AreEqual(1, calls);
         Assert.AreEqual(1, result.Failed);
-        Assert.IsEmpty(ambiguous.Deleted);
-        // The context is clean for the next message
-        _ = await Drain().Drain(queue, 1, CancellationToken.None);
+        Assert.AreEqual(0, result.Dropped);
+        Assert.IsEmpty(queue.Deleted);
+        // The rest of the batch wasn't touched; the context is clean for the next drain
+        Assert.AreEqual(0, await _dms.Context.PartnerUnmatchedTracks.CountAsync());
+        _ = await Drain().Drain(new FakeQueue().Add(Message("none")), 1, CancellationToken.None);
         Assert.AreEqual(1, await _dms.Context.PartnerUnmatchedTracks.CountAsync());
+    }
+
+    [TestMethod]
+    public void IsOutage_TellsDependencyFailuresFromBadMessages()
+    {
+        Assert.IsTrue(PartnerUnmatchedDrain.IsOutage(new Azure.RequestFailedException(503, "down")));
+        Assert.IsTrue(PartnerUnmatchedDrain.IsOutage(new InvalidOperationException("Azure Search service is unavailable")));
+        Assert.IsTrue(PartnerUnmatchedDrain.IsOutage(new DbUpdateException("unique key")));
+        Assert.IsTrue(PartnerUnmatchedDrain.IsOutage(new AggregateException(new TimeoutException())));
+        Assert.IsFalse(PartnerUnmatchedDrain.IsOutage(new FormatException()));
+        Assert.IsFalse(PartnerUnmatchedDrain.IsOutage(new InvalidOperationException("Sequence contains no elements")));
+    }
+
+    [TestMethod]
+    public async Task Drain_CountsASavedMessageAsDoneWhenItsDeleteFails()
+    {
+        var queue = new FakeQueue { FailDelete = true }.Add(Message("none", count: 2));
+
+        var result = await Drain().Drain(queue, 1, CancellationToken.None);
+
+        Assert.AreEqual(1, result.Tracks);
+        Assert.AreEqual(0, result.Failed);
+        Assert.AreEqual(2, (await _dms.Context.PartnerUnmatchedTracks.SingleAsync()).Requests);
     }
 
     [TestMethod]

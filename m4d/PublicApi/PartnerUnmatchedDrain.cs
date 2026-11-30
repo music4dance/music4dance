@@ -20,23 +20,31 @@ public record PartnerDrainResult(int Messages, int Tracks, int Pairs, int Droppe
 /// Moves m4d-api's unmatched queue into SQL. An ambiguous result (the partner's ids for one track
 /// point at different songs) becomes shared-id candidate pairs, so the shared-id review page
 /// merges or separates them; fuzzy and missed tracks become rows in PartnerUnmatchedTracks, one
-/// per track with its request count. A message is deleted only after its rows are saved, so a
-/// failure leaves it for the next drain. See the Reviewing unmatched ids section of
+/// per track with its request count. See the Reviewing unmatched ids section of
 /// architecture/plans/partner-api-standalone-host.md.
 /// </summary>
-/// <param name="currentSong">
-/// The song an id names now: itself, the song it was merged into, or null if it's gone. The queue
-/// can be days old.
+/// <remarks>
+/// A message is deleted only after its rows are saved. If the delete itself fails, the rows stay
+/// and the message counts as done: it comes back later and is counted again, which overstates
+/// demand slightly but loses nothing. An outage (Storage, SQL, Search) stops the batch and never
+/// drops a message, however often it has been received. Only a message that can't be read, or
+/// fails for some other reason on its MaxDequeueCount-th receive, is dropped.
+/// </remarks>
+/// <param name="currentSongs">
+/// The song each id names now: itself, or the song it was merged into. Ids of songs that are gone
+/// are left out. The queue can be days old.
 /// </param>
 public class PartnerUnmatchedDrain(
-    DanceMusicCoreService dms, Func<Guid, Task<Guid?>> currentSong, ILogger logger)
+    DanceMusicCoreService dms,
+    Func<IReadOnlyCollection<Guid>, Task<IReadOnlyDictionary<Guid, Guid>>> currentSongs,
+    ILogger logger)
 {
     public const string SourcePrefix = "Partner API";
 
     // How long a received message stays hidden; longer than one batch takes
     public static readonly TimeSpan Visibility = TimeSpan.FromMinutes(5);
 
-    // A message that failed this many times is dropped rather than retried forever
+    // A message that failed this many times, other than in an outage, is dropped
     public const int MaxDequeueCount = 5;
 
     public const int BatchSize = 32;
@@ -44,11 +52,27 @@ public class PartnerUnmatchedDrain(
     private DanceMusicContext Context => dms.Context;
 
     public static PartnerUnmatchedDrain ForSongIndex(DanceMusicCoreService dms, ILogger logger) =>
-        new(dms, async id => (await dms.SongIndex.FindMergedSong(id))?.SongId, logger);
+        new(dms,
+            async ids => (await dms.SongIndex.FindCurrentSongs(ids)).ToDictionary(p => p.Key, p => p.Value.SongId),
+            logger);
 
     public static string Source(string clientId) => $"{SourcePrefix} ({clientId})";
 
-    /// <summary>Drains up to <paramref name="maxBatches"/> batches of 32, stopping early when the queue is empty.</summary>
+    /// <summary>
+    /// True for a failure of a service the drain depends on, rather than of the message itself.
+    /// SongIndex reports Search being unavailable as an InvalidOperationException.
+    /// </summary>
+    public static bool IsOutage(Exception ex) =>
+        ex is Azure.RequestFailedException or TimeoutException or DbUpdateException
+            or System.Data.Common.DbException or HttpRequestException
+            or Azure.Identity.AuthenticationFailedException
+        || (ex is InvalidOperationException && ex.Message.Contains("unavailable", StringComparison.OrdinalIgnoreCase))
+        || (ex.InnerException != null && IsOutage(ex.InnerException));
+
+    /// <summary>
+    /// Drains up to <paramref name="maxBatches"/> batches of 32, stopping early when the queue is
+    /// empty or a dependency is down.
+    /// </summary>
     public async Task<PartnerDrainResult> Drain(IPartnerUnmatchedQueue queue, int maxBatches,
         CancellationToken cancellationToken)
     {
@@ -63,42 +87,92 @@ public class PartnerUnmatchedDrain(
 
             foreach (var message in messages)
             {
-                total = total.Add(await Process(queue, message, cancellationToken));
+                var (result, outage) = await Process(queue, message, cancellationToken);
+                total = total.Add(result);
+                if (outage)
+                {
+                    // The rest of the batch reappears after Visibility, for the next drain
+                    return total;
+                }
             }
         }
 
         return total;
     }
 
-    private async Task<PartnerDrainResult> Process(IPartnerUnmatchedQueue queue, ReceivedUnmatched received,
-        CancellationToken cancellationToken)
+    private async Task<(PartnerDrainResult Result, bool Outage)> Process(IPartnerUnmatchedQueue queue,
+        ReceivedUnmatched received, CancellationToken cancellationToken)
     {
         var message = received.Message;
-        if (message == null || received.DequeueCount > MaxDequeueCount)
+        if (message == null)
         {
-            logger.LogWarning("Dropping unmatched-queue message {MessageId} ({Reason})", received.MessageId,
-                message == null ? "unreadable" : $"failed {received.DequeueCount} times");
-            await queue.Delete(received, cancellationToken);
-            return new PartnerDrainResult(1, 0, 0, 1, 0);
+            logger.LogWarning("Dropping unreadable unmatched-queue message {MessageId}", received.MessageId);
+            return (await Drop(queue, received), false);
         }
 
+        PartnerDrainResult result;
         try
         {
-            var result = message.Match == "ambiguous"
+            result = message.Match == "ambiguous"
                 ? new PartnerDrainResult(1, 0, await RecordPairs(message), 0, 0)
                 : new PartnerDrainResult(1, await RecordTrack(message), 0, 0, 0);
             _ = await Context.SaveChangesAsync(cancellationToken);
-            await queue.Delete(received, cancellationToken);
-            return result;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            // Includes a unique-key race with another instance draining the same track: the
-            // message comes back after Visibility and is retried against the saved row
+            Context.ChangeTracker.Clear();
+
+            // A timeout surfaces as a cancellation the caller didn't ask for; it's an outage too
+            if (IsOutage(ex) || ex is OperationCanceledException)
+            {
+                // Includes a unique-key race with another instance draining the same track: the
+                // message comes back after Visibility and is retried against the saved row
+                logger.LogWarning(ex, "Couldn't drain unmatched-queue message {MessageId} ({Key}); stopping until the next drain",
+                    received.MessageId, message.Key);
+                return (new PartnerDrainResult(1, 0, 0, 0, 1), true);
+            }
+
+            if (received.DequeueCount >= MaxDequeueCount)
+            {
+                logger.LogWarning(ex, "Dropping unmatched-queue message {MessageId} ({Key}) after {Count} failures",
+                    received.MessageId, message.Key, received.DequeueCount);
+                return (await Drop(queue, received), false);
+            }
+
             logger.LogWarning(ex, "Couldn't drain unmatched-queue message {MessageId} ({Key}); it will be retried",
                 received.MessageId, message.Key);
+            return (new PartnerDrainResult(1, 0, 0, 0, 1), false);
+        }
+        catch (OperationCanceledException)
+        {
             Context.ChangeTracker.Clear();
-            return new PartnerDrainResult(1, 0, 0, 0, 1);
+            throw;
+        }
+
+        // Saved: the message is done from here, even if deleting it fails
+        _ = await TryDelete(queue, received);
+        return (result, false);
+    }
+
+    private async Task<PartnerDrainResult> Drop(IPartnerUnmatchedQueue queue, ReceivedUnmatched received) =>
+        await TryDelete(queue, received)
+            ? new PartnerDrainResult(1, 0, 0, 1, 0)
+            : new PartnerDrainResult(1, 0, 0, 0, 1);
+
+    // Not cancellable: once the rows are saved, an aborted page request shouldn't leave the
+    // message to be counted twice
+    private async Task<bool> TryDelete(IPartnerUnmatchedQueue queue, ReceivedUnmatched received)
+    {
+        try
+        {
+            await queue.Delete(received, CancellationToken.None);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Couldn't delete unmatched-queue message {MessageId}; it will come back and be counted again",
+                received.MessageId);
+            return false;
         }
     }
 
@@ -108,20 +182,18 @@ public class PartnerUnmatchedDrain(
     /// </summary>
     private async Task<int> RecordPairs(UnmatchedMessage message)
     {
-        var songs = new List<(Guid Song, string[] Ids)>();
-        foreach (var candidate in message.Candidates ?? [])
-        {
-            if (!Guid.TryParse(candidate.SongId, out var id) || await currentSong(id) is not { } song)
-            {
-                continue;
-            }
-
-            var ids = (candidate.MatchedBy ?? [])
+        var candidates = (message.Candidates ?? [])
+            .Select(c => (Id: Guid.TryParse(c.SongId, out var id) ? id : Guid.Empty, c.MatchedBy))
+            .Where(c => c.Id != Guid.Empty)
+            .ToList();
+        var current = await currentSongs([.. candidates.Select(c => c.Id).Distinct()]);
+        var songs = candidates
+            .Where(c => current.ContainsKey(c.Id))
+            .Select(c => (Song: current[c.Id], Ids: (c.MatchedBy ?? [])
                 .Select(method => UnmatchedTracks.ServiceId(method, message))
                 .Where(i => i != null)
-                .ToArray();
-            songs.Add((song, ids));
-        }
+                .ToArray()))
+            .ToList();
 
         var detail = Detail(message);
         var pairs = songs
@@ -234,9 +306,9 @@ public class PartnerUnmatchedDrainService(
                     logger.LogInformation("Drained the partner unmatched queue: {Result}", result);
                 }
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
             {
-                // Storage, SQL or Search down: the messages wait for the next drain
+                // Storage, SQL or Search down, or an SDK timeout: the messages wait for the next drain
                 logger.LogWarning(ex, "Couldn't drain the partner unmatched queue; will retry in {Interval}", Interval);
             }
         }

@@ -116,6 +116,57 @@ public class UnmatchedRecorderTests
     }
 
     [TestMethod]
+    public async Task Flush_StopsAtTheFirstFailureAndKeepsEveryTrack()
+    {
+        var log = new ListLogger<UnmatchedRecorder>();
+        var recorder = new UnmatchedRecorder(_partners.Queue, log, _partners.Time);
+        foreach (var i in Enumerable.Range(0, 100))
+        {
+            recorder.Record("c", new ResolveRequest(null, $"{i}", null, null, null, null), Result("none"));
+        }
+        _partners.Queue.Fail = true;
+
+        await recorder.Flush(CancellationToken.None);
+
+        Assert.AreEqual(1, _partners.Queue.Attempts);
+        Assert.HasCount(1, log.Warnings);
+        StringAssert.Contains(log.Warnings[0], "keeping 100");
+        Assert.AreEqual(100, recorder.PendingCount);
+    }
+
+    [TestMethod]
+    public async Task Flush_RequeuesFailedTracksEvenWhenTheBufferRefilled()
+    {
+        var sink = new BlockingSink();
+        var recorder = new UnmatchedRecorder(sink, NullLogger<UnmatchedRecorder>.Instance, _partners.Time);
+        recorder.Record("c", new ResolveRequest(null, "old", null, null, null, null), Result("none"));
+
+        var flush = recorder.Flush(CancellationToken.None);
+        await sink.Started.Task;
+        // Traffic fills the buffer while the send is in flight
+        foreach (var i in Enumerable.Range(0, UnmatchedRecorder.MaxPending))
+        {
+            recorder.Record("c", new ResolveRequest(null, $"{i}", null, null, null, null), Result("none"));
+        }
+        sink.Release.SetException(new Azure.RequestFailedException(503, "storage down"));
+        await flush;
+
+        Assert.AreEqual(UnmatchedRecorder.MaxPending + 1, recorder.PendingCount);
+    }
+
+    private sealed class BlockingSink : IUnmatchedSink
+    {
+        public TaskCompletionSource Started { get; } = new();
+        public TaskCompletionSource Release { get; } = new();
+
+        public Task Send(UnmatchedMessage message, CancellationToken cancellationToken)
+        {
+            Started.TrySetResult();
+            return Release.Task;
+        }
+    }
+
+    [TestMethod]
     public void Record_DropsNewTracksPastTheBufferLimit()
     {
         foreach (var i in Enumerable.Range(0, UnmatchedRecorder.MaxPending + 10))

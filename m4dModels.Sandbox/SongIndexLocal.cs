@@ -642,6 +642,25 @@ public class SongIndexLocal : SongIndex
             s => !s.IsNull && s.GetAltids().Contains(key)));
     }
 
+    /// <summary>In-memory stand-in for the two-query current-song lookup.</summary>
+    public override Task<IReadOnlyDictionary<Guid, Song>> FindCurrentSongs(IEnumerable<Guid> ids)
+    {
+        var found = new Dictionary<Guid, Song>();
+        foreach (var id in (ids ?? []).Where(id => id != Guid.Empty).Distinct())
+        {
+            var key = id.ToString();
+            var song = _songStore.TryGetValue(id, out var stored) && !stored.IsNull
+                ? stored
+                : _songStore.Values.FirstOrDefault(s => !s.IsNull && s.GetAltids().Contains(key));
+            if (song != null)
+            {
+                found[id] = song;
+            }
+        }
+
+        return Task.FromResult<IReadOnlyDictionary<Guid, Song>>(found);
+    }
+
     public override async IAsyncEnumerable<(Guid SongId, IReadOnlyList<string> ServiceIds)> StreamSongServiceIdsAsync(
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
     {

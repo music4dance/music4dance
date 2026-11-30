@@ -84,9 +84,11 @@ public class FakeUnmatchedSink : IUnmatchedSink
 {
     public List<UnmatchedMessage> Messages { get; } = [];
     public bool Fail { get; set; }
+    public int Attempts { get; private set; }
 
     public Task Send(UnmatchedMessage message, CancellationToken cancellationToken)
     {
+        Attempts++;
         if (Fail)
         {
             throw new Azure.RequestFailedException(503, "storage down");
