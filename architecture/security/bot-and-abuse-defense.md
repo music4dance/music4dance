@@ -98,8 +98,10 @@ All three consult `SpiderManager`, but check different lists and produce differe
    crawler. `AgentLimits` (`fragment` or `fragment=limit`, `;`-separated) adds crawlers the
    BotFilter lists miss, without sending them the bot stub, and gives an agent its own limit:
    `reflectionbot=3` (it crawls a steady 5–6 pages a minute, under the default, and rendered
-   22% of server time in the 2026-10-30 full-day sample), plus `barkrowler`,
-   `meta-externalagent` and `meta-webindexer` at the default, and `chrome/48.0.2564.116=5`. That
+   22% of server time in the 2026-10-30 full-day sample), `barkrowler` at the default,
+   `meta-externalagent=10`, `meta-webindexer=10` and `shapbot=10` (between them 70% of server
+   time on 2026-11-30, ShapBot running through 1,500 429s at the default), and
+   `chrome/48.0.2564.116=5`. That
    last one is a disguised album crawler on a 2016 Chrome user agent, from two Chinese ISP
    ranges. On 2026-11-20 it took 94% of server time and stalled Azure Search. A Cloudflare
    custom rule blocks that user agent at the edge, and this limit is the fallback.

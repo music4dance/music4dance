@@ -233,6 +233,25 @@ public class CrawlerThrottleMiddlewareTests
     }
 
     [TestMethod]
+    [DataRow("Mozilla/5.0 (compatible; ShapBot/0.1.0; +https://parallel.ai)")]
+    [DataRow(MetaAgent)]
+    [DataRow("meta-webindexer/1.1 (+https://developers.facebook.com/docs/sharing/webmasters/crawler)")]
+    public async Task DefaultAgentLimits_ThrottleShapBotAndMetaAtTen(string agent)
+    {
+        var harness = new Harness(Config(limit: 20));
+
+        var statuses = new List<int>();
+        for (var i = 0; i < 11; i++)
+        {
+            statuses.Add((await SendAsync(harness, agent)).Response.StatusCode);
+        }
+
+        Assert.AreEqual(200, statuses[9]);
+        Assert.AreEqual(429, statuses[10]);
+        Assert.AreEqual(10, harness.NextCalls);
+    }
+
+    [TestMethod]
     public async Task ExemptFragment_WinsOverAgentLimit()
     {
         var harness = new Harness(Config(limit: 1, agentLimits: "googlebot=1"));
