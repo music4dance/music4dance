@@ -6,7 +6,9 @@ using Microsoft.Extensions.Logging;
 
 namespace m4dApi;
 
-public class ResolveFunctions(SongResolver resolver, PartnerGate gate, UsageMeter usage, ILogger<ResolveFunctions> logger)
+public class ResolveFunctions(
+    SongResolver resolver, PartnerGate gate, UsageMeter usage, UnmatchedRecorder unmatched,
+    ILogger<ResolveFunctions> logger)
 {
     // Anonymous at the platform level: PartnerGate checks the partner's API key, so the client is
     // known to the rate limit, the usage table and the logs. The platform's function keys carry
@@ -48,6 +50,8 @@ public class ResolveFunctions(SongResolver resolver, PartnerGate gate, UsageMete
         {
             var result = await resolver.Resolve(body, cancellationToken);
             usage.Record(admission.ClientId, result.Match);
+            // Ambiguous, fuzzy and missed tracks go to the review queue the web app drains
+            unmatched.Record(admission.ClientId, body, result);
             // Per-query Search timings are the load guard for the shared replica (see the plan)
             logger.LogInformation(
                 "Resolved {Match} by {Method} for {Client}: {Queries}", result.Match, result.Method,

@@ -533,6 +533,23 @@ public static class M4dApplicationExtensions
             : new PartnerUsageReader(new Azure.Data.Tables.TableClient(
                 partnerUsageUri, UsageColumns.TableName, azureCredential)));
 
+        // The API's unmatched queue, drained into the partner review table and the shared-id queue
+        // every 15 minutes and when the review page opens; the web app's identity needs Storage
+        // Queue Data Message Processor on the API's storage account (m4d-api/infra/main.bicep)
+        var partnerQueueUri = PartnerUri("PartnerApi:UnmatchedQueueUri");
+        services.AddSingleton<IPartnerUnmatchedQueue>(partnerQueueUri == null
+            ? new UnconnectedPartnerUnmatchedQueue()
+            : new PartnerUnmatchedQueue(new Azure.Storage.Queues.QueueClient(
+                new Uri(partnerQueueUri, UnmatchedTracks.QueueName), azureCredential,
+                new Azure.Storage.Queues.QueueClientOptions
+                {
+                    MessageEncoding = Azure.Storage.Queues.QueueMessageEncoding.Base64
+                })));
+        if (partnerQueueUri != null)
+        {
+            services.AddHostedService<PartnerUnmatchedDrainService>();
+        }
+
         // reCAPTCHA
         services.AddReCaptchaWithResilience(configuration);
 

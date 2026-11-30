@@ -21,7 +21,7 @@ param searchServiceName string
 @description('Index alias the API queries, so index cutovers are an alias repoint')
 param searchIndexAlias string
 
-@description('Web app that issues partner keys; gets Key Vault Secrets Officer on the vault and Storage Table Data Reader on the storage account, for the usage pages')
+@description('Web app that issues partner keys; gets Key Vault Secrets Officer on the vault, Storage Table Data Reader on the storage account for the usage pages, and Storage Queue Data Message Processor to drain the unmatched queue')
 param keyWriterWebAppName string
 
 param keyWriterWebAppResourceGroup string
@@ -37,6 +37,15 @@ param instanceMemoryMB int = 2048
 @minValue(0)
 param alwaysReadyHttpInstances int = 0
 
+@description('Action group the limit alerts email (m4d-admins). Empty creates no alerts, as on test.')
+param alertActionGroupName string = ''
+
+param alertActionGroupResourceGroup string = ''
+
+var alertActionGroupId = empty(alertActionGroupName)
+  ? ''
+  : resourceId(alertActionGroupResourceGroup, 'Microsoft.Insights/actionGroups', alertActionGroupName)
+
 var deploymentContainer = 'app-package'
 
 // Built-in role definition ids
@@ -45,6 +54,7 @@ var roles = {
   storageQueueDataContributor: '974c5e8b-45b9-4653-ba55-5f855dd0fb88'
   storageTableDataContributor: '0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3'
   storageTableDataReader: '76199698-9eea-4c19-bc75-cec21354c6b6'
+  storageQueueDataMessageProcessor: '8a0f0c08-91a1-4084-bc3d-661d67233fed'
   keyVaultSecretsUser: '4633458b-17de-408a-b874-0445c86b69e6'
   keyVaultSecretsOfficer: 'b86a8fe4-44ce-4948-aee5-eccb2c155cd7'
 }
@@ -68,7 +78,7 @@ resource insights 'Microsoft.Insights/components@2020-02-02' = {
   }
 }
 
-// The function's own storage: host state, deployment packages, and later the usage table and
+// The function's own storage: host state, deployment packages, the usage table and the
 // unmatched queue. Identity access only; no account keys.
 resource storage 'Microsoft.Storage/storageAccounts@2023-05-01' = {
   name: storageAccountName
@@ -199,6 +209,69 @@ resource webAppUsageReader 'Microsoft.Authorization/roleAssignments@2022-04-01' 
   }
 }
 
+// The web app drains the unmatched queue into its review table: peek, read and delete messages,
+// never send them
+resource webAppQueueDrainer 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(storage.id, keyWriterWebApp.id, roles.storageQueueDataMessageProcessor)
+  scope: storage
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.storageQueueDataMessageProcessor)
+    principalId: keyWriterWebApp.identity.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+// Limit alerts: each warning is logged once per client per day on an instance (and never sampled
+// out, see SampleBelowWarnings.cs), so any occurrence in the window fires. One alert per client,
+// by the client id in the message. Log alerts are billed per rule and evaluation frequency.
+var limitAlerts = [
+  {
+    name: 'soft-limit'
+    displayName: '${baseName}: client passed its soft daily limit'
+    description: 'A partner client passed its soft daily limit. Nothing is refused; talk to the partner about volume before it nears the daily cap.'
+    pattern: 'passed its soft daily limit'
+    severity: 3
+  }
+  {
+    name: 'daily-cap'
+    displayName: '${baseName}: client reached its daily cap'
+    description: 'A partner client reached its daily cap and gets 429 until UTC midnight.'
+    pattern: 'reached its daily cap'
+    severity: 2
+  }
+]
+
+resource limitAlertRules 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = [
+  for alert in (empty(alertActionGroupId) ? [] : limitAlerts): {
+    name: '${baseName}-${alert.name}'
+    location: location
+    properties: {
+      displayName: alert.displayName
+      description: alert.description
+      severity: alert.severity
+      enabled: true
+      scopes: [insights.id]
+      evaluationFrequency: 'PT15M'
+      windowSize: 'PT15M'
+      criteria: {
+        allOf: [
+          {
+            query: 'traces | where severityLevel >= 2 and message has "${alert.pattern}" | extend Client = extract("Client ([^ ]+) ", 1, message)'
+            timeAggregation: 'Count'
+            dimensions: [{ name: 'Client', operator: 'Include', values: ['*'] }]
+            operator: 'GreaterThan'
+            threshold: 0
+            failingPeriods: { numberOfEvaluationPeriods: 1, minFailingPeriodsToAlert: 1 }
+          }
+        ]
+      }
+      // An event, not a state: one email per episode, no "resolved" email
+      autoMitigate: false
+      actions: { actionGroups: [alertActionGroupId] }
+    }
+  }
+]
+
 resource userVaultWriters 'Microsoft.Authorization/roleAssignments@2022-04-01' = [
   for userId in (empty(keyWriterUserIds) ? [] : split(keyWriterUserIds, ',')): {
     name: guid(vault.id, userId, roles.keyVaultSecretsOfficer)
@@ -216,3 +289,4 @@ output functionPrincipalId string = functionApp.identity.principalId
 output defaultHostName string = functionApp.properties.defaultHostName
 output vaultUri string = vault.properties.vaultUri
 output usageTableUri string = storage.properties.primaryEndpoints.table
+output unmatchedQueueUri string = storage.properties.primaryEndpoints.queue

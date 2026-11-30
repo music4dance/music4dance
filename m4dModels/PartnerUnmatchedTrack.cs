@@ -1,0 +1,68 @@
+namespace m4dModels;
+
+public enum PartnerUnmatchedStatus
+{
+    Pending = 0,
+
+    // The partner's ids were attached to an existing song
+    Attached = 1,
+
+    // A new song was added from the partner's ids
+    Added = 2,
+
+    // Nothing to do (not a song we want, or nothing to attach)
+    Dismissed = 3
+}
+
+/// <summary>
+/// A track a partner looked up through the partner API (m4d-api) that came back fuzzy or not
+/// at all, drained from the API's unmatched queue for an admin to attach the partner's ids to a
+/// song, add the song, or dismiss it. One row per track, keyed by its normalized ids (or its
+/// title and artist when it has none), with a request count as the demand signal. Ambiguous
+/// results go to SharedIdCandidates instead. See the Reviewing unmatched ids section of
+/// architecture/plans/partner-api-standalone-host.md.
+/// </summary>
+public class PartnerUnmatchedTrack
+{
+    public int Id { get; set; }
+
+    // UnmatchedTracks.Key: "R:…,I:…,S:…", or "T:title|artist"
+    public string TrackKey { get; set; }
+
+    public string Isrc { get; set; }
+    public string AppleMusicId { get; set; }
+    public string SpotifyId { get; set; }
+    public string Title { get; set; }
+    public string Artist { get; set; }
+    public int? DurationSeconds { get; set; }
+
+    // The latest lookup's result (fuzzy or none) and its candidate song ids, comma-separated
+    public string Match { get; set; }
+    public string CandidateSongIds { get; set; }
+
+    // The client of the latest lookup
+    public string ClientId { get; set; }
+
+    public int Requests { get; set; }
+    public DateTimeOffset FirstSeen { get; set; }
+    public DateTimeOffset LastSeen { get; set; }
+
+    public PartnerUnmatchedStatus Status { get; set; }
+    public string ResolvedBy { get; set; }
+    public DateTimeOffset? ResolvedAt { get; set; }
+
+    // The song the ids were attached to or added as
+    public Guid? SongId { get; set; }
+
+    public bool HasIds =>
+        !string.IsNullOrEmpty(Isrc) || !string.IsNullOrEmpty(AppleMusicId) || !string.IsNullOrEmpty(SpotifyId);
+
+    // Attach and Add look up a service track, which needs an Apple Music or Spotify id
+    public bool HasTrackId => !string.IsNullOrEmpty(AppleMusicId) || !string.IsNullOrEmpty(SpotifyId);
+
+    public IReadOnlyList<Guid> Candidates =>
+        [.. (CandidateSongIds ?? string.Empty)
+            .Split(',', StringSplitOptions.RemoveEmptyEntries)
+            .Select(s => Guid.TryParse(s, out var id) ? id : Guid.Empty)
+            .Where(id => id != Guid.Empty)];
+}

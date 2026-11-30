@@ -1,0 +1,184 @@
+@using m4d.ViewModels
+@model PartnerUnmatchedModel
+
+@{
+    ViewBag.Title = "Partner API Unmatched Tracks";
+    ViewBag.BreadCrumbs = BreadCrumbItem.BuildAdminTrail(ViewBag.Title);
+
+    string Length(int? seconds) => seconds is { } s ? $"{s / 60}:{s % 60:00}" : "–";
+}
+
+<h1>@ViewBag.Title</h1>
+
+<p>
+    Tracks partners looked up through the partner API that came back as a <strong>fuzzy</strong>
+    match (title and artist only) or <strong>none</strong>, most requested first. Attach the
+    partner's ids to the right song, add the song, or dismiss the track. Once a track's ids are on a
+    song, the next lookup is an exact match.
+</p>
+<p>
+    Lookups whose ids pointed at <em>different</em> songs (<strong>ambiguous</strong>) go to
+    @Html.ActionLink("Shared Song Ids", "Index", "SharedIds") instead, with the source
+    <code>Partner API (client)</code>: @Model.PendingPairs pending.
+</p>
+
+@if (!Model.Connected)
+{
+    <div class="alert alert-warning">
+        <code>PartnerApi:UnmatchedQueueUri</code> isn't set on this site, so nothing arrives from the API.
+    </div>
+}
+@if (Model.Drained is { Messages: > 0 } drained)
+{
+    <div class="alert alert-secondary">Read the API's queue: @drained</div>
+}
+@if (!string.IsNullOrEmpty(Model.Message))
+{
+    <div class="alert alert-info">@Model.Message</div>
+}
+@if (!string.IsNullOrEmpty(Model.Error))
+{
+    <div class="alert alert-danger">@Model.Error</div>
+}
+
+<p>
+    @Model.PendingCount pending.
+    @if (Model.ShowAll)
+    {
+        @Html.ActionLink("Show pending only", "Unmatched", "PartnerKeys")
+    }
+    else
+    {
+        @Html.ActionLink("Show resolved too", "Unmatched", "PartnerKeys", new { all = true })
+    }
+</p>
+
+<div class="table-responsive">
+    <table class="table table-sm align-top">
+        <thead>
+            <tr>
+                <th>Track</th>
+                <th>Ids</th>
+                <th class="text-end">Lookups</th>
+                <th>Seen</th>
+                <th>Candidates</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var track in Model.Tracks)
+            {
+                <tr>
+                    <td>
+                        <strong>@(track.Title ?? "(no title)")</strong><br />
+                        @(track.Artist ?? "(no artist)")<br />
+                        <span class="text-muted small">@Length(track.DurationSeconds) · @track.Match · @track.ClientId</span>
+                    </td>
+                    <td class="small">
+                        @if (!string.IsNullOrEmpty(track.Isrc))
+                        {
+                            <div>ISRC <code>@track.Isrc</code></div>
+                        }
+                        @if (!string.IsNullOrEmpty(track.AppleMusicId))
+                        {
+                            <div>Apple <a href="https://music.apple.com/song/@track.AppleMusicId" target="_blank" rel="noopener">@track.AppleMusicId</a></div>
+                        }
+                        @if (!string.IsNullOrEmpty(track.SpotifyId))
+                        {
+                            <div>Spotify <a href="https://open.spotify.com/track/@track.SpotifyId" target="_blank" rel="noopener">@track.SpotifyId</a></div>
+                        }
+                        @if (!track.HasIds)
+                        {
+                            <span class="text-muted">none</span>
+                        }
+                    </td>
+                    <td class="text-end">@track.Requests.ToString("N0")</td>
+                    <td class="small text-nowrap">
+                        @track.FirstSeen.UtcDateTime.ToString("MMM d")
+                        @if (track.LastSeen.Date != track.FirstSeen.Date)
+                        {
+                            <text>– @track.LastSeen.UtcDateTime.ToString("MMM d")</text>
+                        }
+                    </td>
+                    <td class="small">
+                        @foreach (var candidate in track.Candidates)
+                        {
+                            <div class="mb-1">
+                                @if (Model.Songs.TryGetValue(candidate, out var song))
+                                {
+                                    <a href="/song/details?id=@song.SongId" target="_blank" rel="noopener">@song.Title</a>
+                                    <span>by @song.Artist</span>
+                                    <span class="text-muted">(@Length(song.Length))</span>
+                                    @if (track.Status == PartnerUnmatchedStatus.Pending && track.HasTrackId)
+                                    {
+                                        @using (Html.BeginForm("AttachUnmatched", "PartnerKeys", FormMethod.Post, new { style = "display:inline" }))
+                                        {
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="id" value="@track.Id" />
+                                            <input type="hidden" name="songId" value="@song.SongId" />
+                                            <button type="submit" class="btn btn-link btn-sm p-0 ms-1">attach ids</button>
+                                        }
+                                    }
+                                }
+                                else
+                                {
+                                    <span class="text-muted">@candidate (gone)</span>
+                                }
+                            </div>
+                        }
+                    </td>
+                    <td class="small">
+                        @if (track.Status != PartnerUnmatchedStatus.Pending)
+                        {
+                            <span class="badge bg-secondary">@track.Status</span>
+                            <div class="text-muted">@track.ResolvedBy, @track.ResolvedAt?.UtcDateTime.ToString("MMM d")</div>
+                            @if (track.SongId is { } resolved)
+                            {
+                                <a href="/song/details?id=@resolved" target="_blank" rel="noopener">song</a>
+                            }
+                        }
+                        else
+                        {
+                            @if (track.HasTrackId)
+                            {
+                                @using (Html.BeginForm("AttachUnmatched", "PartnerKeys", FormMethod.Post, new { @class = "d-flex gap-1 mb-1" }))
+                                {
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="id" value="@track.Id" />
+                                    <label class="visually-hidden" for="song-@track.Id">Song id</label>
+                                    <input class="form-control form-control-sm" id="song-@track.Id" name="songId" placeholder="Song id" required style="width: 10rem" />
+                                    <button type="submit" class="btn btn-sm btn-outline-primary">Attach</button>
+                                }
+                                <div class="mb-1">
+                                    @Html.ActionLink("Add song", "Augment", "Song", new { id = track.AppleMusicId ?? track.SpotifyId }, new { target = "_blank", rel = "noopener" })
+                                    @using (Html.BeginForm("MarkUnmatchedAdded", "PartnerKeys", FormMethod.Post, new { style = "display:inline" }))
+                                    {
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="id" value="@track.Id" />
+                                        <button type="submit" class="btn btn-link btn-sm p-0 ms-2">mark added</button>
+                                    }
+                                </div>
+                            }
+                            else
+                            {
+                                <div class="text-muted mb-1">
+                                    @(track.HasIds ? "Only an ISRC: add the song by hand." : "No ids: nothing to attach.")
+                                </div>
+                            }
+                            @using (Html.BeginForm("DismissUnmatched", "PartnerKeys", FormMethod.Post, new { style = "display:inline" }))
+                            {
+                                @Html.AntiForgeryToken()
+                                <input type="hidden" name="id" value="@track.Id" />
+                                <button type="submit" class="btn btn-sm btn-outline-secondary">Dismiss</button>
+                            }
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+@if (Model.Tracks.Count == 0)
+{
+    <p class="text-muted">Nothing here.</p>
+}

@@ -2,8 +2,8 @@
 
 **Type:** Runbook
 **Status:** Current (test and production)
-**Last verified:** 2026-11-19 (production API deployed and `msc4dnc` connected to its vault)
-**Code:** `m4d/Controllers/PartnerKeysController.cs`, `m4d/PublicApi/PartnerKeyService.cs`, `m4d/PublicApi/PartnerUsageReader.cs`, `m4d-api/PartnerGate.cs`, `m4d-api/infra/new-key.ps1`
+**Last verified:** 2026-11-19 (production API deployed and `msc4dnc` connected to its vault); unmatched-queue setting added 2026-11-29, not yet run
+**Code:** `m4d/Controllers/PartnerKeysController.cs`, `m4d/PublicApi/PartnerKeyService.cs`, `m4d/PublicApi/PartnerUsageReader.cs`, `m4d/PublicApi/PartnerUnmatchedDrain.cs`, `m4d-api/PartnerGate.cs`, `m4d-api/infra/new-key.ps1`
 
 ## When to use
 
@@ -37,8 +37,9 @@ partner's developer needs an account on each site.
 ### 0. One-time setup per web app
 
 Skip this if the web app's `/PartnerKeys/Clients` page doesn't show the notice that
-`PartnerApi:KeyVaultUri` isn't set, and a client's **Usage** page doesn't say
-`PartnerApi:UsageTableUri` isn't set.
+`PartnerApi:KeyVaultUri` isn't set, a client's **Usage** page doesn't say
+`PartnerApi:UsageTableUri` isn't set, and `/PartnerKeys/Unmatched` doesn't say
+`PartnerApi:UnmatchedQueueUri` isn't set.
 
 1. Set the settings in App Configuration under the web app's label:
 
@@ -47,22 +48,27 @@ Skip this if the web app's `/PartnerKeys/Clients` page doesn't show the notice t
    az appconfig kv set -n music4dance --label Staging --key PartnerApi:KeyVaultUri --value https://m4d-api-keys-test.vault.azure.net/ --yes
    az appconfig kv set -n music4dance --label Staging --key PartnerApi:Environment --value test --yes
    az appconfig kv set -n music4dance --label Staging --key PartnerApi:UsageTableUri --value https://m4dapitest.table.core.windows.net/ --yes
+   az appconfig kv set -n music4dance --label Staging --key PartnerApi:UnmatchedQueueUri --value https://m4dapitest.queue.core.windows.net/ --yes
    # production
    az appconfig kv set -n music4dance --label Production --key PartnerApi:KeyVaultUri --value https://m4d-api-keys.vault.azure.net/ --yes
    az appconfig kv set -n music4dance --label Production --key PartnerApi:Environment --value live --yes
    az appconfig kv set -n music4dance --label Production --key PartnerApi:UsageTableUri --value https://m4dapiprod.table.core.windows.net/ --yes
+   az appconfig kv set -n music4dance --label Production --key PartnerApi:UnmatchedQueueUri --value https://m4dapiprod.queue.core.windows.net/ --yes
    ```
 
-2. Restart the web app (`az webapp restart -n m4d-test -g m4d-Web`). The vault and usage table
-   clients are created at startup, so a sentinel refresh doesn't pick these up. A value that
+2. Restart the web app (`az webapp restart -n m4d-test -g m4d-Web`). The vault, usage table
+   and unmatched queue clients are created at startup, so a sentinel refresh doesn't pick these up. A value that
    isn't an absolute URL is treated as unset: the page shows the not-set notice again, and the
    startup log has a `WARNING: PartnerApi:... is not an absolute URI` line.
-3. Check that the web app's managed identity has Key Vault Secrets Officer on the vault. The API's
-   Bicep grants it, so this only fails if the identity was recreated:
+3. Check that the web app's managed identity has Key Vault Secrets Officer on the vault, and
+   Storage Table Data Reader and Storage Queue Data Message Processor on the API's storage
+   account. The API's Bicep grants them (rerun `m4d-api/infra/deploy.ps1 -Environment test|prod
+   -SkipCode` if the queue role is missing, since it was added after the first deploy), so this
+   only fails otherwise if the identity was recreated:
 
    ```bash
    PID=$(az webapp identity show -n m4d-test -g m4d-Web --query principalId -o tsv)
-   MSYS_NO_PATHCONV=1 az role assignment list --assignee $PID --all --query "[?contains(scope,'m4d-api-keys')].roleDefinitionName" -o tsv
+   MSYS_NO_PATHCONV=1 az role assignment list --assignee $PID --all --query "[?contains(scope,'m4d-api')].roleDefinitionName" -o tsv
    ```
 
 ### 1. Create the client

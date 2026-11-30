@@ -30,7 +30,8 @@ public class ResolveFunctionsTests
     }
 
     private Task<IActionResult> Resolve(FakeSearch search, HttpRequest request) =>
-        new ResolveFunctions(search.Resolver, _partners.Gate, _partners.Usage, NullLogger<ResolveFunctions>.Instance)
+        new ResolveFunctions(search.Resolver, _partners.Gate, _partners.Usage, _partners.Unmatched,
+            NullLogger<ResolveFunctions>.Instance)
             .Resolve(request);
 
     [TestMethod]

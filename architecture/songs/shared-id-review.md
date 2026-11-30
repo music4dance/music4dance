@@ -43,7 +43,7 @@ first song holding its ISRC. When two songs share an ISRC, that pair is already 
 | --- | --- |
 | `SongA`, `SongB` | The pair, lower id first. Unique together. |
 | `ServiceIds` | The shared ids, comma-separated and sorted. A pair found again adds its ids here. |
-| `Source` | `Seed`, or the enrichment step that found it. |
+| `Source` | `Seed`, the enrichment step that found it, or `Partner API ({clientId})` for a partner lookup whose ids pointed at different songs (drained from the partner API's unmatched queue; see [partner-api-standalone-host](../plans/partner-api-standalone-host.md#reviewing-unmatched-ids-reuse-the-shared-id-queue-where-it-fits-pr-5)). |
 | `Detail` | The service track the id came from (service, id, name, artist, album, length). Empty for seeded rows. |
 | `Created` | When it was first recorded. |
 | `Status` | `Pending`, `Merged`, `Rejected` (different songs), or `Deleted` (one song deleted without a merge). |

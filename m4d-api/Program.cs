@@ -2,6 +2,7 @@ using Azure.Data.Tables;
 using Azure.Identity;
 using Azure.Security.KeyVault.Secrets;
 using Azure.Search.Documents;
+using Azure.Storage.Queues;
 using DanceLibrary;
 using m4dApi;
 using Microsoft.Azure.Functions.Worker;
@@ -15,9 +16,13 @@ var builder = FunctionsApplication.CreateBuilder(args);
 
 builder.ConfigureFunctionsWebApplication();
 
+// Adaptive sampling is replaced by one that never drops a warning or an error: the limit
+// warnings are logged once per episode and drive alerts, and they come at the busiest times,
+// which is exactly when the default sampling would drop most of them
 builder.Services
-    .AddApplicationInsightsTelemetryWorkerService()
-    .ConfigureFunctionsApplicationInsights();
+    .AddApplicationInsightsTelemetryWorkerService(options => options.EnableAdaptiveSampling = false)
+    .ConfigureFunctionsApplicationInsights()
+    .AddApplicationInsightsTelemetryProcessor<SampleBelowWarnings>();
 
 // The Application Insights SDK adds a rule that drops everything below Warning, which hid the
 // per-query Search timings and key refreshes. Remove it so host.json's levels apply.
@@ -56,6 +61,11 @@ builder.Services.AddSingleton<IUsageTable>(new StorageUsageTable(new TableClient
     UsageColumns.TableName, credential)));
 builder.Services.AddSingleton<UsageMeter>();
 builder.Services.AddHostedService<UsageFlusher>();
+builder.Services.AddSingleton<IUnmatchedSink>(new StorageUnmatchedSink(new QueueClient(
+    new Uri($"https://{configuration.GetValue<string>("AzureWebJobsStorage:accountName")}.queue.core.windows.net/{UnmatchedTracks.QueueName}"),
+    credential, new QueueClientOptions { MessageEncoding = QueueMessageEncoding.Base64 })));
+builder.Services.AddSingleton<UnmatchedRecorder>();
+builder.Services.AddHostedService<UnmatchedFlusher>();
 builder.Services.AddSingleton<ClientRateLimiter>();
 builder.Services.AddSingleton(new PartnerDefaults(
     configuration.GetValue("PARTNER_DEFAULT_RATE", PartnerDefaults.BuiltInRate),

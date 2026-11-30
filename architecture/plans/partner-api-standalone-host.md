@@ -1,9 +1,9 @@
 # Partner API: Standalone Host Independent of the Web App
 
 **Type:** Plan
-**Status:** In progress. Spike complete 2026-10-29 (see [Spike results](#spike-results-2026-10-29)); auth decided and PR 1 (skeleton + test environment) deployed 2026-11-01; PR 2 (resolve) deployed to test 2026-11-01; PR 3 (API keys and limits) deployed to test and PR 4 (key issuing pages) checked end to end against it 2026-11-04 (#389, with the `partnerDeveloper` role created on first use in #391). PRs 1 to 4 are done; PR 5 (unmatched queue) remains. PR 6 (production) is in progress: alias `songs-api-prod`, the `m4d-api` environment (no always-ready instance), the `msc4dnc` vault connection and the `api.music4dance.net` custom domain were set up 2026-11-19. Alerts, index-versioning runbook step and first partner key remain. PR 7 (soft limit, separate counts for rate-limit and cap refusals, and the 30-day usage page) was written 2026-11-23; usage over longer periods is [options only](#usage-over-longer-periods-options-not-built).
+**Status:** In progress. PRs 1 to 4 and 7 are done, PR 5 is written, PR 6 is mostly done and PR 8 is proposed; see the [Implementation plan](#implementation-plan) table for what each shipped and what's left. Spike complete 2026-10-29 (see [Spike results](#spike-results-2026-10-29)).
 **Last verified:** 2026-11-06 (DNS for the custom domain now lives at Cloudflare; see [Operations](#operations))
-**Code:** `m4d-api/` (Azure Functions project: `/v1/health`, and `/v1/songs/resolve` behind partner API keys, a per-client rate limit, a daily cap and a soft daily limit that only warns), with infrastructure and the deploy script in `m4d-api/infra/` and unit tests in `m4d-api.Tests/`. Reads the index built by `m4dModels/SongIndex.cs`, guarded by `m4dModels.Tests/PartnerApiIndexContractTests.cs`; the existing in-app API foundation is under `m4d/PublicApi/`.
+**Code:** `m4d-api/` (Azure Functions project: `/v1/health`, and `/v1/songs/resolve` behind partner API keys, a per-client rate limit, a daily cap and a soft daily limit that only warns, with lookups that don't match exactly sent to the unmatched queue), with infrastructure, limit alerts and the deploy script in `m4d-api/infra/` and unit tests in `m4d-api.Tests/`. The web app's side (key pages, usage page, unmatched-queue drain and review page) is under `m4d/PublicApi/` and `m4d/Controllers/PartnerKeysController.cs`. Reads the index built by `m4dModels/SongIndex.cs`, guarded by `m4dModels.Tests/PartnerApiIndexContractTests.cs`; the existing in-app API foundation is under `m4d/PublicApi/`.
 
 **Context:** The likely first integration is a third-party app that sells its own subscription,
 with the partner developer's backend calling music4dance server to server using a single
@@ -532,10 +532,11 @@ All of this goes to the function's own Storage account, never SQL:
   their counts add up. This is the self-verifying volume number for a tiered-fee settlement. It
   has no sampling problem, unlike deriving counts from Application Insights. There are no
   per-subscriber ids; settlement uses these volumes or the partner's own sales reporting.
-- **Unmatched identifiers.** Enqueue misses, ambiguous results and fuzzy-only results, deduplicated per instance.
-  The web app gets an admin page (later) that drains the queue into a review list. If the web
-  app is down, the queue just grows. A Storage queue message lives 7 days by default, and
-  that's configurable.
+- **Unmatched identifiers** (`UnmatchedQueue.cs`). Misses, ambiguous results and fuzzy-only
+  results are collected in memory per track and client and sent to the Storage queue
+  `unmatched` every 5 minutes, one message per track with how many lookups it had in that
+  interval. Messages never expire (the default is 7 days), so the queue just grows while the web
+  app is down. See [Reviewing unmatched ids](#reviewing-unmatched-ids-reuse-the-shared-id-queue-where-it-fits-pr-5).
 
 Storage failures **fail open**: the counts stay in memory and go out with a later flush, and
 the cap keeps working from what each instance has seen, so during an outage it's per instance
@@ -656,6 +657,57 @@ The page for it can borrow the shared-id page's song cards. Its two actions reus
   should bump the unmatched row's count, and for `ambiguous` `Record` already merges into the
   existing pair. That makes per-instance deduplication in the function an optimization rather
   than a correctness need, so the function can keep it simple (a bounded in-memory set per day).
+
+**As built (PR 5, 2026-11-29):**
+
+- **Function.** `UnmatchedRecorder` (`m4d-api/UnmatchedQueue.cs`) takes every `ambiguous`,
+  `fuzzy` and `none` result after it's counted. It only touches memory on the request path. It
+  keeps one entry per track and client, with the latest lookup's result and candidates and a
+  count, and `UnmatchedFlusher` sends them every 5 minutes and on shutdown. A popular miss is one
+  message per interval per instance, not one per call. A Storage failure keeps the entries for
+  the next flush (fail open, like the usage meter). The buffer holds at most 5,000 tracks; past
+  that, new tracks are dropped until the next flush, with one warning.
+- **Message.** `UnmatchedMessage` in `m4d-api/UnmatchedTracks.cs`, linked into the web app:
+  client, result, the partner's ids (ISRC normalized to uppercase without dashes), title, artist,
+  duration, the candidates (song id and, for `ambiguous`, `MatchedBy`), the count, and first and
+  last seen. Base64-encoded JSON, with no expiry. A track's **key** is its ids
+  (`R:…,I:…,S:…`), or `T:title|artist` when it has none. Title-and-artist-only lookups are
+  queued too, as a demand signal; they can only be dismissed.
+- **Drain** (`m4d/PublicApi/PartnerUnmatchedDrain.cs`). `PartnerUnmatchedDrainService` runs
+  every 15 minutes on a web app with `PartnerApi:UnmatchedQueueUri` set, and the review page
+  drains up to 5 batches of 32 when it opens. A message is deleted only after its rows are
+  saved, so a failure (Storage, SQL, or Search when following merges) leaves it for the next
+  drain. A message that's unreadable, or has failed 5 times, is dropped with a warning.
+  - `ambiguous`: one `SharedIdLog.Record` per pair of candidate songs, with the partner's ids
+    each of the two holds, source `Partner API ({clientId})`, and the partner's title, artist
+    and length as the detail. Each song is followed through `FindMergedSong` first; a song
+    that's gone is left out, and a pair that's now one song is skipped.
+  - `fuzzy` and `none`: a row in `PartnerUnmatchedTracks` (migration `PartnerUnmatchedTracks`),
+    unique on the key. A repeat adds its count to `Requests`, the latest lookup's result,
+    candidates and client win, and missing ids fill in. A resolved row keeps counting but keeps
+    its status.
+- **Review page** `/PartnerKeys/Unmatched` (`dbAdmin`, linked from the admin index and the
+  clients page): pending tracks, most requested first (100 at a time; **Show resolved too** for
+  the rest), with the ids, lookups, dates and candidate songs, and a count of pending partner
+  pairs on `/SharedIds`. Actions:
+  - **attach ids** on a candidate, or **Attach** to any song id: looks up the partner's Apple
+    Music and Spotify ids as service tracks and calls `MusicServiceManager.AttachTracksToSong`,
+    which adds their ISRCs and runs the `SharedIdLog.CheckIds` guard.
+  - **Add song** opens the Add Song page (`/Song/Augment?id=…`) with the Apple Music (or
+    Spotify) id, so the song is added with its dances through the usual path. **mark added**
+    then finds it by the partner's ids and records it. The plan's `CreateSong` route would have
+    saved a song with no dances, which the partner can't use.
+  - **Dismiss.**
+  - A track with only an ISRC has no service track to look up, so it can only be added by hand
+    or dismissed.
+- **Access:** `webAppQueueDrainer` in `m4d-api/infra/main.bicep` gives the web app's identity
+  **Storage Queue Data Message Processor** on the API's storage account. The bicep outputs the
+  queue endpoint as `unmatchedQueueUri`; set it as `PartnerApi:UnmatchedQueueUri`
+  (`https://m4dapitest.queue.core.windows.net/`, `https://m4dapiprod.queue.core.windows.net/`)
+  and restart. Steps are in [add-a-partner](../runbooks/add-a-partner.md) § 0.
+- **Not built:** the `Partner API` source filter on `/SharedIds` (the unmatched page shows the
+  pending count instead). Since the drain merges repeats in SQL, the function's buffer is the
+  only per-instance deduplication.
 
 ---
 
@@ -873,7 +925,22 @@ minutes however it's hosted. Two notes for expectations rather than action:
   limit`, the early warning) and on a client reaching its daily cap (`Client {Client} reached
   its daily cap`). The rate limit logs `Client {Client} hit its rate limit` at most once a minute
   per instance; that's worth a query rather than an alert. All three are warnings, logged once
-  per episode. **No availability test**, deferred indefinitely
+  per episode.
+  - **Limit alerts, as built (2026-11-29):** `limitAlertRules` in `m4d-api/infra/main.bicep`,
+    two log alerts on the Application Insights `traces` (`m4d-api-soft-limit`, severity 3, and
+    `m4d-api-daily-cap`, severity 2), checked every 15 minutes, split by the client id in the
+    message, emailing the `m4d-admins` action group. Each fires once per episode and doesn't
+    auto-resolve, since the warning is an event, not a state. Only production sets
+    `alertActionGroupName`; test creates no alerts. Log alert rules are billed per rule, about
+    a dollar or two a month at this frequency.
+  - **Warnings aren't sampled.** The worker's Application Insights SDK samples adaptively at 5
+    items a second by default, which under load would drop most of these once-a-day warnings:
+    exactly when they matter. `Program.cs` turns the default off and adds
+    `SampleBelowWarnings`, which samples the same way but always keeps warnings, errors and
+    exceptions.
+  - **Still to add:** the 5xx-rate and p95-latency alerts.
+
+  **No availability test**, deferred indefinitely
   (decided 2026-11-19). Classic URL ping tests are retired, and standard tests are billed per
   run: 5-minute probes from two regions are ~17,000 runs a month. Probes would also keep waking
   the function and undo scale-to-zero. Partner traffic and the 5xx alert show an outage
@@ -902,16 +969,16 @@ minutes however it's hosted. Two notes for expectations rather than action:
 
 ## Implementation plan
 
-| PR | Scope |
-| --- | --- |
-| **1. Skeleton + infra** (done) | `m4d-api` Functions project (isolated, .NET 10), Bicep, `/v1/health`, test environment deployed, search alias for test |
-| **2. Resolve** (done, #374) | Single-track id resolution, title/artist fallback with candidates and `evidence` (length delta, match quality, suggested confidence), projection from index fields, dance names from `DanceLib`, the index contract test in `m4dModels.Tests`, unit tests with a faked `SearchClient` |
-| **3. Auth + limits** (done, #389) | Key validation with the vault-backed cache, per-client config from the vault, rate limit, daily cap, usage table, `new-key.ps1` for issuing keys by hand |
-| **4. Key issuance** (done, #389 and #391) | In `m4d`: `partnerDeveloper` role, client and key metadata tables (EF migration), API keys page (generate once, list, revoke), admin view of clients and keys, vault writes from the web app's identity |
-| **5. Unmatched queue** | Queue writes (misses, ambiguous and fuzzy-only results) in the function; admin drain in `m4d` that sends `ambiguous` pairs to the shared-id queue and the rest to a new unmatched-track table with its review page (can trail; see [Reviewing unmatched ids](#reviewing-unmatched-ids-reuse-the-shared-id-queue-where-it-fits-pr-5)) |
-| **6. Production** | Prod alias, custom domain (DNS-only `api` and `asuid.api` records in Cloudflare) and certificate, alerts, runbook step added to search-index-versioning.md, production key issued to the first partner |
-| **7. Soft limit and usage page** | Soft daily limit (warns only), `capLimited` and `rateLimitedMinutes` counts, limit warnings logged once per episode, the 30-day usage page for admins and partner developers, Storage Table Data Reader for the web app (see [Seeing usage](#seeing-usage-the-30-day-page-pr-7)) |
-| **8. Longer-period usage** (proposed) | Options A and B from [Usage over longer periods](#usage-over-longer-periods-options-not-built): a range selector with a monthly rollup, and CSV download |
+| PR | Scope | Status |
+| --- | --- | --- |
+| **1. Skeleton + infra** | `m4d-api` Functions project (isolated, .NET 10), Bicep, `/v1/health`, test environment deployed, search alias for test | **Done**, deployed to test 2026-11-01 |
+| **2. Resolve** | Single-track id resolution, title/artist fallback with candidates and `evidence` (length delta, match quality, suggested confidence), projection from index fields, dance names from `DanceLib`, the index contract test in `m4dModels.Tests`, unit tests with a faked `SearchClient` | **Done**, #374, deployed to test 2026-11-01 |
+| **3. Auth + limits** | Key validation with the vault-backed cache, per-client config from the vault, rate limit, daily cap, usage table, `new-key.ps1` for issuing keys by hand | **Done**, #389, deployed to test 2026-11-04 |
+| **4. Key issuance** | In `m4d`: `partnerDeveloper` role, client and key metadata tables (EF migration), API keys page (generate once, list, revoke), admin view of clients and keys, vault writes from the web app's identity | **Done**, #389 and #391, checked end to end on test 2026-11-04 |
+| **5. Unmatched queue** | Queue writes (misses, ambiguous and fuzzy-only results) in the function; drain in `m4d` that sends `ambiguous` pairs to the shared-id queue and the rest to a new unmatched-track table with its review page (see [Reviewing unmatched ids](#reviewing-unmatched-ids-reuse-the-shared-id-queue-where-it-fits-pr-5)) | **Written** 2026-11-29. To finish: rerun `deploy.ps1` for each environment (queue role and code), then set `PartnerApi:UnmatchedQueueUri` per [add-a-partner](../runbooks/add-a-partner.md) § 0 |
+| **6. Production** | Prod alias, custom domain (DNS-only `api` and `asuid.api` records in Cloudflare) and certificate, alerts, runbook step added to search-index-versioning.md, production key issued to the first partner | **Mostly done.** Done 2026-11-19: alias `songs-api-prod`, the `m4d-api` environment (no always-ready instance), the `msc4dnc` vault and usage-table connection, `api.music4dance.net` and its certificate. Soft-limit and daily-cap alerts written 2026-11-29 with PR 5. Left: 5xx and p95 alerts, the alias step in search-index-versioning.md, the first partner's production key |
+| **7. Soft limit and usage page** | Soft daily limit (warns only), `capLimited` and `rateLimitedMinutes` counts, limit warnings logged once per episode, the 30-day usage page for admins and partner developers, Storage Table Data Reader for the web app (see [Seeing usage](#seeing-usage-the-30-day-page-pr-7)) | **Done**, #428 and #430 (a bad config value no longer stops startup), 2026-11-23 to 24. Its alert came with PR 5 |
+| **8. Longer-period usage** | Options A and B from [Usage over longer periods](#usage-over-longer-periods-options-not-built): a range selector with a monthly rollup, and CSV download | Proposed |
 
 The spike below came before PR 1. Its `m4d-api/` project is the starting point for PRs 1 and 2.
 

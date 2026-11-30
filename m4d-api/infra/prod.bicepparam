@@ -11,3 +11,7 @@ param keyWriterWebAppResourceGroup = 'm4d-Web'
 // No always-ready instance until the partner API brings in income: scale to zero and accept the
 // cold start. See partner-api-standalone-host.md § Decisions so far before raising it.
 param alwaysReadyHttpInstances = 0
+
+// The admins' action group in m4d-web, which the site's own metric alerts use
+param alertActionGroupName = 'm4d-admins'
+param alertActionGroupResourceGroup = 'm4d-web'

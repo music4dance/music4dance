@@ -79,6 +79,24 @@ public class FakeUsageTable : IUsageTable
     }
 }
 
+/// <summary>An in-memory unmatched queue.</summary>
+public class FakeUnmatchedSink : IUnmatchedSink
+{
+    public List<UnmatchedMessage> Messages { get; } = [];
+    public bool Fail { get; set; }
+
+    public Task Send(UnmatchedMessage message, CancellationToken cancellationToken)
+    {
+        if (Fail)
+        {
+            throw new Azure.RequestFailedException(503, "storage down");
+        }
+
+        Messages.Add(message);
+        return Task.CompletedTask;
+    }
+}
+
 /// <summary>Keeps every message logged at Warning or above.</summary>
 public class ListLogger<T> : ILogger<T>
 {
@@ -105,10 +123,12 @@ public class FakePartners
 
     public FakeKeySource Vault { get; } = new();
     public FakeUsageTable Table { get; } = new();
+    public FakeUnmatchedSink Queue { get; } = new();
     public FakeTimeProvider Time { get; } = new(new DateTimeOffset(2026, 11, 4, 20, 0, 0, TimeSpan.Zero));
     public ListLogger<PartnerGate> GateLog { get; } = new();
     public PartnerKeyStore Store { get; }
     public UsageMeter Usage { get; }
+    public UnmatchedRecorder Unmatched { get; }
     public PartnerGate Gate { get; }
     public string Key { get; }
 
@@ -123,6 +143,7 @@ public class FakePartners
 
         Store = new PartnerKeyStore(Vault, NullLogger<PartnerKeyStore>.Instance, Time);
         Usage = new UsageMeter(Table, NullLogger<UsageMeter>.Instance, Time);
+        Unmatched = new UnmatchedRecorder(Queue, NullLogger<UnmatchedRecorder>.Instance, Time);
         Gate = new PartnerGate(Store, new ClientRateLimiter(Time), Usage, defaults ?? new PartnerDefaults(),
             Time, GateLog);
         if (load)
