@@ -146,6 +146,24 @@ public class DanceMusicContext(DbContextOptions<DanceMusicContext> options) : Id
         _ = builder.Entity<PartnerApiKey>().HasOne(k => k.Client).WithMany(c => c.Keys)
             .HasForeignKey(k => k.ClientId).IsRequired();
 
+        // Partner API lookups that didn't match, drained from m4d-api's unmatched queue
+        _ = builder.Entity<PartnerUnmatchedTrack>().ToTable("PartnerUnmatchedTracks");
+        _ = builder.Entity<PartnerUnmatchedTrack>().HasIndex(t => t.TrackKey).IsUnique();
+        _ = builder.Entity<PartnerUnmatchedTrack>().HasIndex(t => t.Status);
+        _ = builder.Entity<PartnerUnmatchedTrack>().Property(t => t.TrackKey).HasMaxLength(200).IsRequired();
+        _ = builder.Entity<PartnerUnmatchedTrack>().Property(t => t.Isrc).HasMaxLength(12);
+        _ = builder.Entity<PartnerUnmatchedTrack>().Property(t => t.AppleMusicId).HasMaxLength(20);
+        _ = builder.Entity<PartnerUnmatchedTrack>().Property(t => t.SpotifyId).HasMaxLength(22);
+        _ = builder.Entity<PartnerUnmatchedTrack>().Property(t => t.Title).HasMaxLength(300);
+        _ = builder.Entity<PartnerUnmatchedTrack>().Property(t => t.Artist).HasMaxLength(300);
+        _ = builder.Entity<PartnerUnmatchedTrack>().Property(t => t.Match).HasMaxLength(16);
+        _ = builder.Entity<PartnerUnmatchedTrack>().Property(t => t.CandidateSongIds).HasMaxLength(200);
+        _ = builder.Entity<PartnerUnmatchedTrack>().Property(t => t.ClientId).HasMaxLength(40);
+        _ = builder.Entity<PartnerUnmatchedTrack>().Property(t => t.ResolvedBy).HasMaxLength(256);
+        _ = builder.Entity<PartnerUnmatchedTrack>().Ignore(t => t.HasIds);
+        _ = builder.Entity<PartnerUnmatchedTrack>().Ignore(t => t.HasTrackId);
+        _ = builder.Entity<PartnerUnmatchedTrack>().Ignore(t => t.Candidates);
+
         // Customize the ASP.NET Identity model and override the defaults if needed.
         // For example, you can rename the ASP.NET Identity table names and more.
         // Add your customizations after calling base.OnModelCreating(builder);
@@ -206,5 +224,6 @@ public class DanceMusicContext(DbContextOptions<DanceMusicContext> options) : Id
     public DbSet<PartnerClient> PartnerClients { get; set; }
     public DbSet<PartnerDeveloper> PartnerDevelopers { get; set; }
     public DbSet<PartnerApiKey> PartnerApiKeys { get; set; }
+    public DbSet<PartnerUnmatchedTrack> PartnerUnmatchedTracks { get; set; }
     #endregion
 }

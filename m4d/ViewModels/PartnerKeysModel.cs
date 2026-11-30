@@ -10,6 +10,29 @@ public class PartnerKeysModel
     public string Error { get; init; }
 }
 
+/// <summary>The partner unmatched-track review page.</summary>
+public class PartnerUnmatchedModel
+{
+    public IReadOnlyList<PartnerUnmatchedTrack> Tracks { get; init; } = [];
+
+    // Candidate songs by id, for the tracks above; a song that's gone isn't here
+    public IReadOnlyDictionary<Guid, Song> Songs { get; init; } = new Dictionary<Guid, Song>();
+
+    public int PendingCount { get; init; }
+
+    // Shared-id pairs that came from ambiguous partner lookups and are still pending
+    public int PendingPairs { get; init; }
+
+    public bool ShowAll { get; init; }
+
+    /// <summary>False when PartnerApi:UnmatchedQueueUri isn't set, so nothing arrives.</summary>
+    public bool Connected { get; init; }
+
+    public PartnerDrainResult Drained { get; init; }
+    public string Message { get; init; }
+    public string Error { get; init; }
+}
+
 public class IssuedKeyModel
 {
     public IssuedKey Key { get; init; }

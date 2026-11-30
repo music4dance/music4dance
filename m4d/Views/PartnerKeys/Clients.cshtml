@@ -13,6 +13,8 @@
     and the keys themselves. Limits and status are copied to the partner-keys vault, where the API
     reads them within 5 minutes. Developers manage their own
     keys at @Html.ActionLink("Partner API Keys", "Index", "PartnerKeys").
+    Lookups the API couldn't match exactly are reviewed at
+    @Html.ActionLink("Partner API Unmatched Tracks", "Unmatched", "PartnerKeys").
     @(Model.IsLive ? "This site issues live keys." : "This site issues test keys.")
 </p>
 

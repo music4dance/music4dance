@@ -8,6 +8,7 @@ using m4dApi;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.FeatureManagement;
 
@@ -249,6 +250,211 @@ public class PartnerKeysController(
 
         return RedirectToAction(nameof(Clients), new { message = $"{user.UserName} can no longer issue keys for {clientId}." });
     }
+
+    //
+    // GET: /PartnerKeys/Unmatched
+    // Partner lookups that came back fuzzy or not at all, most requested first. Drains the API's
+    // unmatched queue first, so the list is current; ambiguous lookups go to /SharedIds.
+    [Authorize(Roles = AdminRole)]
+    public async Task<ActionResult> Unmatched([FromServices] IPartnerUnmatchedQueue queue, bool all = false,
+        string message = null, string error = null)
+    {
+        PartnerDrainResult drained = null;
+        if (queue.IsConnected)
+        {
+            using var dms = Database.GetTransientService();
+            try
+            {
+                drained = await PartnerUnmatchedDrain.ForSongIndex(dms, logger)
+                    .Drain(queue, UnmatchedPageBatches, HttpContext.RequestAborted);
+            }
+            catch (Exception ex)
+            {
+                // Storage, SQL or Search trouble, an SDK timeout or the request being aborted:
+                // the rows already drained still show, and the messages wait for the next drain
+                logger.LogWarning(ex, "Couldn't drain the partner unmatched queue");
+                error ??= "Couldn't read the API's unmatched queue just now; this list may be behind.";
+            }
+        }
+
+        var tracks = Database.Context.PartnerUnmatchedTracks.AsNoTracking();
+        var shown = await (all ? tracks : tracks.Where(t => t.Status == PartnerUnmatchedStatus.Pending))
+            .OrderByDescending(t => t.Requests).ThenByDescending(t => t.LastSeen)
+            .Take(UnmatchedPageSize)
+            .ToListAsync();
+
+        // Two Search queries for the whole page, however many candidates
+        IReadOnlyDictionary<Guid, Song> songs = new Dictionary<Guid, Song>();
+        try
+        {
+            songs = await Database.SongIndex.FindCurrentSongs(
+                shown.SelectMany(t => t.Candidates.Append(t.SongId ?? Guid.Empty)));
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Couldn't load candidate songs for the partner unmatched page");
+            error ??= "Search is unavailable, so candidate songs aren't shown.";
+        }
+
+        var source = PartnerUnmatchedDrain.SourcePrefix;
+        return View(new PartnerUnmatchedModel
+        {
+            Tracks = shown,
+            Songs = songs,
+            PendingCount = await tracks.CountAsync(t => t.Status == PartnerUnmatchedStatus.Pending),
+            PendingPairs = await Database.Context.SharedIdCandidates.CountAsync(
+                c => c.Status == SharedIdStatus.Pending && c.Source.StartsWith(source)),
+            ShowAll = all,
+            Connected = queue.IsConnected,
+            Drained = drained,
+            Message = message,
+            Error = error
+        });
+    }
+
+    //
+    // POST: /PartnerKeys/AttachUnmatched
+    // Looks up the partner's Apple Music and Spotify ids on the services and attaches the tracks
+    // (with their ISRCs) to the song. AttachTracksToSong runs the shared-id guard, so an id another
+    // song holds by now becomes a shared-id candidate instead of a duplicate.
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    [Authorize(Roles = AdminRole)]
+    public async Task<ActionResult> AttachUnmatched(int id, string songId)
+    {
+        var (track, stale) = await PendingTrack(id);
+        if (track == null)
+        {
+            return stale;
+        }
+
+        if (!Guid.TryParse(songId?.Trim(), out var gid) ||
+            !(await Database.SongIndex.FindCurrentSongs([gid])).TryGetValue(gid, out var song))
+        {
+            return UnmatchedBack(error: $"No song with id {songId}.");
+        }
+
+        var tracks = await ServiceTracks(track);
+        if (tracks.Count == 0)
+        {
+            return UnmatchedBack(error: "Neither the Apple Music nor the Spotify id found a track to attach.");
+        }
+
+        await MusicServiceManager.AttachTracksToSong(Database, song, tracks);
+        Resolve(track, PartnerUnmatchedStatus.Attached, song.SongId);
+        _ = await Database.Context.SaveChangesAsync();
+        return UnmatchedBack($"Attached {string.Join(", ", tracks.Select(t => $"{t.Service} {t.TrackId}"))} to {song.Title}.");
+    }
+
+    //
+    // POST: /PartnerKeys/MarkUnmatchedAdded
+    // After the song was added on the Add Song page (/Song/Augment?id=…, where the dances are
+    // chosen), finds it by the partner's ids and records it. The Apple Music and Spotify ids name
+    // one recording; an ISRC is often shared by compilations and remasters, so it's used only when
+    // exactly one song holds it.
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    [Authorize(Roles = AdminRole)]
+    public async Task<ActionResult> MarkUnmatchedAdded(int id)
+    {
+        var (track, stale) = await PendingTrack(id);
+        if (track == null)
+        {
+            return stale;
+        }
+
+        var trackIds = UnmatchedTracks.Key(null, track.AppleMusicId, track.SpotifyId, null, null);
+        var holders = track.HasTrackId
+            ? await Database.SongIndex.FindSongsByServiceIds(trackIds.Split(','))
+            : [];
+        if (holders.Count == 0 && !string.IsNullOrEmpty(track.Isrc))
+        {
+            holders = await Database.SongIndex.FindSongsByServiceIds([UnmatchedTracks.Key(track.Isrc, null, null, null, null)]);
+        }
+
+        switch (holders.Count)
+        {
+            case 0:
+                return UnmatchedBack(error: "No song holds this track's ids yet. Add it first, or dismiss it.");
+            case > 1:
+                return UnmatchedBack(error:
+                    $"{holders.Count} songs hold this track's ids, so it's not clear which was added. Use Attach with the song's id.");
+        }
+
+        var song = holders[0];
+        Resolve(track, PartnerUnmatchedStatus.Added, song.SongId);
+        _ = await Database.Context.SaveChangesAsync();
+        return UnmatchedBack($"Recorded {song.Title} by {song.Artist} as added.");
+    }
+
+    //
+    // POST: /PartnerKeys/DismissUnmatched
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    [Authorize(Roles = AdminRole)]
+    public async Task<ActionResult> DismissUnmatched(int id)
+    {
+        var (track, stale) = await PendingTrack(id);
+        if (track == null)
+        {
+            return stale;
+        }
+
+        Resolve(track, PartnerUnmatchedStatus.Dismissed, null);
+        _ = await Database.Context.SaveChangesAsync();
+        return UnmatchedBack($"Dismissed {track.Title ?? track.TrackKey}.");
+    }
+
+    // The track, or the response for one that's gone or already resolved (a double submit, or a
+    // stale tab after another admin acted), so an action never runs twice
+    private async Task<(PartnerUnmatchedTrack Track, ActionResult Stale)> PendingTrack(int id)
+    {
+        var track = await Database.Context.PartnerUnmatchedTracks.FindAsync(id);
+        if (track == null)
+        {
+            return (null, NotFound());
+        }
+
+        return track.Status == PartnerUnmatchedStatus.Pending
+            ? (track, null)
+            : (null, UnmatchedBack(error:
+                $"{track.Title ?? track.TrackKey} was already marked {track.Status} by {track.ResolvedBy}; nothing changed."));
+    }
+
+    // The page drains a few batches; the background drain catches up on anything larger
+    private const int UnmatchedPageBatches = 5;
+    private const int UnmatchedPageSize = 100;
+
+    private async Task<List<ServiceTrack>> ServiceTracks(PartnerUnmatchedTrack track)
+    {
+        var lookups = new[]
+            {
+                (Id: track.AppleMusicId, Service: MusicService.GetService(ServiceType.ITunes)),
+                (Id: track.SpotifyId, Service: MusicService.GetService(ServiceType.Spotify)),
+            }
+            .Where(l => !string.IsNullOrEmpty(l.Id));
+        var tracks = new List<ServiceTrack>();
+        foreach (var (trackId, service) in lookups)
+        {
+            if (await MusicServiceManager.GetMusicServiceTrack(trackId, service) is { } found)
+            {
+                tracks.Add(found);
+            }
+        }
+
+        return tracks;
+    }
+
+    private void Resolve(PartnerUnmatchedTrack track, PartnerUnmatchedStatus status, Guid? songId)
+    {
+        track.Status = status;
+        track.SongId = songId;
+        track.ResolvedBy = UserName;
+        track.ResolvedAt = DateTimeOffset.UtcNow;
+    }
+
+    private RedirectToActionResult UnmatchedBack(string message = null, string error = null) =>
+        RedirectToAction(nameof(Unmatched), new { message, error });
 
     private async Task<bool> CanManage(string clientId)
     {

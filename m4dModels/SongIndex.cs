@@ -501,6 +501,57 @@ public class SongIndex
         return songs.FirstOrDefault(s => !s.IsNull);
     }
 
+    /// <summary>
+    /// Each id's song as it is now: the song itself, or the song it was merged into (whose
+    /// AlternateIds name it). Ids of songs that are gone are left out. At most two queries
+    /// however many ids, for pages and queues that hold song ids for days.
+    /// </summary>
+    public virtual async Task<IReadOnlyDictionary<Guid, Song>> FindCurrentSongs(IEnumerable<Guid> ids)
+    {
+        var wanted = ids?.Where(id => id != Guid.Empty).Distinct().ToList() ?? [];
+        var found = new Dictionary<Guid, Song>();
+        if (wanted.Count == 0)
+        {
+            return found;
+        }
+
+        var current = await DoSearch(
+            null,
+            new SearchOptions { Filter = $"search.in({SongIdField}, '{string.Join(',', wanted)}')", Size = wanted.Count },
+            CruftFilter.AllCruft);
+        foreach (var song in (await CreateSongs(current.GetResults())).Where(s => !s.IsNull))
+        {
+            found[song.SongId] = song;
+        }
+
+        var missing = wanted.Where(id => !found.ContainsKey(id)).ToHashSet();
+        if (missing.Count == 0)
+        {
+            return found;
+        }
+
+        var merged = await DoSearch(
+            null,
+            new SearchOptions
+            {
+                Filter = $"{AltIdField}/any(t: search.in(t, '{string.Join(',', missing)}'))",
+                Size = missing.Count
+            },
+            CruftFilter.AllCruft);
+        foreach (var song in (await CreateSongs(merged.GetResults())).Where(s => !s.IsNull))
+        {
+            foreach (var alt in song.GetAltids())
+            {
+                if (Guid.TryParse(alt, out var id) && missing.Contains(id))
+                {
+                    _ = found.TryAdd(id, song);
+                }
+            }
+        }
+
+        return found;
+    }
+
     public async Task<Song> FindMatchingSong(Song song)
     {
         var merger = await MergeFromTitle(song);
