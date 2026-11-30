@@ -2,7 +2,7 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-10-01 (purchase-ID persistence re-checked against `AlbumDetails.PurchaseDiff`; other code references checked)
+**Last verified:** 2026-11-29 (removed the gap about the deleted Spotify genre action); 2026-10-01 (purchase-ID persistence re-checked against `AlbumDetails.PurchaseDiff`; other code references checked)
 **Code:** `m4d/Controllers/SongController.cs` (`Augment`), `m4d/APIControllers/ServiceTrackController.cs`,
 `m4d/Utilities/MusicServiceManager.cs`, `m4dModels/AlbumDetails.cs`, `m4d/ClientApp/src/pages/augment/`
 
@@ -289,11 +289,6 @@ an integration test through `Song.Edit`.
   *primary* ID of each album's purchase slot. A track matching a secondary ID would incorrectly
   still show up as "not yet added" — purely cosmetic (clicking "Add" on it again is a safe no-op
   server-side, just a redundant suggestion).
-- `SpotifySongProperties`/`UpdateSpotifyGenre` (genre-tag enrichment,
-  [SongController.cs:1872](../../m4d/Controllers/SongController.cs#L1872)) passes a `Purchase:*:SS`
-  property's raw value straight to the Spotify track-lookup API. For a multi-valued slot that's a
-  malformed ID (the joined string), so that album's genre enrichment is silently skipped rather
-  than looking up either ID individually — a missed enrichment, not a correctness issue.
 - `MusicServiceManager.MatchSongAndService`'s "reconstruct existing IDs" loop looks up which album
   an existing ID belongs to via `GetPurchaseIdentifier` (primary only); for a secondary ID this
   album lookup misses, so the synthetic `ServiceTrack` it builds for that ID has no

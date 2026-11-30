@@ -671,6 +671,157 @@ public class AdminController(
     }
 
     //
+    // POST: /Admin/BatchSeasonalCleanup
+    // Removes the song tags Spotify-generated mix playlists added on import, and Spotify artist
+    // genres for holidays that nothing else supports (SeasonalTagCleanup;
+    // architecture/plans/genre-tag-quality.md). Each removal is a Tag- edit by the user that added
+    // the tag. Modes:
+    //   Report - no song writes; logs each removal and reports the counts
+    //   Apply  - appends the Tag- edits and re-saves the changed songs
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    [Authorize(Roles = "dbAdmin")]
+    public async Task<ActionResult> BatchSeasonalCleanup(
+        string idxName = "default", string mode = "Report", int count = -1)
+    {
+        try
+        {
+            StartAdminTask("BatchSeasonalCleanup");
+            AdminMonitor.UpdateTask("BatchSeasonalCleanup");
+
+            var apply = mode == "Apply";
+
+            // Tag lookups match the user name as stored in the song, so resolve each playlist's
+            // owner to the account's own spelling ("Spotify" on a playlist is "spotify" in songs)
+            var playlists = await Database.PlayLists
+                .Where(p => p.Type == PlayListType.SongsFromSpotify).ToListAsync();
+            var users = new Dictionary<string, ApplicationUser>(StringComparer.OrdinalIgnoreCase);
+            foreach (var owner in playlists.Select(p => p.User).Where(u => u != null).Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                var user = await Database.FindUser(owner);
+                if (user != null)
+                {
+                    users[owner] = user;
+                }
+            }
+
+            var spotify = MusicService.GetService(ServiceType.Spotify).ApplicationUser;
+            users[spotify.UserName] = spotify;
+
+            var cleanup = new SeasonalTagCleanup(playlists.Select(p =>
+                (p, users.TryGetValue(p.User ?? "", out var u) ? u.UserName : null)));
+            ApplicationUser FindUser(string name) => users.TryGetValue(name, out var u) ? u : null;
+
+            var dms = Database.GetTransientService();
+
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    var idx = dms.GetSongIndex(idxName);
+
+                    var tried = 0;
+                    var changed = 0;
+                    var skipped = 0;
+                    var reasons = new Dictionary<string, int>();
+                    var batch = new List<Song>();
+                    const int batchSize = 500;
+                    const int logLimit = 2000;
+
+                    await foreach (var song in idx.StreamAllSongsAsync())
+                    {
+                        if (song.IsNull)
+                        {
+                            continue;
+                        }
+
+                        tried++;
+                        var removals = cleanup.Plan(song);
+
+                        // In Apply mode count and log only what was written: Apply skips a
+                        // removal whose user has no account, or whose tag is already gone
+                        if (apply && removals.Count > 0)
+                        {
+                            var planned = removals.Count;
+                            removals = SeasonalTagCleanup.Apply(song, removals, FindUser, dms.DanceStats);
+                            skipped += planned - removals.Count;
+                        }
+
+                        if (removals.Count > 0)
+                        {
+                            changed++;
+                            foreach (var removal in removals)
+                            {
+                                var reason = removal.Reason.StartsWith(SeasonalTagCleanup.MixReason)
+                                    ? SeasonalTagCleanup.MixReason
+                                    : removal.Reason;
+                                reasons[reason] = reasons.GetValueOrDefault(reason) + 1;
+                            }
+
+                            if (changed <= logLimit)
+                            {
+                                Logger.LogInformation(
+                                    "BatchSeasonalCleanup {Mode}: {SongId} {Title} by {Artist}: {Removals}",
+                                    mode, song.SongId, song.Title, song.Artist,
+                                    string.Join("; ", removals.Select(r => $"{r.UserName} -[{r.Tags}] ({r.Reason})")));
+                            }
+
+                            if (apply)
+                            {
+                                batch.Add(song);
+                                if (batch.Count >= batchSize)
+                                {
+                                    await idx.UpdateAzureIndex(batch, dms);
+                                    batch.Clear();
+                                }
+                            }
+                        }
+
+                        if (tried % 1000 == 0)
+                        {
+                            AdminMonitor.UpdateTask($"{mode}: changed {changed}", tried);
+                        }
+
+                        if (count > 0 && tried >= count)
+                        {
+                            break;
+                        }
+                    }
+
+                    if (batch.Count > 0)
+                    {
+                        await idx.UpdateAzureIndex(batch, dms);
+                    }
+
+                    IEnumerable<string> parts =
+                    [
+                        $"Tried={tried}", $"Songs={changed}",
+                        .. skipped > 0 ? [$"Skipped removals={skipped}"] : Array.Empty<string>(),
+                        .. reasons.Select(kv => $"{kv.Key}={kv.Value}"),
+                        $"Mixes={string.Join("|", cleanup.MixPlaylistIds)}",
+                    ];
+                    AdminMonitor.CompleteTask(true,
+                        $"BatchSeasonalCleanup ({idxName}, {mode}): {string.Join(", ", parts)}");
+                }
+                catch (Exception e)
+                {
+                    AdminMonitor.CompleteTask(false, $"BatchSeasonalCleanup ({idxName}, {mode}): Failed={e.Message}");
+                }
+                finally
+                {
+                    dms.Dispose();
+                }
+            });
+
+            return RedirectToAction("AdminStatus", "Admin", AdminMonitor.Status);
+        }
+        catch (Exception e)
+        {
+            return FailAdminTask($"BatchSeasonalCleanup ({idxName}, {mode}): {e.Message}", e);
+        }
+    }
+
+    //
     // GET: /Admin/Diagnostics
     [Authorize(Roles = "showDiagnostics")]
     public ActionResult Diagnostics(Http4xxUrlFilter http4xxFilter = Http4xxUrlFilter.All)

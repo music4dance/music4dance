@@ -105,6 +105,19 @@
                            onclick="return confirm('Run the artist splitter over @id in @mode mode?');" />
                 }
             }
+            <br />
+            Seasonal tag cleanup (Spotify mixes, Spotify holiday genres):
+            @foreach (var mode in new[] { "Report", "Apply" })
+            {
+                using (Html.BeginForm("BatchSeasonalCleanup", "Admin", FormMethod.Post, new { style = "display:inline" }))
+                {
+                    @Html.AntiForgeryToken()
+                    @Html.Hidden("idxName", id)
+                    @Html.Hidden("mode", mode)
+                    <input type="submit" value="@mode"
+                           onclick="return confirm('Run the seasonal tag cleanup over @id in @mode mode?');" />
+                }
+            }
         </li>
     }
 

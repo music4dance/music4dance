@@ -2,7 +2,7 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-10-29 (FormatSongList and the anonymous history trim; the rest last checked 2026-10-01)
+**Last verified:** 2026-11-29 (playlist viewer note: Spotify genres no longer fetched); 2026-10-29 (FormatSongList and the anonymous history trim; the rest last checked 2026-10-01)
 **Code:** `m4d/Controllers/SongController.cs`, `m4dModels/SongHistory.cs` (`TrimAlbumsForList`)
 
 ## Overview
@@ -225,16 +225,13 @@ the next piece of work.
 > end-anchored regex by coincidence) worked. `checkServiceAndAdd` now calls `checkService`
 > unconditionally first, regardless of whether the input also matches a track-id pattern.
 >
-> **Update**: this view used to take minutes for larger playlists — `LookupPlaylist`'s per-track
-> genre enrichment (`SpotifyService.BuildGenres`, via `ParseTrackResults`) issued a live Spotify API
-> call per track album and per track artist, awaited sequentially, and the cache meant to dedupe
-> those (`SpotifyService.s_results`) was never written to. Fixed: this action now calls
-> `LookupPlaylist` with `includeGenres: false` (genres were never used here — only id/ISRC/name/
-> artist are), and passes `maxTracks: matchLimit` so pagination stops once enough tracks exist for
-> the viewer's subscription tier instead of fetching/enriching the whole playlist first and
-> discarding the tail with `.Take`. See [music-service-api-calls](../music-services/music-service-api-calls.md) § "Per-Track Genre Enrichment"
-> for the full investigation and the (now-implemented) fix, including the `s_results` cache fix and
-> the `Thread.Sleep` → `Task.Delay` change that benefits the callers that still request genres.
+> **Update**: this view used to take minutes for larger playlists, because `LookupPlaylist` looked
+> up every track's album and artist on Spotify for their genres, one call at a time. Spotify
+> genres are no longer fetched at all (see
+> [music-service-api-calls](../music-services/music-service-api-calls.md) § "Spotify genres (no
+> longer fetched)"), and the action passes `maxTracks: matchLimit` so paging stops once there are
+> enough tracks for the viewer's subscription tier, instead of fetching the whole playlist and
+> discarding the tail with `.Take`.
 
 ### `List(IFormFile fileUpload)` — [SongController.cs:502](../../m4d/Controllers/SongController.cs#L502)
 

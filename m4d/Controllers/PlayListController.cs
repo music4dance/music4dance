@@ -764,7 +764,7 @@ public class PlayListController(
                 return $"UpdateSongsFromSpotify {playlist.Id}: Empty Playlist";
             }
 
-            var (danceTags, songTags) = GetTags(playlist);
+            var (danceTags, songTags) = playlist.SplitTags();
             var newSongs = await dms.SongIndex.SongsFromTracks(
                 await dms.FindUser(playlist.User), tracks, danceTags, songTags, playlist.Id);
 
@@ -783,12 +783,6 @@ public class PlayListController(
         {
             return $"UpdateSongsFromSpotify {playlist.Id}: Failed={e.Message}";
         }
-    }
-
-    private static (string danceTags, string songTags) GetTags(PlayList playlist)
-    {
-        var tags = playlist.Tags.Split(["|||"], 2, StringSplitOptions.None);
-        return (tags[0], tags.Length > 1 ? tags[1] : string.Empty);
     }
 
     private async Task<string> UpdateSpotifyFromSearch(PlayList playlist,

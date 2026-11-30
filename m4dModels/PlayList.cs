@@ -76,6 +76,28 @@ public class PlayList
         set => Data2 = value;
     }
 
+    /// <summary>
+    /// Tags is "{dance tags}|||{song tags}": the dance tags become dance ratings, the song tags are
+    /// added to every song the playlist imports.
+    /// </summary>
+    public (string DanceTags, string SongTags) SplitTags()
+    {
+        var tags = (Tags ?? string.Empty).Split(["|||"], 2, StringSplitOptions.None);
+        return (tags[0], tags.Length > 1 ? tags[1] : string.Empty);
+    }
+
+    // Spotify's generated mixes (genre, mood and seasonal mixes, radios, Daily Mixes) have ids
+    // starting 37i9dQZF1E; its editorial playlists start 37i9dQZF1D. A mix's contents are
+    // chosen by an algorithm and drift (a Halloween mix keeps adding songs after Halloween), so
+    // they aren't followed: the three there were are soft deleted, and SeasonalTagCleanup removes
+    // the tags they added (architecture/plans/genre-tag-quality.md).
+    private const string SpotifyMixPrefix = "37i9dQZF1E";
+
+    public static bool IsSpotifyGeneratedMixId(string id) =>
+        id != null && id.StartsWith(SpotifyMixPrefix, StringComparison.Ordinal);
+
+    public bool IsSpotifyGeneratedMix => IsSpotifyGeneratedMixId(Id);
+
     public IEnumerable<string> SongIdList => string.IsNullOrEmpty(SongIds)
         ? null
         : SongIds.Split(['|'], StringSplitOptions.RemoveEmptyEntries);

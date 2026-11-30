@@ -2,9 +2,9 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-10-01 (code references checked; behavior not re-traced)
+**Last verified:** 2026-11-29 (seasonal tag cleanup added; the rest checked 2026-10-01)
 **Code:** `m4d/Controllers/SongController.cs` (`BatchAdminExecute`, `BatchAdminEdit`, `BatchAdminModify`),
-`m4d/Controllers/AdminController.cs` (`AdminSearch`, `AdminModifyBySearch`, `AdminRefreshBySearch`),
+`m4d/Controllers/AdminController.cs` (`AdminSearch`, `AdminModifyBySearch`, `AdminRefreshBySearch`, `BatchSeasonalCleanup`),
 `m4dModels/SongModifier.cs`, `m4dModels/Song.cs` (`AdminModify`),
 `m4d/ClientApp/src/components/AdminFooter.vue`
 
@@ -16,7 +16,9 @@ the songs:
 - **By who edited, and when** (Admin Search): `AdminModifyBySearch` and `AdminRefreshBySearch`
   act on exactly the edit blocks a user made in a date range.
 
-Both paths share the `SongModifier` descriptor and `Song.AdminModify`.
+Both paths share the `SongModifier` descriptor and `Song.AdminModify`. One purpose-built batch,
+the [seasonal tag cleanup](#seasonal-tag-cleanup), decides song by song and appends `Tag-` edits
+instead.
 
 ## Filter-driven bulk operations
 
@@ -437,6 +439,56 @@ which is important because `WasEditedBy` then performs the accurate in-memory ch
 
 ---
 
+## Seasonal tag cleanup
+
+`POST /Admin/BatchSeasonalCleanup` (`AdminController.BatchSeasonalCleanup`, rules in
+`m4dModels/SeasonalTagCleanup.cs`) removes two kinds of seasonal tag that don't fit the song
+(why: [genre-tag-quality](../plans/genre-tag-quality.md)). A `SongFilter` can't select either set:
+the playlist that imported a song isn't in the index, and the genre rule needs a per-song check.
+
+- **Tags from Spotify-generated mixes.** For a song a mix (`PlayList.IsSpotifyGeneratedMix`)
+  imported, the mix's song tags (Halloween, Holiday) that its owner added. A tag stays when a
+  playlist that isn't a mix, owned by the same user, also has the song and carries that tag:
+  human-curated (and Spotify editorial) playlists are trusted. Dance ratings and dance tags from
+  the mix stay.
+
+  Which playlists imported a song comes from two places, because neither is complete. A
+  playlist's `SongIds` hold the Spotify id the song had at import, and that id can later move
+  (a merge, an unmerge, sorting out a shared id). The song's own history records
+  `Playlist=<id>`, but only when the import created the song: an import that merged into an
+  existing song adds an edit block without it (in the 2026-11-23 index, about a quarter of the
+  mixes' and other `spotify` Halloween imports). A removal needs the song's current Spotify id in
+  the mix's `SongIds`, or the song's own record of the mix. Keeping a tag takes any id the song
+  has ever had, so a curated playlist still protects a song whose id has since changed.
+- **Spotify holiday genres.** `batch-s` `:Music` tags matching Christmas/Holiday, kept when the
+  title or an album name has a holiday word (a deliberately broad list, so a doubtful case keeps
+  its tag), another user has a holiday genre (Apple's, say), or another user has `Christmas:Other`,
+  or `Holiday:Other` on a song not tagged Halloween (Halloween playlists add Holiday too). A Holiday
+  tag the mix rule is removing doesn't count.
+
+Each removal is a `Tag-` edit by the user that added the tag (`spotify|P`, `batch-s|P`), so it
+shows in the history, nobody else's tags change, and a person can add the tag back. Playlist owner
+names are resolved through `FindUser`, since tag lookups match the user name as the song stores it
+("Spotify" on a playlist row is "spotify" in songs).
+
+The admin Initialization Tasks page has **Report** and **Apply** buttons beside each index's
+BatchArtists buttons. It streams every song, like BatchArtists. Report writes nothing. Both modes
+log each song's removals at Information (up to 2,000 songs), and the status line gives the songs
+changed and the count per reason. In Apply mode both count only the removals that were written;
+one whose user has no account, or whose tags are already gone, is left out and counted as
+`Skipped removals`. Logs at Information don't reach the production log files, so
+check the per-song lines with Report on a local copy (the `SongIndexTest` index after a
+reload-local-data refresh), then Apply on production.
+
+From the 2026-11-23 index, an offline run of the same rules
+(`local/genre-analysis/expected_cleanup.py`, not committed) expects about 1,505 songs: 1,310 lose
+the mixes' Halloween and Holiday tags and 199 lose a Spotify Christmas genre. A second run finds
+nothing. The production Report on 2026-11-29 found 1,513 songs (1,318 mix, 199 genre), and Apply removed
+them. A Report afterwards, with the matching that also reads the song's `Playlist=` record and its
+former Spotify ids, found nothing more.
+
+---
+
 ## Related Code
 
 | File                                   | Purpose                                                   |
@@ -449,6 +501,7 @@ which is important because `WasEditedBy` then performs the accurate in-memory ch
 | `m4dModels/SongIndex.cs`               | `AdminAppendSong`, `AdminModifySong`, `AdminEditSong`     |
 | `m4dModels/SongPropertyBlockParser.cs` | `ParseBlocks`, `SongPropertyBlock`                        |
 | `m4dModels/ChunkedSong.cs`             | `SongChunk` / `ChunkedSong` — chunk-level view of a song  |
+| `m4dModels/SeasonalTagCleanup.cs`      | Seasonal tag cleanup rules (`Plan`, `Apply`)              |
 
 | File                                 | Purpose                                                               |
 | ------------------------------------ | --------------------------------------------------------------------- |
@@ -465,3 +518,4 @@ which is important because `WasEditedBy` then performs the accurate in-memory ch
 - 2026-10-01: Merged from `bulk-admin-modify.md` and `admin-search-bulk-modify.md`. The
   duplicated `SongModifier` date-range section was folded into the `FromDate` / `ToDate`
   subsection.
+- 2026-11-29: Seasonal tag cleanup added.
