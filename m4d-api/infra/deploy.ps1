@@ -12,9 +12,10 @@
     User Access Administrator) on the subscription. Routine code deploys don't: -SkipInfrastructure
     only needs rights to deploy to the function app, which is what a pipeline would use.
 
-    Search indexes aren't ARM resources, so the index role can't live in Bicep. After an index
-    version cutover, grant the role on the new index before repointing the alias; rerunning this
-    script after the repoint also works, but leaves a window where the API gets 403s.
+    Search indexes aren't ARM resources, so the index role can't live in Bicep. For an index
+    version cutover use repoint-alias.ps1, which grants the role on the new index before
+    repointing the alias; rerunning this script after a repoint also works, but leaves a window
+    where the API gets 403s.
 
 .PARAMETER Environment
     test or prod.

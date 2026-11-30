@@ -48,6 +48,11 @@ SongIndexExperimental → songs-experimental  (freeform; auto-treated as next ve
 `SearchServiceManager` discovers all sections whose `indexname` starts with `songs-` and groups them
 by their base name (`SongIndexProd`, `SongIndexTest`, …) and version suffix.
 
+The partner API (`m4d-api`) doesn't read these settings. It queries the Search **aliases**
+`songs-api-prod` and `songs-api-test`, which point at `songs-prod-N` and `songs-test-N`, so a
+cutover needs one more step: repointing them with `m4d-api/infra/repoint-alias.ps1` (runbook step
+4). See [partner-api-standalone-host](../plans/partner-api-standalone-host.md) § Index coupling.
+
 ### `SongFilter` Versioning
 
 When `NextVersion` is `true`, `SearchServiceManager.GetSongFilter()` returns a `SongFilterNext`
@@ -161,6 +166,7 @@ Azure AI Search indices (appsettings.json, as of 2026-10-01):
 - 2026-08: `-4` index entries added to `appsettings.json`.
 - 2026-10-01: The production migration steps moved to a runbook. The old step order, which bumped
   `CodeVersion` *before* cutover, was corrected.
+- 2026-11-30: The runbook gained the partner API alias repoint (`repoint-alias.ps1`).
 
 ## Related
 
