@@ -1,9 +1,9 @@
 # Partner API: Standalone Host Independent of the Web App
 
 **Type:** Plan
-**Status:** In progress. PRs 1 to 4 and 7 are done, PR 5 is written, PR 6 is mostly done and PR 8 is proposed; see the [Implementation plan](#implementation-plan) table for what each shipped and what's left. Spike complete 2026-10-29 (see [Spike results](#spike-results-2026-10-29)).
+**Status:** In progress. PRs 1 to 5 and 7 are done, PR 6 is done except issuing the first partner's production key, and PR 8 is proposed; see the [Implementation plan](#implementation-plan) table for what each shipped and what's left. Spike complete 2026-10-29 (see [Spike results](#spike-results-2026-10-29)).
 **Last verified:** 2026-11-06 (DNS for the custom domain now lives at Cloudflare; see [Operations](#operations))
-**Code:** `m4d-api/` (Azure Functions project: `/v1/health`, and `/v1/songs/resolve` behind partner API keys, a per-client rate limit, a daily cap and a soft daily limit that only warns, with lookups that don't match exactly sent to the unmatched queue), with infrastructure, limit alerts and the deploy script in `m4d-api/infra/` and unit tests in `m4d-api.Tests/`. The web app's side (key pages, usage page, unmatched-queue drain and review page) is under `m4d/PublicApi/` and `m4d/Controllers/PartnerKeysController.cs`. Reads the index built by `m4dModels/SongIndex.cs`, guarded by `m4dModels.Tests/PartnerApiIndexContractTests.cs`; the existing in-app API foundation is under `m4d/PublicApi/`.
+**Code:** `m4d-api/` (Azure Functions project: `/v1/health`, and `/v1/songs/resolve` behind partner API keys, a per-client rate limit, a daily cap and a soft daily limit that only warns, with lookups that don't match exactly sent to the unmatched queue), with infrastructure, alerts, the deploy script and the alias repoint script in `m4d-api/infra/` and unit tests in `m4d-api.Tests/`. The web app's side (key pages, usage page, unmatched-queue drain and review page) is under `m4d/PublicApi/` and `m4d/Controllers/PartnerKeysController.cs`. Reads the index built by `m4dModels/SongIndex.cs`, guarded by `m4dModels.Tests/PartnerApiIndexContractTests.cs`; the existing in-app API foundation is under `m4d/PublicApi/`.
 
 **Context:** The likely first integration is a third-party app that sells its own subscription,
 with the partner developer's backend calling music4dance server to server using a single
@@ -466,15 +466,18 @@ The function must follow index version cutovers
 without reading m4d's config.
 
 - **Index alias.** Aliases are GA in the stable Search REST API and SDKs (verified 2026-09-29).
-  Create `songs-api-prod → songs-prod-3` and `songs-api-test → songs-test-3`, and add a
-  "repoint the API alias" step to the production migration runbook, after verification (Step
-  3). Alias updates propagate within about 10 seconds, and Search refuses to delete an index
+  `songs-api-prod → songs-prod-3` and `songs-api-test → songs-test-3` exist, and
+  [search-index-breaking-migration](../runbooks/search-index-breaking-migration.md) repoints
+  them with `m4d-api/infra/repoint-alias.ps1` (test with the test index, production after
+  verification). Alias updates propagate within about 10 seconds, and Search refuses to delete an index
   an alias still points at, which is a useful guard against pulling the rug out.
 - **Index-scoped role follows the index, not the alias.** The function's Search Index Data
   Reader role is assigned on the index itself (Search indexes aren't ARM resources, so
   `m4d-api/infra/deploy.ps1` does it, not Bicep). The cutover step is therefore: grant the
   function's identity the role on the new index, *then* repoint the alias. In the other order
-  the API gets 403s until the role is granted.
+  the API gets 403s (a 503 to the partner) until the role is granted. `repoint-alias.ps1` does
+  both in that order, waits for the role in between, and checks `/v1/health`, which queries
+  through the alias.
 - **Field-name constants.** The function doesn't reference `m4dModels`, which would drag in EF
   and most of the app. Its field names are copied into `m4d-api/IndexFields.cs`, a
   dependency-free file.
@@ -942,7 +945,7 @@ minutes however it's hosted. Two notes for expectations rather than action:
   its daily cap`). The rate limit logs `Client {Client} hit its rate limit` at most once a minute
   per instance; that's worth a query rather than an alert. All three are warnings, logged once
   per episode.
-  - **Limit alerts, as built (2026-11-29):** `limitAlertRules` in `m4d-api/infra/main.bicep`,
+  - **Limit alerts, as built (2026-11-29):** the `alerts` list in `m4d-api/infra/main.bicep`,
     two log alerts on the Application Insights `traces` (`m4d-api-soft-limit`, severity 3, and
     `m4d-api-daily-cap`, severity 2), checked every 15 minutes, split by the client id in the
     message, emailing the `m4d-admins` action group. Each fires once per episode and doesn't
@@ -954,7 +957,13 @@ minutes however it's hosted. Two notes for expectations rather than action:
     exactly when they matter. `Program.cs` turns the default off and adds
     `SampleBelowWarnings`, which samples the same way but always keeps warnings, errors and
     exceptions.
-  - **Still to add:** the 5xx-rate and p95-latency alerts.
+  - **Health alerts, as built (2026-11-30):** in the same `alerts` list, on `Resolve` requests
+    only, so the deploy script's cold `/v1/health` checks don't count. `m4d-api-server-errors`
+    (severity 1, every 5 minutes over 15) fires when at least 3 lookups, and 5% or more of
+    them, return 5xx. `m4d-api-slow-lookups` (severity 2, every 15 minutes over 30) fires when
+    p95 is over 1 second across at least 50 lookups. Normal p95 is under 100 ms (63 ms on test
+    over its first month), and a cold start is 2–3 s, so the minimum counts keep one failure or
+    one cold start from firing either. Both resolve themselves and email when they do.
 
   **No availability test**, deferred indefinitely
   (decided 2026-11-19). Classic URL ping tests are retired, and standard tests are billed per
@@ -991,8 +1000,8 @@ minutes however it's hosted. Two notes for expectations rather than action:
 | **2. Resolve** | Single-track id resolution, title/artist fallback with candidates and `evidence` (length delta, match quality, suggested confidence), projection from index fields, dance names from `DanceLib`, the index contract test in `m4dModels.Tests`, unit tests with a faked `SearchClient` | **Done**, #374, deployed to test 2026-11-01 |
 | **3. Auth + limits** | Key validation with the vault-backed cache, per-client config from the vault, rate limit, daily cap, usage table, `new-key.ps1` for issuing keys by hand | **Done**, #389, deployed to test 2026-11-04 |
 | **4. Key issuance** | In `m4d`: `partnerDeveloper` role, client and key metadata tables (EF migration), API keys page (generate once, list, revoke), admin view of clients and keys, vault writes from the web app's identity | **Done**, #389 and #391, checked end to end on test 2026-11-04 |
-| **5. Unmatched queue** | Queue writes (misses, ambiguous and fuzzy-only results) in the function; drain in `m4d` that sends `ambiguous` pairs to the shared-id queue and the rest to a new unmatched-track table with its review page (see [Reviewing unmatched ids](#reviewing-unmatched-ids-reuse-the-shared-id-queue-where-it-fits-pr-5)) | **Written** 2026-11-29. To finish: rerun `deploy.ps1` for each environment (queue role and code), then set `PartnerApi:UnmatchedQueueUri` per [add-a-partner](../runbooks/add-a-partner.md) § 0 |
-| **6. Production** | Prod alias, custom domain (DNS-only `api` and `asuid.api` records in Cloudflare) and certificate, alerts, runbook step added to search-index-versioning.md, production key issued to the first partner | **Mostly done.** Done 2026-11-19: alias `songs-api-prod`, the `m4d-api` environment (no always-ready instance), the `msc4dnc` vault and usage-table connection, `api.music4dance.net` and its certificate. Soft-limit and daily-cap alerts written 2026-11-29 with PR 5. Left: 5xx and p95 alerts, the alias step in search-index-versioning.md, the first partner's production key |
+| **5. Unmatched queue** | Queue writes (misses, ambiguous and fuzzy-only results) in the function; drain in `m4d` that sends `ambiguous` pairs to the shared-id queue and the rest to a new unmatched-track table with its review page (see [Reviewing unmatched ids](#reviewing-unmatched-ids-reuse-the-shared-id-queue-where-it-fits-pr-5)) | **Done**, #452, deployed to test and production with `PartnerApi:UnmatchedQueueUri` set, 2026-11-30 |
+| **6. Production** | Prod alias, custom domain (DNS-only `api` and `asuid.api` records in Cloudflare) and certificate, alerts, runbook step added to search-index-versioning.md, production key issued to the first partner | **Done except the first partner's key.** 2026-11-19: alias `songs-api-prod`, the `m4d-api` environment (no always-ready instance), the `msc4dnc` vault and usage-table connection, `api.music4dance.net` and its certificate. 2026-11-29: soft-limit and daily-cap alerts (#452). 2026-11-30: 5xx and p95 alerts, and the alias repoint (`repoint-alias.ps1`) in [search-index-breaking-migration](../runbooks/search-index-breaking-migration.md). Left: issue the first partner's production key per [add-a-partner](../runbooks/add-a-partner.md) |
 | **7. Soft limit and usage page** | Soft daily limit (warns only), `capLimited` and `rateLimitedMinutes` counts, limit warnings logged once per episode, the 30-day usage page for admins and partner developers, Storage Table Data Reader for the web app (see [Seeing usage](#seeing-usage-the-30-day-page-pr-7)) | **Done**, #428 and #430 (a bad config value no longer stops startup), 2026-11-23 to 24. Its alert came with PR 5 |
 | **8. Longer-period usage** | Options A and B from [Usage over longer periods](#usage-over-longer-periods-options-not-built): a range selector with a monthly rollup, and CSV download | Proposed |
 

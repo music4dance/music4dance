@@ -1,8 +1,8 @@
-﻿# Search Index Breaking Migration
+# Search Index Breaking Migration
 
 **Type:** Runbook
 **Status:** Current
-**Last verified:** 2026-10-03
+**Last verified:** 2026-11-30
 
 ## When to use
 
@@ -17,6 +17,8 @@ this. The concepts (`CodeVersion` / `ConfigVersion`, `SongIndexNext`, naming) ar
 - `showDiagnostics` (to run `UpdateSearchIdx`), `dbAdmin` (to run `CloneIdx` and `SetSearchIdx`,
   including the rollback below), and Azure AI Search access (to provision and delete indexes).
 - Enough Search capacity for two full indexes at once.
+- For the partner API's alias: Owner (or User Access Administrator) on the Search service, to
+  grant its identity a role on the new index, and the Azure CLI signed in.
 
 ## Steps: developing the change
 
@@ -31,6 +33,9 @@ this. The concepts (`CodeVersion` / `ConfigVersion`, `SongIndexNext`, naming) ar
    **Don't bump `CodeVersion` yet.** Cutover works by setting `ConfigVersion = CodeVersion + 1`.
 5. **Test with the `m4d-next` profile**, with `SEARCHINDEXVERSION` set to N+1. Create and populate
    `songs-test-N+1` via **Admin → UpdateSearchIdx** on test, or with `CloneIdx` then `SetSearchIdx`.
+   Then point the test partner API at it, which also rehearses the production step:
+   `./m4d-api/infra/repoint-alias.ps1 -Environment test -Index songs-test-N+1`, and run a lookup
+   against `m4d-api-test` (see [add-a-partner](add-a-partner.md)).
 6. **Provision `songs-prod-N+1`** in Azure (it can be empty). Merge, and deploy to production with
    `SEARCHINDEXVERSION` = N, unchanged, so schema N stays live. Verify the deployment is healthy.
 
@@ -51,19 +56,34 @@ this. The concepts (`CodeVersion` / `ConfigVersion`, `SongIndexNext`, naming) ar
    `SEARCHINDEXVERSION`, so finish step 4 before the next deploy or restart.
 3. **Verify:** spot-check search, dance pages and tag filters. `/Admin/Diagnostics` should show
    `songs-prod-N+1` active. Check that any new fields appear in diagnostics queries.
-4. **Make it permanent:** fold the `SongIndexNext` / `SongFilterNext` differences into the base
+4. **Repoint the partner API:**
+   `./m4d-api/infra/repoint-alias.ps1 -Environment prod -Index songs-prod-N+1`. The API reads
+   through the alias `songs-api-prod`, not the web app's config, so until this runs it keeps
+   serving `songs-prod-N`. The script grants the function's identity Search Index Data Reader on
+   the new index, waits for the role to propagate, then repoints the alias and checks
+   `https://api.music4dance.net/v1/health`. In the other order the API returns 503 until the
+   role arrives. See [partner-api-standalone-host](../plans/partner-api-standalone-host.md)
+   § Index coupling.
+5. **Make it permanent:** fold the `SongIndexNext` / `SongFilterNext` differences into the base
    classes, bump `CodeVersion` to N+1, and set `SEARCHINDEXVERSION` = N+1 in `azure-pipelines.yml`.
    Then deploy.
-5. **Clean up**, in a follow-up PR once the cutover is stable: remove the `TODOIDX` shims, delete
-   the `-N` entries from `appsettings.json`, and delete the old indexes in Azure.
+6. **Clean up**, in a follow-up PR once the cutover is stable: remove the `TODOIDX` shims, delete
+   the `-N` entries from `appsettings.json`, and delete the old indexes in Azure. Search refuses
+   to delete an index an alias still points at, so if a delete fails, check that both
+   `songs-api-test` and `songs-api-prod` were repointed.
 
 ## Verification
 
-Search and dance pages work, `/Admin/Diagnostics` shows the N+1 index, and after step 4 a restart
-keeps it, with no `NextVersion` toggle needed.
+Search and dance pages work, `/Admin/Diagnostics` shows the N+1 index, and after step 5 a restart
+keeps it, with no `NextVersion` toggle needed. `https://api.music4dance.net/v1/health` returns
+`ok`, and a partner lookup returns any new fields the API reads.
 
 ## Rollback
 
-Before step 4, clicking `SongIndexProd` under **Search Index** on `/Admin/Diagnostics` (a POST to
+Before step 5, clicking `SongIndexProd` under **Search Index** on `/Admin/Diagnostics` (a POST to
 `SetSearchIdx`) switches straight back to the previous index with no redeploy, and dance stats
 reload automatically. A restart does the same. Fix the problem, then run `UpdateSearchIdx` again.
+
+If the partner API was already repointed, point it back too. Its role on the old index is still
+there, so it works at once:
+`./m4d-api/infra/repoint-alias.ps1 -Environment prod -Index songs-prod-N -WaitMinutes 0`.

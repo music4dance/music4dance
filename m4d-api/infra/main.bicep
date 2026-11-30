@@ -223,26 +223,66 @@ resource webAppQueueDrainer 'Microsoft.Authorization/roleAssignments@2022-04-01'
 
 // Limit alerts: each warning is logged once per client per day on an instance (and never sampled
 // out, see SampleBelowWarnings.cs), so any occurrence in the window fires. One alert per client,
-// by the client id in the message. Log alerts are billed per rule and evaluation frequency.
-var limitAlerts = [
+// by the client id in the message. They're events, not states: one email per episode, no
+// "resolved" email.
+var limitClient = ' | extend Client = extract("Client ([^ ]+) ", 1, message)'
+
+// Health alerts: Resolve requests only (the deploy script's /v1/health checks are cold starts).
+// Both need enough traffic that one cold start (2-3 s, see the plan's spike results) or one
+// failed lookup can't fire them alone. They're states, so they resolve themselves and say so.
+var resolveRequests = 'requests | where name == "Resolve" | summarize Total = sum(itemCount), '
+
+// Log alerts are billed per rule and evaluation frequency: about $1.50 a month for each 5-minute
+// rule and $0.50 for each 15-minute one
+var alerts = [
   {
     name: 'soft-limit'
     displayName: '${baseName}: client passed its soft daily limit'
     description: 'A partner client passed its soft daily limit. Nothing is refused; talk to the partner about volume before it nears the daily cap.'
-    pattern: 'passed its soft daily limit'
     severity: 3
+    query: 'traces | where severityLevel >= 2 and message has "passed its soft daily limit"${limitClient}'
+    dimensions: [{ name: 'Client', operator: 'Include', values: ['*'] }]
+    frequency: 'PT15M'
+    window: 'PT15M'
+    autoMitigate: false
   }
   {
     name: 'daily-cap'
     displayName: '${baseName}: client reached its daily cap'
     description: 'A partner client reached its daily cap and gets 429 until UTC midnight.'
-    pattern: 'reached its daily cap'
     severity: 2
+    query: 'traces | where severityLevel >= 2 and message has "reached its daily cap"${limitClient}'
+    dimensions: [{ name: 'Client', operator: 'Include', values: ['*'] }]
+    frequency: 'PT15M'
+    window: 'PT15M'
+    autoMitigate: false
+  }
+  {
+    name: 'server-errors'
+    displayName: '${baseName}: lookups are failing'
+    description: 'At least 3 Resolve requests, and 5% or more of them, returned 5xx in the last 15 minutes. 503 is usually Search (throttled, or the alias or its role); 500 is a bug. See the exceptions and warnings in Application Insights.'
+    severity: 1
+    query: '${resolveRequests}Failed = sumif(itemCount, toint(resultCode) >= 500) | where Failed >= 3 and Failed * 100.0 / Total >= 5'
+    dimensions: []
+    frequency: 'PT5M'
+    window: 'PT15M'
+    autoMitigate: true
+  }
+  {
+    name: 'slow-lookups'
+    displayName: '${baseName}: lookups are slow'
+    description: 'The 95th percentile Resolve time was over 1 second across at least 50 requests in the last 30 minutes (normally under 100 ms). Usually Search is slow or throttled; check its metrics and the Search dependency times.'
+    severity: 2
+    query: '${resolveRequests}P95 = percentile(duration, 95) | where Total >= 50 and P95 > 1000'
+    dimensions: []
+    frequency: 'PT15M'
+    window: 'PT30M'
+    autoMitigate: true
   }
 ]
 
-resource limitAlertRules 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = [
-  for alert in (empty(alertActionGroupId) ? [] : limitAlerts): {
+resource alertRules 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = [
+  for alert in (empty(alertActionGroupId) ? [] : alerts): {
     name: '${baseName}-${alert.name}'
     location: location
     properties: {
@@ -251,22 +291,21 @@ resource limitAlertRules 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = [
       severity: alert.severity
       enabled: true
       scopes: [insights.id]
-      evaluationFrequency: 'PT15M'
-      windowSize: 'PT15M'
+      evaluationFrequency: alert.frequency
+      windowSize: alert.window
       criteria: {
         allOf: [
           {
-            query: 'traces | where severityLevel >= 2 and message has "${alert.pattern}" | extend Client = extract("Client ([^ ]+) ", 1, message)'
+            query: alert.query
             timeAggregation: 'Count'
-            dimensions: [{ name: 'Client', operator: 'Include', values: ['*'] }]
+            dimensions: alert.dimensions
             operator: 'GreaterThan'
             threshold: 0
             failingPeriods: { numberOfEvaluationPeriods: 1, minFailingPeriodsToAlert: 1 }
           }
         ]
       }
-      // An event, not a state: one email per episode, no "resolved" email
-      autoMitigate: false
+      autoMitigate: alert.autoMitigate
       actions: { actionGroups: [alertActionGroupId] }
     }
   }
