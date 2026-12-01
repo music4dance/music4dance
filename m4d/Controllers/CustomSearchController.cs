@@ -40,8 +40,9 @@ public class CustomSearchController : ContentController
     public async Task<ActionResult> Index(string name, string dance = null, int page = 1)
     {
         // An unknown name made CreateCustomSearchFilter throw (a 500 for every injection
-        // probe on ?name=), and a missing one reached name[0] below.
-        name = string.IsNullOrWhiteSpace(name) ? "holiday" : name;
+        // probe on ?name=), and a missing one reached name[0] below. Trimmed because
+        // CustomSearch.Find accepts " holiday", and the name is echoed into the title and links.
+        name = string.IsNullOrWhiteSpace(name) ? "holiday" : name.Trim();
         if (!SongFilter.IsCustomSearchName(name))
         {
             return ReturnError(HttpStatusCode.NotFound, "There's no custom search with that name.");
@@ -60,33 +61,35 @@ public class CustomSearchController : ContentController
         }
 
         HelpPage = Filter.IsSimple ? "song-list" : "advanced-search";
+        var title = char.ToUpper(name[0]) + name[1..];
 
-        // Check if search service is available
-        if (!IsSearchAvailable())
-        {
-            Logger.LogWarning("Custom search requested but SearchService is unavailable");
-            var title = char.ToUpper(name[0]) + name[1..];
-            return Vue3(
+        ActionResult Page(string description, List<SongHistory> histories, int count,
+            string playListId) =>
+            Vue3(
                 $"{title} Dance Music",
                 "Help finding holiday dance music for partner dancing - Foxtrot, Waltz, Swing and others.",
                 "custom-search",
                 new CustomSearchModel
                 {
                     Name = name.ToLowerInvariant(),
-                    Description = null,
-                    Histories = new List<SongHistory>(), // Empty list
+                    Description = description,
+                    Histories = histories,
                     Filter = Mapper.Map<SongFilterSparse>(Filter),
-                    Count = 0,
+                    Count = count,
                     Dance = dance,
-                    PlayListId = null
+                    PlayListId = playListId,
                 },
                 danceEnvironment: true);
+
+        // Check if search service is available
+        if (!IsSearchAvailable())
+        {
+            Logger.LogWarning("Custom search requested but SearchService is unavailable");
+            return Page(null, new List<SongHistory>(), 0, null);
         }
 
         try
         {
-            var title = char.ToUpper(name[0]) + name[1..];
-
             if (!Filter.IsEmptyBot &&
                 SpiderManager.CheckAnySpiders(Request.Headers[HeaderNames.UserAgent], Configuration))
             {
@@ -102,6 +105,8 @@ public class CustomSearchController : ContentController
             // Ranked by how many users tagged each song, which Azure can't sort on, so this
             // doesn't go through SongSearch (which a raw filter only passed straight through)
             var results = await RankedSearch.CustomSearch(SongIndex, search, danceObject, page);
+            // A page past the end is served as the last page; keep the paging links in step
+            Filter.Page = results.CurrentPage;
 
             string playListId = null;
             if (danceObject != null)
@@ -118,45 +123,24 @@ public class CustomSearchController : ContentController
                 .Select(s => UserMapper.AnonymizeHistory(s.GetHistory(Mapper), dictionary,
                     User.Identity?.IsAuthenticated == true, User.Identity?.Name)));
 
-            return Vue3(
-                $"{title} Dance Music",
-                "Help finding holiday dance music for partner dancing - Foxtrot, Waltz, Swing and others.",
-                "custom-search",
-                 new CustomSearchModel
-                 {
-                     Name = name.ToLowerInvariant(),
-                     Description = search.Description,
-                     Histories = histories,
-                     Filter = Mapper.Map<SongFilterSparse>(Filter),
-                     Count = (int)results.TotalCount,
-                     Dance = dance,
-                     PlayListId = playListId,
-                 },
-                danceEnvironment: true);
+            return Page(search.Description, histories, (int)results.TotalCount, playListId);
         }
         catch (InvalidOperationException ex) when (IsSearchServiceError(ex))
         {
             HandleSearchServiceError(ex);
-            var title = char.ToUpper(name[0]) + name[1..];
-            return Vue3(
-                $"{title} Dance Music",
-                "Help finding holiday dance music for partner dancing - Foxtrot, Waltz, Swing and others.",
-                "custom-search",
-                new CustomSearchModel
-                {
-                    Name = name.ToLowerInvariant(),
-                    Description = null,
-                    Histories = new List<SongHistory>(),
-                    Filter = Mapper.Map<SongFilterSparse>(Filter),
-                    Count = 0,
-                    Dance = dance,
-                    PlayListId = null
-                },
-                danceEnvironment: true);
+            return Page(null, new List<SongHistory>(), 0, null);
         }
         catch (RedirectException ex)
         {
             return HandleRedirect(ex);
+        }
+        catch (Exception ex)
+        {
+            // Any other failure to build or load the ranked list (a rejected query, a build that
+            // failed moments ago): the page renders empty, as SongIndex.Search's catch-all made it
+            // do before the ranking, rather than a 500
+            Logger.LogError(ex, "Custom search {Name} {Dance} failed", name, dance);
+            return Page(null, new List<SongHistory>(), 0, null);
         }
     }
 }

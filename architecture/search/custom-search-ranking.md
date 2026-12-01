@@ -74,15 +74,22 @@ A singleton, registered in `AddM4dApplication`.
   Cruft filtering is `NoCruft`, as the raw filter had.
 - **Serving a page.** Slice the ids and load them with `SongIndex.LoadSongsInOrder`, one
   `search.in(SongId, ...)` request that keeps the list's order and drops ids that have since been
-  deleted or merged. `TotalCount` is the list's length.
+  deleted or merged. `TotalCount` is the list's length. A page past the end (or one so large the
+  offset would overflow) is served as the last page and numbered as such.
 - **Cache.** Keyed by index (`SearchId`, plus `+next` for `SongIndexNext`), search and dance, so
   `holiday` and `christmas` share lists.
   - `Lifetime` 1 hour. After that, the next request rebuilds the list while concurrent requests get
     the expired one.
   - Single-flight: one build per key. Other requests for a key with no list yet wait for that build.
-  - A failed build removes a key with no list, so the next request retries. A key with an expired
-    list keeps serving it for `RetryAfterFailure` (5 minutes) before trying again.
-  - Bounded LRU: `MaxLists` 64 and `MaxSongs` 250,000. Lists being built aren't evicted.
+  - At most `MaxConcurrentBuilds` (2) builds run at once across all keys; more misses queue. A
+    crawler fetching every dance's page in parallel doesn't stream them all at once.
+  - A failed rebuild serves the expired list, to the request that started it as well as to the
+    rest, and the key isn't retried for `RetryAfterFailure` (5 minutes). A failed first build
+    throws, and the key then fails fast with `RankedSearchUnavailableException` for the same
+    window instead of streaming again on every request.
+  - Bounded LRU: `MaxLists` 512 (3 searches by about 110 dances, plus the all-dances lists) and
+    `MaxSongs` 250,000. Lists being built aren't evicted, and a list's last use is stamped when its
+    build finishes, so the list just built isn't the one evicted.
   - Edits show up when the list expires; nothing invalidates a list early.
 - **Logging.** Each build logs `Ranked {key}: {count} songs in {ms} ms`.
 
@@ -94,15 +101,18 @@ there's no pre-warming. Anonymous pages are also edge-cached for 24 hours (see
 [edge-cache](../runbooks/edge-cache.md)).
 
 **Sandbox.** `SongIndexLocal` overrides `StreamAll` (every saved song; like its raw `Search`, it
-doesn't evaluate OData) and `LoadSongsInOrder`, so the page works there, ranked over all songs.
+doesn't evaluate OData) and `LoadSongsInOrder`. It reports `AppliesODataFilters` false, so the
+service applies `CustomSearch.Matches` (the filter evaluated against the song's tag summary and
+dance ratings) while building, and the sandbox page lists the same songs the real one would.
 
 ## Consumers
 
-- **`CustomSearchController.Index`** validates `name` and `dance`, keeps the bot check, then calls
-  `RankedSearch.CustomSearch(SongIndex, search, dance, page)` (25 a page). It no longer goes through
-  `SongSearch`, which for a raw filter only passed it through to `SongIndex.Search`. Search-service
-  errors land in the same `IsSearchServiceError` catch as before. The page text says the songs the
-  most people tagged come first.
+- **`CustomSearchController.Index`** trims and validates `name` and `dance`, keeps the bot check,
+  then calls `RankedSearch.CustomSearch(SongIndex, search, dance, page)` (25 a page). It no longer
+  goes through `SongSearch`, which for a raw filter only passed it through to `SongIndex.Search`.
+  Search-service errors land in the same `IsSearchServiceError` catch as before. Any other failure
+  is logged and renders an empty page, as `SongIndex.Search`'s catch-all did before, rather than a
+  500. The page text says the songs the most people tagged come first.
 - **Seasonal Spotify playlists.** `UpdateSpotifyFromSearch` calls `FindPlaylistSongs`. A playlist
   whose name `CustomSearch.FromPlaylistName` recognizes ignores its stored `Search` and takes
   `CustomSearchTop`: the first `Count` (100) songs of the page's list that have a Spotify id,

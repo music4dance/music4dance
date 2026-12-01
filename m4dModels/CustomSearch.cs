@@ -6,7 +6,7 @@ namespace m4dModels;
 /// One of the canned searches behind <c>/customsearch</c> and the seasonal Spotify playlists:
 /// Holiday (also reached as "christmas"), Halloween and Broadway. The tag set drives both the
 /// OData filter (which songs are in) and the rank (how many users added one of the tags), so the
-/// two can't drift apart. See architecture/plans/custom-search-ranking.md.
+/// two can't drift apart. See architecture/search/custom-search-ranking.md.
 /// </summary>
 public sealed class CustomSearch
 {
@@ -76,6 +76,24 @@ public sealed class CustomSearch
             ? ODataFilter
             // DanceTags holds the canonical name and eq is case-sensitive
             : $"DanceTags/any(t: t eq '{Escape(dance.Name)}') and ({ODataFilter})";
+
+    /// <summary>
+    /// <see cref="ODataFilterFor"/> evaluated in memory, for an index that can't run OData
+    /// (the sandbox's SongIndexLocal). Reads the song's tag summary the way
+    /// SongIndex.DocumentFromSong indexes it, with aliases mapped to their primary.
+    /// </summary>
+    public bool Matches(Song song, DanceObject dance, TagManager tagManager = null)
+    {
+        var tags = new TagSummary(song.TagSummary, tagManager?.TagMap);
+        bool Has(string tag)
+        {
+            var t = new TagCount(tag);
+            return tags.GetTagSet(t.TagClass).Contains(t.TagValue);
+        }
+
+        return Tags.Any(Has) && !ExcludedTags.Any(Has) &&
+            (dance == null || song.DanceRatings.Any(dr => dr.DanceId == dance.Id));
+    }
 
     /// <summary>The Spotify playlist that mirrors this search for one dance.</summary>
     public string PlaylistName(string danceName) => $"{Title} {danceName}";

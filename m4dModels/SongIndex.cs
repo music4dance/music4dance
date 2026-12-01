@@ -86,6 +86,12 @@ public class SongIndex
 
     public virtual bool IsNext => false;
 
+    /// <summary>
+    /// False for an index whose StreamAll doesn't evaluate the OData filter it's given (the
+    /// sandbox's SongIndexLocal), so callers that need the filter apply it in memory.
+    /// </summary>
+    public virtual bool AppliesODataFilters => true;
+
     protected SongIndex(DanceMusicCoreService dms, string id = null)
     {
         DanceMusicService = dms;

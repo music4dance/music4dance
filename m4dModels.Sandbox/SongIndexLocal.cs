@@ -175,9 +175,12 @@ public class SongIndexLocal : SongIndex
     /// <summary>
     /// Every saved song, for the in-memory post-filters and rankings built on StreamAll
     /// (SongSearch.VoteSearch, RankedSearchService). Like <see cref="Search"/> for a raw filter,
-    /// this doesn't evaluate <paramref name="parameters"/>' OData filter: the caller's predicate or
-    /// rank does the selecting.
+    /// this doesn't evaluate <paramref name="parameters"/>' OData filter, which
+    /// <see cref="AppliesODataFilters"/> tells callers: VoteSearch's predicate does the selecting,
+    /// and RankedSearchService applies CustomSearch.Matches.
     /// </summary>
+    public override bool AppliesODataFilters => false;
+
     public override async IAsyncEnumerable<Song> StreamAll(
         string search, SearchOptions parameters, CruftFilter cruft = CruftFilter.NoCruft)
     {

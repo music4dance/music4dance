@@ -75,23 +75,28 @@ public class RankedSearchServiceTests
         public Mock<SongIndex> Mock { get; } = new();
         public int Streams { get; set; }
         public List<string> Filters { get; } = [];
+        // Read when each stream starts, so a test can gate or fail just the next build
+        public Task Gate { get; set; }
+        public Exception Fail { get; set; }
     }
 
-    private static Index MakeIndex(IReadOnlyList<Song> songs, Task gate = null, Exception fail = null)
+    private static Index MakeIndex(IReadOnlyList<Song> songs, Task gate = null, Exception fail = null,
+        bool appliesFilters = true)
     {
-        var index = new Index();
+        var index = new Index { Gate = gate, Fail = fail };
         index.Mock.Setup(m => m.DanceMusicService).Returns(_dms);
+        index.Mock.Setup(m => m.AppliesODataFilters).Returns(appliesFilters);
         index.Mock
             .Setup(m => m.StreamAll(It.IsAny<string>(), It.IsAny<SearchOptions>(), It.IsAny<CruftFilter>()))
             .Returns<string, SearchOptions, CruftFilter>((_, options, _) =>
             {
                 index.Streams++;
                 index.Filters.Add(options.Filter);
-                if (fail != null)
+                if (index.Fail != null)
                 {
-                    throw fail;
+                    throw index.Fail;
                 }
-                return Stream(songs, gate);
+                return Stream(songs, index.Gate);
             });
         index.Mock
             .Setup(m => m.LoadSongsInOrder(It.IsAny<IReadOnlyList<Guid>>()))
@@ -100,11 +105,14 @@ public class RankedSearchServiceTests
         return index;
     }
 
-    private static RankedSearchService MakeService(TimeSpan? lifetime = null, int maxLists = 64) =>
+    private static RankedSearchService MakeService(TimeSpan? lifetime = null, int maxLists = 64,
+        TimeSpan? retryAfterFailure = null, int maxConcurrentBuilds = 2) =>
         new(NullLogger<RankedSearchService>.Instance)
         {
             Lifetime = lifetime ?? TimeSpan.FromHours(1),
             MaxLists = maxLists,
+            RetryAfterFailure = retryAfterFailure ?? TimeSpan.FromMinutes(5),
+            MaxConcurrentBuilds = maxConcurrentBuilds,
         };
 
     [TestMethod]
@@ -182,10 +190,25 @@ public class RankedSearchServiceTests
     }
 
     [TestMethod]
-    public async Task CustomSearch_AFailedBuildIsRetriedByTheNextRequest()
+    public async Task CustomSearch_AFailedFirstBuildFailsFastUntilTheRetryWindowPasses()
     {
         var index = MakeIndex([], fail: new InvalidOperationException("Azure Search service is unavailable"));
         var service = MakeService();
+
+        _ = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+            () => service.CustomSearch(index.Mock.Object, CustomSearch.Holiday, Salsa, 1));
+        var fast = await Assert.ThrowsExactlyAsync<RankedSearchUnavailableException>(
+            () => service.CustomSearch(index.Mock.Object, CustomSearch.Holiday, Salsa, 1));
+
+        Assert.AreEqual(1, index.Streams);
+        Assert.IsInstanceOfType<InvalidOperationException>(fast.InnerException);
+    }
+
+    [TestMethod]
+    public async Task CustomSearch_AFailedFirstBuildIsRetriedAfterTheWindow()
+    {
+        var index = MakeIndex([], fail: new InvalidOperationException("Azure Search service is unavailable"));
+        var service = MakeService(retryAfterFailure: TimeSpan.Zero);
 
         for (var i = 0; i < 2; i++)
         {
@@ -194,7 +217,103 @@ public class RankedSearchServiceTests
         }
 
         Assert.AreEqual(2, index.Streams);
-        Assert.AreEqual(0, service.ListCount);
+    }
+
+    [TestMethod]
+    public async Task CustomSearch_AFailedRebuildServesTheExpiredList()
+    {
+        var songs = new List<Song> { await MakeSong("Jingle Bells", 1, 1) };
+        var index = MakeIndex(songs);
+        var service = MakeService(lifetime: TimeSpan.Zero);
+
+        _ = await service.CustomSearch(index.Mock.Object, CustomSearch.Holiday, Salsa, 1);
+        index.Fail = new AggregateException(new InvalidOperationException("rejected"));
+        var stale = await service.CustomSearch(index.Mock.Object, CustomSearch.Holiday, Salsa, 1);
+        var again = await service.CustomSearch(index.Mock.Object, CustomSearch.Holiday, Salsa, 1);
+
+        Assert.AreEqual("Jingle Bells", stale.Songs.Single().Title);
+        Assert.AreEqual(1, again.TotalCount);
+        // The second request is inside RetryAfterFailure, so it doesn't try again
+        Assert.AreEqual(2, index.Streams);
+    }
+
+    [TestMethod]
+    public async Task CustomSearch_RunsAtMostMaxConcurrentBuilds()
+    {
+        var songs = new List<Song> { await MakeSong("Jingle Bells", 1, 1) };
+        var gate = new TaskCompletionSource();
+        var index = MakeIndex(songs, gate.Task);
+        var service = MakeService(maxConcurrentBuilds: 1);
+
+        var holiday = service.CustomSearch(index.Mock.Object, CustomSearch.Holiday, Salsa, 1);
+        var halloween = service.CustomSearch(index.Mock.Object, CustomSearch.Halloween, Salsa, 1);
+        await Task.Delay(50);
+        var startedWhileGated = index.Streams;
+        gate.SetResult();
+        _ = await Task.WhenAll(holiday, halloween);
+
+        Assert.AreEqual(1, startedWhileGated);
+        Assert.AreEqual(2, index.Streams);
+    }
+
+    [TestMethod]
+    public async Task CustomSearch_KeepsTheListItJustBuilt()
+    {
+        var songs = new List<Song> { await MakeSong("Jingle Bells", 1, 1) };
+        var index = MakeIndex(songs);
+        var service = MakeService(maxLists: 1);
+
+        _ = await service.CustomSearch(index.Mock.Object, CustomSearch.Halloween, Salsa, 1);
+        var gate = new TaskCompletionSource();
+        index.Gate = gate.Task;
+        // The Holiday build starts, then Halloween is used while it runs
+        var holiday = service.CustomSearch(index.Mock.Object, CustomSearch.Holiday, Salsa, 1);
+        await Task.Delay(30);
+        _ = await service.CustomSearch(index.Mock.Object, CustomSearch.Halloween, Salsa, 1);
+        await Task.Delay(30);
+        gate.SetResult();
+        _ = await holiday;
+        _ = await service.CustomSearch(index.Mock.Object, CustomSearch.Holiday, Salsa, 1);
+
+        Assert.AreEqual(2, index.Streams);
+        Assert.AreEqual(1, service.ListCount);
+    }
+
+    [TestMethod]
+    [DataRow(3, 3)]
+    [DataRow(99, 3)]
+    [DataRow(int.MaxValue, 3)]
+    [DataRow(-5, 1)]
+    public async Task CustomSearch_ClampsThePageToTheList(int page, int served)
+    {
+        var songs = new List<Song>();
+        for (var i = 0; i < 5; i++)
+        {
+            songs.Add(await MakeSong($"Song {i}", taggers: 5 - i, votes: 1));
+        }
+        var index = MakeIndex(songs);
+
+        var results = await MakeService().CustomSearch(
+            index.Mock.Object, CustomSearch.Holiday, Salsa, page, pageSize: 2);
+
+        Assert.AreEqual(served, results.CurrentPage);
+        Assert.AreEqual(served == 3 ? "Song 4" : "Song 0", results.Songs.First().Title);
+    }
+
+    [TestMethod]
+    public async Task CustomSearch_AppliesTheFilterForAnIndexThatDoesNot()
+    {
+        var songs = new List<Song>
+        {
+            await MakeSong("Jingle Bells", taggers: 2, votes: 1),
+            await MakeSong("Untagged", taggers: 0, votes: 9),
+        };
+        var index = MakeIndex(songs, appliesFilters: false);
+
+        var results = await MakeService().CustomSearch(index.Mock.Object, CustomSearch.Holiday, Salsa, 1);
+
+        Assert.AreEqual(1, results.TotalCount);
+        Assert.AreEqual("Jingle Bells", results.Songs.Single().Title);
     }
 
     [TestMethod]
