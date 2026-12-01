@@ -43,8 +43,13 @@ public class RankedSearchUnavailableException(string key, Exception inner)
 /// </summary>
 public class RankedSearchService(ILogger<RankedSearchService> logger)
 {
-    /// <summary>How long a list is served before the next request rebuilds it.</summary>
-    public TimeSpan Lifetime { get; init; } = TimeSpan.FromHours(1);
+    /// <summary>
+    /// How long a list is served before the next request rebuilds it. Six hours matches the
+    /// cadence of the related scheduled updates (UpdateSongStats). Songs are always loaded fresh,
+    /// so a stale list only delays a song's position (and joining or leaving the list) after a
+    /// retag; the tags and votes shown are current.
+    /// </summary>
+    public TimeSpan Lifetime { get; init; } = TimeSpan.FromHours(6);
 
     /// <summary>
     /// How long after a failed build to leave the key alone: an expired list keeps being served,

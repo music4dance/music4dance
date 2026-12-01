@@ -80,7 +80,7 @@ A singleton, registered in `AddM4dApplication`.
   offset would overflow) is served as the last page and numbered as such.
 - **Cache.** Keyed by index (`SearchId`, plus `+next` for `SongIndexNext`), search and dance, so
   `holiday` and `christmas` share lists.
-  - `Lifetime` 1 hour. After that, the next request rebuilds the list while concurrent requests get
+  - `Lifetime` 6 hours, the cadence of the related scheduled updates. After that, the next request rebuilds the list while concurrent requests get
     the expired one.
   - Single-flight: one build per key. Other requests for a key with no list yet wait for that build.
   - At most `MaxConcurrentBuilds` (2) builds run at once across all keys; more misses queue. A
@@ -92,7 +92,10 @@ A singleton, registered in `AddM4dApplication`.
   - Bounded LRU: `MaxLists` 512 (3 searches by about 110 dances, plus the all-dances lists) and
     `MaxSongs` 250,000. Lists being built aren't evicted, and a list's last use is stamped when its
     build finishes, so the list just built isn't the one evicted.
-  - Edits show up when the list expires; nothing invalidates a list early.
+  - Edits change the order when the list expires; nothing invalidates a list early (an admin can
+    drop it). Songs are loaded fresh for every page, so the tags and votes shown are always
+    current. Only a song's position waits for the rebuild, as does a newly tagged song joining
+    the list or an untagged one leaving it.
 - **Logging.** Each build logs `Ranked {key}: {count} songs in {ms} ms`.
 - **Admin page.** `/Admin/RankedSearch` (`showDiagnostics`; linked from the Admin index) lists this
   instance's cache: each list's songs, age, build time, last use and state (fresh, expired,
@@ -106,7 +109,7 @@ A singleton, registered in `AddM4dApplication`.
 Measured against `SongIndexTest` (2026-12-01, local dev server): the all-dances Holiday list
 (1,776 songs) took 2.4 s on the first request, including warm-up; Halloween (1,761) 0.8 s;
 Broadway (179) 0.2 s; Holiday Salsa (48) 60 ms. Hits served in 0.1–0.2 s. Production's Holiday
-list is about 6,000 songs, so expect a few seconds once an hour, paid by one request. That's why
+list is about 6,000 songs, so expect a few seconds every six hours, paid by one request. That's why
 there's no pre-warming. Anonymous pages are also edge-cached for 24 hours (see
 [edge-cache](../runbooks/edge-cache.md)).
 
