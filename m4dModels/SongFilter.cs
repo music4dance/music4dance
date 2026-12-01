@@ -646,14 +646,10 @@ public class SongFilter
             : new SongFilter($"Index-----\\-{userName}|h");
     }
 
-    private static readonly HashSet<string> CustomSearchNames =
-        new(["halloween", "holiday", "christmas", "broadway"], StringComparer.OrdinalIgnoreCase);
-
     /// <summary>
     /// True for the names CreateCustomSearchFilter knows; it throws for anything else.
     /// </summary>
-    public static bool IsCustomSearchName(string name) =>
-        name != null && CustomSearchNames.Contains(name);
+    public static bool IsCustomSearchName(string name) => CustomSearch.Find(name) != null;
 
     /// <summary>
     /// True for no dance or a dance name (any case) CreateCustomSearchFilter knows; it throws for
@@ -662,44 +658,32 @@ public class SongFilter
     public static bool IsCustomSearchDance(string dance) =>
         string.IsNullOrWhiteSpace(dance) || DanceLibrary.Dances.Instance.DanceFromName(dance) != null;
 
+    /// <summary>
+    /// The raw filter for a custom search page. Its sort is dance votes, which is what Azure can
+    /// do; the page itself is ranked by how many users tagged each song (RankedSearchService),
+    /// so this filter's sort only shows when something runs it directly.
+    /// </summary>
     public virtual SongFilter CreateCustomSearchFilter(string name = "holiday", string dance = null, int page = 1)
     {
         name = string.IsNullOrWhiteSpace(name) ? "holiday" : name;
+        var search = CustomSearch.Find(name) ?? throw new Exception($"Unknown holiday: {name}");
 
-        var holidayFilter = name.ToLowerInvariant() switch
-        {
-            "halloween" => "OtherTags/any(t: t eq 'Halloween')",
-            "holiday" or "christmas" => "(OtherTags/any(t: t eq 'Holiday') or GenreTags/any(t: t eq 'Christmas' or t eq 'Holiday')) and OtherTags/all(t: t ne 'Halloween')",
-            "broadway" => "GenreTags/any(t: t eq 'Broadway') or GenreTags/any(t: t eq 'Show Tunes') or GenreTags/any(t: t eq 'Musicals') or GenreTags/any(t: t eq 'Broadway And Vocal')",
-            _ => throw new Exception($"Unknown holiday: {name}"),
-        };
-        string danceFilter = null;
-        string danceSort = null;
-        if (string.IsNullOrWhiteSpace(dance))
-        {
-            danceSort = "dance_ALL/Votes desc";
-        }
-        else
+        DanceLibrary.DanceObject d = null;
+        if (!string.IsNullOrWhiteSpace(dance))
         {
             // DanceTags holds the canonical name and eq is case-sensitive, so ?dance=quickstep
             // has to filter on "Quickstep"
-            var d = DanceLibrary.Dances.Instance.DanceFromName(dance)
+            d = DanceLibrary.Dances.Instance.DanceFromName(dance)
                 ?? throw new ArgumentOutOfRangeException(nameof(dance), dance, "Unknown dance");
-            danceFilter = $"DanceTags/any(t: t eq '{d.Name}')";
-            danceSort = $"dance_{d.Id}/Votes desc";
         }
-
-        var odata = string.IsNullOrWhiteSpace(dance)
-            ? holidayFilter
-            : $"{danceFilter} and ({holidayFilter})";
 
         return new SongFilter(
             new RawSearch
             {
-                ODataFilter = odata,
-                SortFields = danceSort,
+                ODataFilter = search.ODataFilterFor(d),
+                SortFields = $"dance_{d?.Id ?? "ALL"}/Votes desc",
                 Page = page,
-                Flags = danceFilter == null ? "" : "singleDance"
+                Flags = d == null ? "" : "singleDance"
             },
             "customsearch"
         );

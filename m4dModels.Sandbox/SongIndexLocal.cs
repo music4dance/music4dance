@@ -1,3 +1,5 @@
+using Azure.Search.Documents;
+
 using DanceLibrary;
 
 namespace m4dModels.Sandbox;
@@ -169,6 +171,28 @@ public class SongIndexLocal : SongIndex
         _songStore.TryGetValue(id, out var song);
         return Task.FromResult(song);
     }
+
+    /// <summary>
+    /// Every saved song, for the in-memory post-filters and rankings built on StreamAll
+    /// (SongSearch.VoteSearch, RankedSearchService). Like <see cref="Search"/> for a raw filter,
+    /// this doesn't evaluate <paramref name="parameters"/>' OData filter: the caller's predicate or
+    /// rank does the selecting.
+    /// </summary>
+    public override async IAsyncEnumerable<Song> StreamAll(
+        string search, SearchOptions parameters, CruftFilter cruft = CruftFilter.NoCruft)
+    {
+        foreach (var song in _songStore.Values.ToList())
+        {
+            yield return song;
+        }
+
+        await Task.CompletedTask;
+    }
+
+    /// <summary>The saved songs with <paramref name="ids"/>, in that order.</summary>
+    public override Task<IReadOnlyList<Song>> LoadSongsInOrder(IReadOnlyList<Guid> ids) =>
+        Task.FromResult<IReadOnlyList<Song>>(
+            [.. (ids ?? []).Where(_songStore.ContainsKey).Select(id => _songStore[id])]);
 
     /// <summary>
     /// Exposes the protected DocumentFromSong for direct assertion in index-shape tests.

@@ -17,7 +17,7 @@ exports[`Custom Search > renders a custom search page 1`] = `
     <div>
       <h1>Holiday Dance Music</h1>
       <div>
-        <p> This page includes a list of all of the <a href="/dances/ballroom-competition-categories">Ballroom</a> and other <a href="/dances">partner dance</a> music on the site that has been tagged as "Holiday" or "Christmas". </p>
+        <p> This page includes a list of all of the <a href="/dances/ballroom-competition-categories">Ballroom</a> and other <a href="/dances">partner dance</a> music on the site that has been tagged as "Holiday" or "Christmas", with the songs the most people have tagged that way first. </p>
         <div data-v-a7ef304f="">
           <table data-v-a7ef304f="" id="BootstrapVueNext__ID__v-0__" class="table b-table table-borderless table-hover table-striped" aria-busy="false">
             <!---->

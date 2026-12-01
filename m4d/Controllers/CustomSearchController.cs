@@ -25,13 +25,16 @@ public class CustomSearchController : ContentController
         ISearchServiceManager searchService, IDanceStatsManager danceStatsManager,
         IConfiguration configuration, IFileProvider fileProvider, IBackgroundTaskQueue backroundTaskQueue,
         IFeatureManagerSnapshot featureManager, ILogger<CustomSearchController> logger, LinkGenerator linkGenerator, IMapper mapper,
-        ServiceHealthManager serviceHealth) :
+        ServiceHealthManager serviceHealth, RankedSearchService rankedSearch) :
         base(context, userManager, searchService, danceStatsManager, configuration,
             fileProvider, backroundTaskQueue, featureManager, logger, linkGenerator, mapper, serviceHealth)
     {
         UseVue = UseVue.V3;
         HelpPage = "song-list";
+        RankedSearch = rankedSearch;
     }
+
+    private RankedSearchService RankedSearch { get; }
 
     [AllowAnonymous]
     public async Task<ActionResult> Index(string name, string dance = null, int page = 1)
@@ -90,17 +93,23 @@ public class CustomSearchController : ContentController
                 throw new RedirectException("BotFilter", Filter);
             }
 
-            var results = await new SongSearch(
-                Filter, UserName, IsPremium(), SongIndex, UserManager, TaskQueue, ServiceHealth).Search();
+            // Known: IsCustomSearchName and IsCustomSearchDance passed above
+            var search = CustomSearch.Find(name);
+            var danceObject = string.IsNullOrWhiteSpace(dance)
+                ? null
+                : DanceLibrary.Dances.Instance.DanceFromName(dance);
+
+            // Ranked by how many users tagged each song, which Azure can't sort on, so this
+            // doesn't go through SongSearch (which a raw filter only passed straight through)
+            var results = await RankedSearch.CustomSearch(SongIndex, search, danceObject, page);
 
             string playListId = null;
-
-            if (!string.IsNullOrWhiteSpace(dance))
+            if (danceObject != null)
             {
-                // Known: IsCustomSearchDance passed above
-                var danceName = $"{title} {DanceLibrary.Dances.Instance.DanceFromName(dance).Name}";
+                // The search's own title, so /customsearch?name=christmas finds "Holiday Salsa"
+                var playlistName = search.PlaylistName(danceObject.Name);
                 var playlist = Database.PlayLists.FirstOrDefault(
-                    p => p.Name == danceName && p.Type == PlayListType.SpotifyFromSearch);
+                    p => p.Name == playlistName && p.Type == PlayListType.SpotifyFromSearch);
                 playListId = playlist?.Id;
             }
 
@@ -108,20 +117,6 @@ public class CustomSearchController : ContentController
             var histories = ForListViewer(results.Songs
                 .Select(s => UserMapper.AnonymizeHistory(s.GetHistory(Mapper), dictionary,
                     User.Identity?.IsAuthenticated == true, User.Identity?.Name)));
-            string description = null;
-            switch (name.ToLowerInvariant())
-            {
-                case "halloween":
-                    description = @"'Halloween'";
-                    break;
-                case "holiday":
-                case "christmas":
-                    description = @"'Holiday' or 'Christmas'";
-                    break;
-                case "broadway":
-                    description = @"'Broadway' or 'Broadway And Vocal' or 'Musical' or 'Show Tunes'";
-                    break;
-            }
 
             return Vue3(
                 $"{title} Dance Music",
@@ -130,7 +125,7 @@ public class CustomSearchController : ContentController
                  new CustomSearchModel
                  {
                      Name = name.ToLowerInvariant(),
-                     Description = description.Replace('\'', '"'),
+                     Description = search.Description,
                      Histories = histories,
                      Filter = Mapper.Map<SongFilterSparse>(Filter),
                      Count = (int)results.TotalCount,

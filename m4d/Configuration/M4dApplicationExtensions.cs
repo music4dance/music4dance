@@ -652,6 +652,9 @@ public static class M4dApplicationExtensions
                 : null,
             GlobalState.StartTime));
 
+        // The custom search pages' ranked lists (architecture/search/custom-search-ranking.md)
+        services.AddSingleton<m4d.Services.RankedSearchService>();
+
         // The shared-id review's last merge-all preview, which orders the review page
         services.AddSingleton<m4d.Services.SharedIdPreviewStore>();
 

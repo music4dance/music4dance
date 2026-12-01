@@ -111,7 +111,10 @@ the service account.
 `UpdateAll?type=3` refreshes **every** active SpotifyFromSearch row: TopN, Holiday and
 Halloween. Per-row `Update` (the link in the table) does just one. For each playlist it runs the
 row's search, sorted by dance votes, restricted to songs with a Spotify id, and capped at
-`Count`. Then it **replaces** the Spotify tracks (`PUT`). It's idempotent, so re-running after a
+`Count`. A Holiday or Halloween playlist (recognized by its name, "Holiday Cha Cha") ignores its
+stored search and takes the top `Count` songs with a Spotify id from its custom search page's
+ranking instead (see [custom-search-ranking](../search/custom-search-ranking.md#consumers)). Then
+it **replaces** the Spotify tracks (`PUT`). It's idempotent, so re-running after a
 partial failure is safe.
 
 The work runs in the background: the request returns immediately and redirects to

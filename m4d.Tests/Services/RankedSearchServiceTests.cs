@@ -1,0 +1,233 @@
+#nullable disable
+
+using Azure.Search.Documents;
+
+using DanceLibrary;
+
+using m4d.Services;
+using m4dModels;
+using m4dModels.Tests;
+
+using Microsoft.Extensions.Logging.Abstractions;
+
+using Moq;
+
+namespace m4d.Tests.Services;
+
+/// <summary>
+/// RankedSearchService over a mocked SongIndex: StreamAll yields the candidates, and
+/// LoadSongsInOrder loads a page of them by id.
+/// </summary>
+[TestClass]
+public class RankedSearchServiceTests
+{
+    private static DanceMusicCoreService _dms;
+
+    [ClassInitialize]
+    public static async Task ClassInitialize(TestContext _)
+    {
+        await DanceMusicTester.LoadDances();
+        _dms = await DanceMusicTester.CreateServiceWithUsers("RankedSearchService");
+    }
+
+    private static DanceObject Salsa => Dances.Instance.DanceFromId("SLS");
+
+    // A holiday song with one Tag+ block per tagger and one Salsa vote per voter (a user's
+    // rating counts once, whatever its size)
+    private static async Task<Song> MakeSong(string title, int taggers, int votes, bool spotify = true)
+    {
+        var history = $".Create=\tUser=creator\tTitle={title}\tArtist=Test";
+        if (spotify)
+        {
+            history += $"\tAlbum:00=Album\tPurchase:00:SS={title.Replace(" ", "")}";
+        }
+
+        for (var i = 0; i < votes; i++)
+        {
+            history += $"\t.Edit=\tUser=voter{i}\tDanceRating=SLS+1";
+        }
+
+        for (var i = 0; i < taggers; i++)
+        {
+            history += $"\t.Edit=\tUser=tagger{i}\tTag+=Holiday:Other";
+        }
+
+        return await Song.Create(history, _dms);
+    }
+
+    private static async IAsyncEnumerable<Song> Stream(IEnumerable<Song> songs, Task gate = null)
+    {
+        if (gate != null)
+        {
+            await gate;
+        }
+
+        foreach (var song in songs)
+        {
+            yield return song;
+        }
+
+        await Task.CompletedTask;
+    }
+
+    private sealed class Index
+    {
+        public Mock<SongIndex> Mock { get; } = new();
+        public int Streams { get; set; }
+        public List<string> Filters { get; } = [];
+    }
+
+    private static Index MakeIndex(IReadOnlyList<Song> songs, Task gate = null, Exception fail = null)
+    {
+        var index = new Index();
+        index.Mock.Setup(m => m.DanceMusicService).Returns(_dms);
+        index.Mock
+            .Setup(m => m.StreamAll(It.IsAny<string>(), It.IsAny<SearchOptions>(), It.IsAny<CruftFilter>()))
+            .Returns<string, SearchOptions, CruftFilter>((_, options, _) =>
+            {
+                index.Streams++;
+                index.Filters.Add(options.Filter);
+                if (fail != null)
+                {
+                    throw fail;
+                }
+                return Stream(songs, gate);
+            });
+        index.Mock
+            .Setup(m => m.LoadSongsInOrder(It.IsAny<IReadOnlyList<Guid>>()))
+            .Returns<IReadOnlyList<Guid>>(ids => Task.FromResult<IReadOnlyList<Song>>(
+                [.. ids.Select(id => songs.First(s => s.SongId == id))]));
+        return index;
+    }
+
+    private static RankedSearchService MakeService(TimeSpan? lifetime = null, int maxLists = 64) =>
+        new(NullLogger<RankedSearchService>.Instance)
+        {
+            Lifetime = lifetime ?? TimeSpan.FromHours(1),
+            MaxLists = maxLists,
+        };
+
+    [TestMethod]
+    public async Task CustomSearch_RanksByTaggersThenVotes()
+    {
+        var songs = new List<Song>
+        {
+            await MakeSong("Popular Standard", taggers: 1, votes: 9),
+            await MakeSong("Jingle Bell Rock", taggers: 5, votes: 2),
+            await MakeSong("Sleigh Ride", taggers: 2, votes: 3),
+            await MakeSong("Silver Bells", taggers: 2, votes: 7),
+        };
+        var index = MakeIndex(songs);
+
+        var results = await MakeService().CustomSearch(
+            index.Mock.Object, CustomSearch.Holiday, Salsa, page: 1, pageSize: 3);
+
+        CollectionAssert.AreEqual(
+            new[] { "Jingle Bell Rock", "Silver Bells", "Sleigh Ride" },
+            results.Songs.Select(s => s.Title).ToArray());
+        Assert.AreEqual(7, SongIndex.IndexedVotes(songs[3], "SLS"));
+        Assert.AreEqual(4, results.TotalCount);
+        Assert.AreEqual(CustomSearch.Holiday.ODataFilterFor(Salsa), index.Filters.Single());
+    }
+
+    [TestMethod]
+    public async Task CustomSearch_PagesThroughOneListBuiltOnce()
+    {
+        var songs = new List<Song>();
+        for (var i = 0; i < 5; i++)
+        {
+            songs.Add(await MakeSong($"Song {i}", taggers: 5 - i, votes: 1));
+        }
+        var index = MakeIndex(songs);
+        var service = MakeService();
+
+        var first = await service.CustomSearch(index.Mock.Object, CustomSearch.Holiday, Salsa, 1, 2);
+        var third = await service.CustomSearch(index.Mock.Object, CustomSearch.Holiday, Salsa, 3, 2);
+
+        CollectionAssert.AreEqual(new[] { "Song 0", "Song 1" }, first.Songs.Select(s => s.Title).ToArray());
+        CollectionAssert.AreEqual(new[] { "Song 4" }, third.Songs.Select(s => s.Title).ToArray());
+        Assert.AreEqual(3, third.CurrentPage);
+        Assert.AreEqual(1, index.Streams);
+    }
+
+    [TestMethod]
+    public async Task CustomSearch_ConcurrentMissesShareOneBuild()
+    {
+        var songs = new List<Song> { await MakeSong("Jingle Bells", 1, 1) };
+        var gate = new TaskCompletionSource();
+        var index = MakeIndex(songs, gate.Task);
+        var service = MakeService();
+
+        var requests = Enumerable.Range(0, 5)
+            .Select(_ => service.CustomSearch(index.Mock.Object, CustomSearch.Holiday, Salsa, 1))
+            .ToList();
+        gate.SetResult();
+        var results = await Task.WhenAll(requests);
+
+        Assert.AreEqual(1, index.Streams);
+        Assert.IsTrue(results.All(r => r.TotalCount == 1));
+    }
+
+    [TestMethod]
+    public async Task CustomSearch_RebuildsAnExpiredList()
+    {
+        var songs = new List<Song> { await MakeSong("Jingle Bells", 1, 1) };
+        var index = MakeIndex(songs);
+        var service = MakeService(lifetime: TimeSpan.Zero);
+
+        _ = await service.CustomSearch(index.Mock.Object, CustomSearch.Holiday, Salsa, 1);
+        _ = await service.CustomSearch(index.Mock.Object, CustomSearch.Holiday, Salsa, 1);
+
+        Assert.AreEqual(2, index.Streams);
+    }
+
+    [TestMethod]
+    public async Task CustomSearch_AFailedBuildIsRetriedByTheNextRequest()
+    {
+        var index = MakeIndex([], fail: new InvalidOperationException("Azure Search service is unavailable"));
+        var service = MakeService();
+
+        for (var i = 0; i < 2; i++)
+        {
+            _ = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+                () => service.CustomSearch(index.Mock.Object, CustomSearch.Holiday, Salsa, 1));
+        }
+
+        Assert.AreEqual(2, index.Streams);
+        Assert.AreEqual(0, service.ListCount);
+    }
+
+    [TestMethod]
+    public async Task CustomSearch_KeepsAtMostMaxLists()
+    {
+        var songs = new List<Song> { await MakeSong("Jingle Bells", 1, 1) };
+        var index = MakeIndex(songs);
+        var service = MakeService(maxLists: 1);
+
+        _ = await service.CustomSearch(index.Mock.Object, CustomSearch.Holiday, Salsa, 1);
+        _ = await service.CustomSearch(index.Mock.Object, CustomSearch.Halloween, Salsa, 1);
+        _ = await service.CustomSearch(index.Mock.Object, CustomSearch.Holiday, Salsa, 1);
+
+        Assert.AreEqual(1, service.ListCount);
+        Assert.AreEqual(3, index.Streams);
+    }
+
+    [TestMethod]
+    public async Task CustomSearchTop_SkipsSongsThatFailTheTest()
+    {
+        var songs = new List<Song>
+        {
+            await MakeSong("Not On Spotify", taggers: 9, votes: 1, spotify: false),
+            await MakeSong("Jingle Bell Rock", taggers: 5, votes: 1),
+            await MakeSong("Sleigh Ride", taggers: 3, votes: 1),
+            await MakeSong("Silver Bells", taggers: 1, votes: 1),
+        };
+        var index = MakeIndex(songs);
+
+        var top = await MakeService().CustomSearchTop(index.Mock.Object, CustomSearch.Holiday, Salsa, 2,
+            s => s.GetPurchaseId(ServiceType.Spotify) != null);
+
+        CollectionAssert.AreEqual(
+            new[] { "Jingle Bell Rock", "Sleigh Ride" }, top.Select(s => s.Title).ToArray());
+    }
+}

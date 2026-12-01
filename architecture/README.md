@@ -51,6 +51,7 @@ procedural, to become a runbook.
 | [song-filter](search/song-filter.md) | Ref | `SongFilter` wire format, sub-query classes, Advanced Search, mapping to Azure `SearchOptions` |
 | [song-search-service](search/song-search-service.md) | Ref | `SongSearch`: premium gating, user queries, vote/edited-by post-filters, logging |
 | [song-search-results](search/song-search-results.md) | Ref | `SongController` list-returning actions and the results pipeline |
+| [custom-search-ranking](search/custom-search-ranking.md) | Ref | The Holiday, Halloween and Broadway pages and seasonal Spotify playlists, ranked by how many users tagged each song: `CustomSearch` definitions and the in-memory `RankedSearchService` |
 | [saved-searches](search/saved-searches.md) | Ref | Search logging, "My Searches", anonymize/merge |
 | [search-index-versioning](search/search-index-versioning.md) | Ref | Index schema versions (`CodeVersion` / `ConfigVersion`, `SongIndexNext`), current index state, launch profiles, known cleanup debt |
 | [index-backup-streaming](search/index-backup-streaming.md) | Ref | Unlimited full-index streaming (composite key-set pagination) for backups, clones, migrations and reloads |
@@ -173,7 +174,6 @@ into `runbooks/` as its area is consolidated.
 | Visitor engagement next steps (post-launch priorities, enhancements) | Proposed | [plans/visitor-engagement-next](plans/visitor-engagement-next.md) |
 | Add-song matching: compare artists, titles and lengths the way the shared-id review does | Proposed | [plans/add-song-matching-next](plans/add-song-matching-next.md) |
 | Genre tag quality: Spotify artist-level genres spread over every song (holiday bleed), seasonal playlist tags imported year round, Apple compilation genres; options from season windows to Apple as the primary source | Partially implemented: Spotify mixes soft deleted, Spotify genre fetching removed, seasonal tag cleanup batch built (2026-11-29); Apple-side fixes and the broader Spotify-genre decision open | [plans/genre-tag-quality](plans/genre-tag-quality.md) |
-| Custom search ranking: sort the Holiday, Halloween and Broadway pages and their Spotify playlists by how many distinct users tagged the song, then by dance votes; options from computed index fields to an in-memory ranking service | Proposed; starting with the in-memory ranking service (option B), which seasonal Spotify playlists will share with their pages | [plans/custom-search-ranking](plans/custom-search-ranking.md) |
 | Artist alias fix-up: optionally rewrite credits to the name `ArtistAliases` gives (folding into individual artists, artist pages and song-page links shipped 2026-11-22) | Proposed (optional) | [plans/artist-alias-fixup](plans/artist-alias-fixup.md) |
 | Shared-id ownership: give each shared id to the song it belongs to | Partially implemented: Sort out ids (per card and per page) shipped 2026-11; bulk task, bad-id report and telling a missing track from a failed lookup next | [plans/shared-id-ownership](plans/shared-id-ownership.md) |
 | Dance family voting next steps | Proposed | [plans/dance-family-voting-next](plans/dance-family-voting-next.md) |
