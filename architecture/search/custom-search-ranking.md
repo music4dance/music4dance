@@ -4,6 +4,8 @@
 **Status:** Current
 **Last verified:** 2026-12-01
 **Code:** `m4dModels/CustomSearch.cs`, `m4d/Services/RankedSearchService.cs`,
+`m4d/Controllers/AdminController.cs` (`RankedSearch`, `ClearRankedSearch`),
+`m4d/Views/Admin/RankedSearch.cshtml`,
 `m4d/Controllers/CustomSearchController.cs`, `m4d/Controllers/PlayListController.cs`
 (`FindPlaylistSongs`, `BulkCreateHoliday`), `m4dModels/SongIndex.cs` (`LoadSongsInOrder`,
 `IndexedVotes`)
@@ -92,6 +94,14 @@ A singleton, registered in `AddM4dApplication`.
     build finishes, so the list just built isn't the one evicted.
   - Edits show up when the list expires; nothing invalidates a list early.
 - **Logging.** Each build logs `Ranked {key}: {count} songs in {ms} ms`.
+- **Admin page.** `/Admin/RankedSearch` (`showDiagnostics`; linked from the Admin index) lists this
+  instance's cache: each list's songs, age, build time, last use and state (fresh, expired,
+  building, failed with the error). Picking a search and dance shows that list 100 songs a page:
+  position, title, artist, the rank key, votes, and the users counted, with the tags each holds on
+  hover. Above it, a count of songs at each rank key. Viewing a list that isn't cached builds it.
+  `dbAdmin` can drop one list or all of them (`ClearRankedSearch`), e.g. after a batch that retags
+  songs, so the next request rebuilds from the index. The cache is per instance, so with more than
+  one instance the page shows only the one that served it.
 
 Measured against `SongIndexTest` (2026-12-01, local dev server): the all-dances Holiday list
 (1,776 songs) took 2.4 s on the first request, including warm-up; Halloween (1,761) 0.8 s;

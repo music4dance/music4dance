@@ -130,7 +130,15 @@ public sealed class CustomSearch
     /// <c>Tag-</c>, and <c>DeleteTag</c>, which takes the tag from everyone), with aliases
     /// resolved to their primary through <paramref name="tagManager"/> when there is one.
     /// </summary>
-    public int CountTaggers(Song song, TagManager tagManager = null)
+    public int CountTaggers(Song song, TagManager tagManager = null) =>
+        Taggers(song, tagManager).Count;
+
+    /// <summary>
+    /// The users <see cref="CountTaggers"/> counts, each with the search's tags they hold, in the
+    /// order they first tagged the song. For the admin ranked search page.
+    /// </summary>
+    public IReadOnlyList<(string User, IReadOnlyList<string> Tags)> Taggers(Song song,
+        TagManager tagManager = null)
     {
         var byUser = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
         string user = null;
@@ -187,7 +195,9 @@ public sealed class CustomSearch
             }
         }
 
-        return byUser.Values.Count(s => s.Count > 0);
+        return [.. byUser
+            .Where(u => u.Value.Count > 0)
+            .Select(u => (u.Key, (IReadOnlyList<string>)[.. u.Value.Order(StringComparer.OrdinalIgnoreCase)]))];
     }
 
     private List<string> Matching(IEnumerable<string> tags, TagManager tagManager) =>

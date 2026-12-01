@@ -117,6 +117,20 @@ public class CustomSearchTests
     }
 
     [TestMethod]
+    public void Taggers_ListsEachUserWithTheTagsTheyHold()
+    {
+        var song = MakeSong(
+            ".Create=	User=alice	Title=Jingle Bell Rock	Tag+=Holiday:Other|Christmas:Music	" +
+            ".Edit=	User=batch-s	Tag+=Christmas:Music	" +
+            ".Edit=	User=bob	Tag+=Pop:Music");
+
+        var taggers = CustomSearch.Holiday.Taggers(song);
+
+        CollectionAssert.AreEqual(new[] { "alice", "batch-s" }, taggers.Select(t => t.User).ToArray());
+        CollectionAssert.AreEqual(new[] { "Christmas:Music", "Holiday:Other" }, taggers[0].Tags.ToArray());
+    }
+
+    [TestMethod]
     public void CountTaggers_DropsAUserWhoRemovedAllTheirTags()
     {
         var song = MakeSong(

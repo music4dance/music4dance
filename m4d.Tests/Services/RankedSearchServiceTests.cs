@@ -332,6 +332,31 @@ public class RankedSearchServiceTests
     }
 
     [TestMethod]
+    public async Task Snapshot_DescribesEachListAndRemoveAndClearDropThem()
+    {
+        var songs = new List<Song> { await MakeSong("Jingle Bells", 1, 1) };
+        var index = MakeIndex(songs);
+        var service = MakeService();
+
+        _ = await service.CustomSearch(index.Mock.Object, CustomSearch.Holiday, Salsa, 1);
+        _ = await service.CustomSearch(index.Mock.Object, CustomSearch.Halloween, null, 1);
+        var snapshot = service.Snapshot();
+
+        Assert.AreEqual(2, snapshot.Count);
+        // Most recently used first
+        Assert.AreSame(CustomSearch.Halloween, snapshot[0].Search);
+        Assert.IsNull(snapshot[0].Dance);
+        Assert.AreEqual("SLS", snapshot[1].Dance.Id);
+        Assert.AreEqual(1, snapshot[1].List.Songs.Count);
+        Assert.IsFalse(snapshot[1].Expired || snapshot[1].Building);
+
+        Assert.IsTrue(service.Remove(snapshot[0].Key));
+        Assert.AreEqual(1, service.ListCount);
+        service.Clear();
+        Assert.AreEqual(0, service.ListCount);
+    }
+
+    [TestMethod]
     public async Task CustomSearchTop_SkipsSongsThatFailTheTest()
     {
         var songs = new List<Song>

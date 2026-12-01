@@ -18,6 +18,14 @@ public sealed class RankedList(IReadOnlyList<RankedSong> songs, DateTime built, 
 }
 
 /// <summary>
+/// One cache entry as the admin ranked search page shows it. <see cref="Search"/> and
+/// <see cref="Dance"/> say which custom search the list is for (Dance null for all dances).
+/// </summary>
+public sealed record RankedListStatus(
+    string Key, CustomSearch Search, DanceObject Dance, RankedList List, DateTime LastUsed,
+    bool Building, bool Expired, DateTime? FailedAt, string Failure);
+
+/// <summary>
 /// Thrown without trying again while a list that has never been built failed to build within
 /// <see cref="RankedSearchService.RetryAfterFailure"/>; the failure is the inner exception.
 /// </summary>
@@ -78,6 +86,8 @@ public class RankedSearchService(ILogger<RankedSearchService> logger)
         public DateTime LastUsed;
         public DateTime FailedAt = DateTime.MinValue;
         public Exception Failure;
+        public CustomSearch Search;
+        public DanceObject Dance;
     }
 
     /// <summary>
@@ -113,7 +123,12 @@ public class RankedSearchService(ILogger<RankedSearchService> logger)
         return top;
     }
 
-    private Task<RankedList> CustomSearchList(SongIndex index, CustomSearch search, DanceObject dance)
+    /// <summary>
+    /// The whole ranked list for a custom search, from the cache or built now. The admin ranked
+    /// search page reads it; pages and playlists go through <see cref="CustomSearch"/> and
+    /// <see cref="CustomSearchTop"/>.
+    /// </summary>
+    public Task<RankedList> CustomSearchList(SongIndex index, CustomSearch search, DanceObject dance)
     {
         var danceId = dance?.Id;
         var tagManager = index.DanceMusicService.DanceStats?.TagManager;
@@ -125,7 +140,8 @@ public class RankedSearchService(ILogger<RankedSearchService> logger)
             $"{index.SearchId ?? "default"}{(index.IsNext ? "+next" : "")}|custom|{search.Key}|{danceId ?? "ALL"}",
             () => Build(index, search.ODataFilterFor(dance),
                 song => (search.CountTaggers(song, tagManager), SongIndex.IndexedVotes(song, danceId)),
-                keep));
+                keep),
+            search, dance);
     }
 
     /// <summary>
@@ -182,7 +198,8 @@ public class RankedSearchService(ILogger<RankedSearchService> logger)
     /// it, or get the expired list meanwhile. A failed rebuild serves the expired list; a failed
     /// first build throws, and the key fails fast until <see cref="RetryAfterFailure"/> passes.
     /// </summary>
-    internal async Task<RankedList> GetList(string key, Func<Task<RankedList>> build)
+    internal async Task<RankedList> GetList(string key, Func<Task<RankedList>> build,
+        CustomSearch search = null, DanceObject dance = null)
     {
         TaskCompletionSource<RankedList> mine = null;
         Task<RankedList> wait;
@@ -192,7 +209,7 @@ public class RankedSearchService(ILogger<RankedSearchService> logger)
             var now = DateTime.UtcNow;
             if (!_entries.TryGetValue(key, out entry))
             {
-                entry = new Entry();
+                entry = new Entry { Search = search, Dance = dance };
                 _entries[key] = entry;
             }
 
@@ -277,6 +294,44 @@ public class RankedSearchService(ILogger<RankedSearchService> logger)
             // Observed here, so a build no one else waited on doesn't report it as unobserved
             _ = mine.Task.Exception;
             throw;
+        }
+    }
+
+    /// <summary>Every cache entry, most recently used first.</summary>
+    public IReadOnlyList<RankedListStatus> Snapshot()
+    {
+        var now = DateTime.UtcNow;
+        lock (_lock)
+        {
+            return [.. _entries
+                .OrderByDescending(e => e.Value.LastUsed)
+                .Select(e => new RankedListStatus(
+                    e.Key, e.Value.Search, e.Value.Dance, e.Value.List, e.Value.LastUsed,
+                    e.Value.Building != null,
+                    e.Value.List != null && now - e.Value.List.Built >= Lifetime,
+                    e.Value.FailedAt == DateTime.MinValue ? null : e.Value.FailedAt,
+                    e.Value.Failure?.Message))];
+        }
+    }
+
+    /// <summary>
+    /// Drops one list, so the next request rebuilds it (a build in progress still finishes and
+    /// serves its waiters, but isn't kept). False when there's no such key.
+    /// </summary>
+    public bool Remove(string key)
+    {
+        lock (_lock)
+        {
+            return _entries.Remove(key);
+        }
+    }
+
+    /// <summary>Drops every list, e.g. after a batch that retagged songs.</summary>
+    public void Clear()
+    {
+        lock (_lock)
+        {
+            _entries.Clear();
         }
     }
 
