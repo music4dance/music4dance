@@ -32,13 +32,15 @@ public class CrawlerThrottleOptions
     /// fragments still win. Reflectionbot crawls steadily at 5-6 pages a minute, under the
     /// default limit, so it needs a lower one to be slowed at all; Barkrowler and
     /// Meta's AI crawlers (meta-externalagent, meta-webindexer) don't say "bot" or "spider" in their
-    /// user agents. Meta's link previews (facebookexternalhit) and user-triggered fetchers
+    /// user agents. Meta's crawlers and ShapBot (Parallel Web Systems) get 10 a minute: on
+    /// 2026-11-30 they took 70% of server time between them, crawling around the clock under
+    /// (Meta) or steadily through (ShapBot) the default limit. Meta's link previews (facebookexternalhit) and user-triggered fetchers
     /// (meta-externalfetcher, ChatGPT-User, Claude-User) are left alone. Chrome/48.0.2564.116
     /// is a disguised album crawler (2026-11-20): a 2016 Chrome build no visitor still runs,
     /// on a browser user agent the BotFilter lists can't see. A Cloudflare rule blocks it at
     /// the edge; this limit is the fallback if it gets past.
     /// </summary>
-    public string AgentLimits { get; set; } = "reflectionbot=3;barkrowler;meta-externalagent;meta-webindexer;chrome/48.0.2564.116=5";
+    public string AgentLimits { get; set; } = "reflectionbot=3;barkrowler;meta-externalagent=10;meta-webindexer=10;shapbot=10;chrome/48.0.2564.116=5";
 
     public IReadOnlyList<string> ExemptFragmentList => ListFromString(ExemptFragments);
     public IReadOnlyList<string> PathPrefixList => ListFromString(PathPrefixes);

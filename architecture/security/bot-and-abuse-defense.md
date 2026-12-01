@@ -98,8 +98,10 @@ All three consult `SpiderManager`, but check different lists and produce differe
    crawler. `AgentLimits` (`fragment` or `fragment=limit`, `;`-separated) adds crawlers the
    BotFilter lists miss, without sending them the bot stub, and gives an agent its own limit:
    `reflectionbot=3` (it crawls a steady 5–6 pages a minute, under the default, and rendered
-   22% of server time in the 2026-10-30 full-day sample), plus `barkrowler`,
-   `meta-externalagent` and `meta-webindexer` at the default, and `chrome/48.0.2564.116=5`. That
+   22% of server time in the 2026-10-30 full-day sample), `barkrowler` at the default,
+   `meta-externalagent=10`, `meta-webindexer=10` and `shapbot=10` (between them 70% of server
+   time on 2026-11-30, ShapBot running through 1,500 429s at the default), and
+   `chrome/48.0.2564.116=5`. That
    last one is a disguised album crawler on a 2016 Chrome user agent, from two Chinese ISP
    ranges. On 2026-11-20 it took 94% of server time and stalled Azure Search. A Cloudflare
    custom rule blocks that user agent at the edge, and this limit is the fallback.
@@ -356,6 +358,51 @@ Procedures that use this page: [runbooks/respond-to-attack](../runbooks/respond-
   fingerprinting rules.
 - **Log the `Referer` and `returnUrl`** when crawlers hit identity pages, to find which shared
   URLs trigger the loops.
+- **Close the per-page `returnUrl` URL space on identity links** (analysis 2026-11-30, not
+  implemented). In the 24 hours to 2026-11-30 21:00 UTC, Meta's crawlers made about 3,600
+  requests to `/identity/*`, around the clock, to 3,259 distinct URLs. Almost all were
+  `/identity/account/login` or `/identity/account/register` with a different `returnUrl`
+  (2,549 requests on 11-26, 9 on 11-27). The source is the client: the menu builds its Log in
+  and Register links with `returnUrl` set to the current page (`MenuContext.getAccountLink`,
+  and the same pattern in `LikeButton`, `DanceVoteButton` and `SongLibraryHeader`), and
+  `meta-webindexer` renders JavaScript, so every catalog page it renders yields two new
+  identity URLs. The March 2026 redirect loop hasn't come back: `getAccountLink` refuses to
+  chain through an auth page, only 3 requests carried a nested `returnUrl`, and Meta got only
+  8 redirects from `/identity` all day. Server cost is small: all `/identity` traffic used
+  29 of 3,268 server-seconds, about 1 ms each against 46 ms for an album page. Meta ignores
+  both the robots.txt disallow (it fetched robots.txt in the window) and the pages'
+  `noindex, nofollow`. Options, best first:
+  - **Cloudflare custom rule** blocking `meta-webindexer` and `meta-externalagent` on
+    `/identity/*` (expression below). **Enabled 2026-11-30** as "Meta crawlers off identity
+    pages", Action Block; the other options remain open. Facebook Login is unaffected: the OAuth round trip is
+    the user's browser posting to `/Identity/Account/ExternalLogin` and returning to
+    `/signin-facebook`; Meta's crawlers take no part and there's no server-to-server callback.
+    It leaves `facebookexternalhit` and `meta-externalfetcher` (link previews and
+    user-triggered fetches) on Layer 3's stub. The trade-off is the one Layer 3 was designed
+    around: a `403` may be retried where the stub's `200` satisfies the crawler, so watch the
+    rule's event count for a week after enabling it.
+
+    ```text
+    starts_with(lower(http.request.uri.path), "/identity/")
+    and (lower(http.user_agent) contains "meta-webindexer"
+         or lower(http.user_agent) contains "meta-externalagent")
+    ```
+
+  - **Put `returnUrl` on the link only at click time.** Render the menu's Log in and Register
+    links as plain `/identity/account/login` and `/identity/account/register` and add
+    `returnUrl` in a click handler. Every rendering crawler then sees two URLs instead of two
+    per page. The cost: opening the link in a new tab returns to `/` after login. This fixes
+    the cause without relying on crawler behavior.
+  - **Add `meta-webindexer` to Layer 3's `KnownCrawlerFragments`** in
+    `RateLimitingMiddleware`. It isn't listed, so it gets the real login and register pages
+    (and their per-page links) instead of the stub; it was 1,051 of the 3,600 requests.
+  - **Find the `/identity/account/null` 404s:** 177 over 2026-11-26 to 11-29, all from Meta,
+    all referred from the login and register pages. The server HTML has no `null` in it, so
+    it's probably something in the JavaScript on those pages producing a relative `null` URL.
+    The Cloudflare rule or the click-time `returnUrl` would hide it, but it's a bug in its own
+    right.
+  - Adding `/identity` to CrawlerThrottle's `PathPrefixes` doesn't help much on its own: Meta
+    averages 2-4 identity requests a minute, well under its limit of 10.
 - **Make the CAPTCHA duration and the crawler list configurable**, instead of compiled in.
 - **Unit tests for `RateLimitingMiddleware`**, which today is covered only by the tracker tests and manual checks.
 

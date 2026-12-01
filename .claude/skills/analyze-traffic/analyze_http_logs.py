@@ -715,7 +715,7 @@ def throttle_replay(rows, groups, args):
            "ExemptFragments": "googlebot;google-inspectiontool;adsbot-google;mediapartners-google;"
                               "storebot-google;bingbot;applebot;duckduckbot",
            "PathPrefixes": "/song;/customsearch;/dances",
-           "AgentLimits": "reflectionbot=3;barkrowler;meta-externalagent;meta-webindexer"}
+           "AgentLimits": "reflectionbot=3;barkrowler;meta-externalagent=10;meta-webindexer=10;shapbot=10;chrome/48.0.2564.116=5"}
     try:
         cfg.update(json.loads(Path(args.settings).read_text(encoding="utf-8-sig")).get("CrawlerThrottle", {}))
     except (OSError, ValueError):

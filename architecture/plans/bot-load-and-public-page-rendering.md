@@ -247,6 +247,28 @@ views.
   views (a holiday).
 - Meta's AI crawler: 9,900 requests, 2,500 of them `/identity/account/*` again.
 
+#### AI crawlers take over (2026-11-29/30)
+
+24 hours, 2026-11-29 21:00 to 2026-11-30 21:00 UTC, from the app request log. 94,000 requests
+(77,600 pages), **0.9 server-hours** (0.7 on 11-26). No 5xx. AI crawlers are now 52% of page
+requests and 72% of server time; the no-JS residential-proxy farm has shrunk from 15,900
+pages to 6,100.
+
+- **ShapBot (Parallel) more than doubled**: 28,300 requests from 10 Google Cloud addresses,
+  38% of server time. It now runs most of the day at a steady ~1,940 an hour (the throttle
+  sent it 1,500 429s), not only overnight. 12,600 of its requests are `/song/album` (6,800
+  distinct queries, 19 server-minutes), plus 9,400 `/api/health/*` calls from running our
+  scripts.
+- **Meta doubled too**: 20,500 requests around the clock (16,500 `meta-webindexer`, 4,000
+  `meta-externalagent`), 32% of server time. About 5,000 of them are on paths robots.txt
+  disallows (`/identity/`, `/song/filtersearch`, `/song/advanced`), 3,300 of those the login
+  and register pages with a `returnUrl`; no robots.txt fetch from either token in the window.
+  It also requests `/identity/account/null` (216 404s, referred from the account pages).
+- `/song/album` is 66% of all server time (22,700 requests, p95 300 ms); 18,600 of them come
+  from AI crawlers.
+- Moz DotBot: 11,100 requests from one address, 6,200 of them apex redirects, 540 429s.
+  Applebot fell to 3,900 (from 6,400). People: about 800 clients and 1,470 page views.
+
 ### 1.2 What a public page costs
 
 The sizes below were measured with `curl` against production.
