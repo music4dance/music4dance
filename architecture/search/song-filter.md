@@ -452,79 +452,42 @@ above. For the page itself (model, dance chooser, embedded playlist), see
 Filter = Database.SearchService.GetSongFilter().CreateCustomSearchFilter(name, dance, page);
 ```
 
-`SongFilter.CreateCustomSearchFilter` (`m4dModels/SongFilter.cs`) hand-builds a **raw** filter —
-there's no form, so there's nothing to compose from sub-query classes:
-
-```csharp
-public virtual SongFilter CreateCustomSearchFilter(string name = "holiday", string dance = null, int page = 1)
-{
-    var holidayFilter = name.ToLowerInvariant() switch
-    {
-        "halloween" => "OtherTags/any(t: t eq 'Halloween')",
-        "holiday" or "christmas" =>
-            "(OtherTags/any(t: t eq 'Holiday') or GenreTags/any(t: t eq 'Christmas' or t eq 'Holiday')) " +
-            "and OtherTags/all(t: t ne 'Halloween')",
-        "broadway" => "GenreTags/any(t: t eq 'Broadway') or ... 'Show Tunes' ... 'Musicals' ...",
-        _ => throw new Exception($"Unknown holiday: {name}"),
-    };
-    // dance == null: danceSort = "dance_ALL/Votes desc"
-    // dance != null: danceFilter = DanceTags/any(...), danceSort = "dance_{id}/Votes desc"
-    var odata = string.IsNullOrWhiteSpace(dance) ? holidayFilter : $"{danceFilter} and ({holidayFilter})";
-
-    return new SongFilter(
-        new RawSearch
-        {
-            ODataFilter = odata,
-            SortFields = danceSort,
-            Page = page,
-            Flags = danceFilter == null ? "" : "singleDance"
-        },
-        "customsearch"
-    );
-}
-```
-
-`name` selects one of three hardcoded OData clauses (matched against `OtherTags`/`GenreTags`,
-independent of the `TagQuery` tag-ring machinery used elsewhere — these tag names are literal, not
-resolved through `dms.GetTagRings`). An optional `dance` name adds a `DanceTags/any(...)` clause and
-switches the sort to that dance's own vote field; without a dance, everything sorts by aggregate
-`dance_ALL/Votes`. The `"singleDance"` flag is what lets `RawDanceQuery.SingleDance` (see "Raw
-filters" above) recognize the dance-scoped variant for display purposes. The resulting `SongFilter`
-has `Action = "customsearch"`, which is why `IsRaw` is true for it (`SongFilter.IsRaw` explicitly
-checks for the `customsearch` action, not just `azure+raw*`) — it goes through
-`RawSearch.GetAzureSearchParams`, not `BuildOdataFilter`, same as any other raw filter.
+`SongFilter.CreateCustomSearchFilter` (`m4dModels/SongFilter.cs`) builds a **raw** filter from the
+search's `CustomSearch` definition (`m4dModels/CustomSearch.cs`): `ODataFilter` = the definition's
+`ODataFilterFor(dance)`, generated from its tag set (`OtherTags`/`GenreTags` clauses; these tag
+names are literal, not resolved through `dms.GetTagRings`), plus `DanceTags/any(...)` for a dance.
+`SortFields` is `dance_{id}/Votes desc` (`dance_ALL` with no dance), and `Flags` is `"singleDance"`
+for a dance, which lets `RawDanceQuery.SingleDance` (see "Raw filters" above) recognize the
+dance-scoped variant for display. The resulting `SongFilter` has `Action = "customsearch"`, which is
+why `IsRaw` is true for it (`SongFilter.IsRaw` explicitly checks for the `customsearch` action, not
+just `azure+raw*`). `IsCustomSearchName` and `IsCustomSearchDance` let the controller reject an
+unknown name or dance with a 404 before the builder would throw.
 
 ### Search execution
 
-The controller constructs `SongSearch` itself, directly, rather than going through
-`SongController.DoAzureSearch()`:
-
-```csharp
-var results = await new SongSearch(
-    Filter, UserName, IsPremium(), SongIndex, UserManager, TaskQueue, ServiceHealth).Search();
-```
-
-This still goes through the full `SongSearch.Search()` sequence from [song-search-service](song-search-service.md) —
-premium gating, user-query resolution, `LogSearch`, and the same error handling for an unavailable
-Azure client — but the surrounding bot-filter check (`SpiderManager.CheckAnySpiders`, guarded by
-`!Filter.IsEmptyBot`) and the `IsSearchAvailable()`/`InvalidOperationException`/`RedirectException`
-handling are each **reimplemented locally** in `CustomSearchController.Index` rather than reused
-from `SongController.DoAzureSearch()` — the two controllers don't share a base method for this,
-only the same helpers (`IsSearchAvailable`, `IsSearchServiceError`, `HandleSearchServiceError`) off
-`ContentController`. Keep this in mind if `DoAzureSearch`'s error handling changes — the same fix
-likely needs to land here too.
+The page isn't sorted by the filter's sort. It's ranked by how many users tagged each song, then by
+votes, which Azure can't sort on, so the controller calls `RankedSearchService.CustomSearch` rather
+than `SongSearch`. See [custom-search-ranking](custom-search-ranking.md). The filter still
+round-trips to the client for paging links and display. The bot-filter check
+(`SpiderManager.CheckAnySpiders`, guarded by `!Filter.IsEmptyBot`) and the
+`IsSearchAvailable()`/`InvalidOperationException`/`RedirectException` handling are
+**reimplemented locally** in `CustomSearchController.Index` rather than reused from
+`SongController.DoAzureSearch()`; the two controllers share only the helpers
+(`IsSearchAvailable`, `IsSearchServiceError`, `HandleSearchServiceError`) on `ContentController`.
+Keep this in mind if `DoAzureSearch`'s error handling changes: the same fix likely needs to land
+here too.
 
 ### Rendering
 
 Results render through a **separate** model and Vue page, not `song-index`:
 
 - `CustomSearchModel` (`m4d/ViewModels/SongListModel.cs`) extends `SongListModel` with `Name`,
-  `Description` (a hardcoded per-occasion string, e.g. `"'Halloween'"` or `"'Broadway' or 'Broadway
-And Vocal' or 'Musical' or 'Show Tunes'"`), `Dance`, and `PlayListId`.
+  `Description` (the definition's quoted tag values, e.g. `"Holiday" or "Christmas"`), `Dance`, and
+  `PlayListId`.
 - `Filter` still round-trips through the same `SongFilterSparse`/`AutoMapper` mapping described
   under "Results Rendering" above (`Mapper.Map<SongFilterSparse>(Filter)`), so the client-side
   `SongFilter.ts` reconstruction and pagination links work identically to the main search pipeline.
-- `PlayListId` is looked up separately (`Database.PlayLists` by name/`PlayListType.SpotifyFromSearch`)
+- `PlayListId` is looked up separately (`Database.PlayLists` by `CustomSearch.PlaylistName`/`PlayListType.SpotifyFromSearch`)
   and rendered by a `SpotifyPlayer` embed on the `custom-search` Vue page
   (`m4d/ClientApp/src/pages/custom-search/App.vue`) when present — see [playlist-management](../music-services/playlist-management.md) for
   how those per-dance seasonal playlists get created and kept in sync.
@@ -541,10 +504,11 @@ And Vocal' or 'Musical' or 'Show Tunes'"`), `Dance`, and `PlayListId`.
   compatibility with old `/song/holidaymusic` links.
 - `SiteMapInfo.cs` lists the three canned URLs (`customsearch?name=holiday|halloween|broadway`) as
   crawlable sitemap entries — these are meant to be indexed, unlike most filter-driven search URLs.
-- `PlayListController`'s bulk-create flow (`m4d/Controllers/PlayListController.cs`, around line 534)
-  calls the same `CreateCustomSearchFilter(occassion, ds.DanceName)` to build the search each
-  per-dance seasonal Spotify playlist is populated from — a third caller of the same filter builder,
-  for playlist sync rather than page rendering. See [playlist-management](../music-services/playlist-management.md) for that flow.
+- `PlayListController`'s bulk-create flow (`BulkCreateHoliday`) calls the same
+  `CreateCustomSearchFilter(occassion, ds.DanceName)` for the `Search` it stores on each per-dance
+  seasonal Spotify playlist, named with `CustomSearch.PlaylistName`. The monthly refresh doesn't
+  read that stored `Search` for a seasonal playlist: it recognizes the name and takes the page's
+  ranking. See [custom-search-ranking](custom-search-ranking.md#consumers).
 
 ---
 
@@ -568,7 +532,7 @@ And Vocal' or 'Musical' or 'Show Tunes'"`), `Dance`, and `PlayListId`.
 | `m4d/ClientApp/src/components/CopyLinkButton.vue`                  | Shared "Copy Link" button, used by the form (with a results-link `url` override) and `SearchHeader.vue`/`SongLibraryHeader.vue`                           |
 | `m4d/Controllers/SongController.cs`                                | `AdvancedSearchForm`, `FilterSearch`, legacy `AdvancedSearch`, `HolidayMusic` redirect; see [song-search-results](song-search-results.md) for the rest of the action surface    |
 | `m4d/Services/SongSearch.cs`                                       | Orchestration layer consuming the built `SearchOptions` — see [song-search-service](song-search-service.md)                                                                     |
-| `m4d/Controllers/CustomSearchController.cs`                        | Holiday/Halloween/Broadway canned pages: builds the raw filter, calls `SongSearch` directly, renders `custom-search`                                      |
+| `m4d/Controllers/CustomSearchController.cs`                        | Holiday/Halloween/Broadway canned pages: builds the raw filter, ranks through `RankedSearchService`, renders `custom-search`                        |
 | `m4d/ViewModels/SongListModel.cs`                                  | `CustomSearchModel` (`SongListModel` + `Name`/`Description`/`Dance`/`PlayListId`)                                                                         |
 | `m4d/ClientApp/src/pages/custom-search/App.vue`                    | Vue page for canned seasonal search results, distinct from `song-index`                                                                                   |
-| `m4d/Controllers/PlayListController.cs`                            | Bulk-create flow reuses `CreateCustomSearchFilter` to populate seasonal Spotify playlists — see [playlist-management](../music-services/playlist-management.md)                                   |
+| `m4d/Controllers/PlayListController.cs`                            | Bulk-create flow reuses `CreateCustomSearchFilter`; seasonal playlists refresh from the page's ranking — see [custom-search-ranking](custom-search-ranking.md)                    |

@@ -128,14 +128,16 @@ Foxtrot wedding songs).
 
 `/customsearch?name=holiday|christmas|halloween|broadway[&dance=...]` serves the seasonal and genre
 landing pages. How the filter is built (`SongFilter.CreateCustomSearchFilter`, a raw OData filter
-with action `customsearch`) and how the controller runs `SongSearch` directly are covered in
+with action `customsearch`, from the `CustomSearch` definition) is covered in
 [song-filter: CustomSearchController](../search/song-filter.md#customsearchcontroller-canned-raw-filters).
-What is specific to the page:
+The list is ordered by how many users tagged each song, then by votes, through
+`RankedSearchService`: see [custom-search-ranking](../search/custom-search-ranking.md). What is
+specific to the page:
 
 - `CustomSearchModel` (in `m4d/ViewModels/SongListModel.cs`) adds `Name`, `Description` (the quoted
-  tag names, set by a `switch` in the controller), `Dance` and `PlayListId`.
+  tag names, from `CustomSearch.Description`), `Dance` and `PlayListId`.
 - With a `dance`, the controller looks up the `SpotifyFromSearch` playlist named
-  `"{Title} {DanceName}"` (for example "Holiday Slow Waltz") and the page embeds it with
+  `CustomSearch.PlaylistName` (for example "Holiday Slow Waltz", for `christmas` too) and the page embeds it with
   `SpotifyPlayer`. Those playlists are created and refreshed as described in
   [spotify-playlist-automation](../music-services/spotify-playlist-automation.md).
 - `CustomSearchDanceChooser` shows one button per dance in the dance database, linking to
@@ -183,11 +185,7 @@ The page has no server model. Everything happens on the client:
 - The wedding page (`wedding-dance-music/App.vue`) and `TagMatrixTable.vue` build `?filter=`
   strings by hand, against the CLAUDE.md rule to use `SongFilter` / `DanceQueryItem` / `Tag`.
 - `CustomSearchController.Index` repeats the `Vue3(...)` call and the empty `CustomSearchModel` in
-  three branches, and keeps a second `switch` over `name` (for `Description`) that has to stay in
-  sync with `CreateCustomSearchFilter`. An unknown `name` throws a plain `Exception` from
-  `CreateCustomSearchFilter`, and an unknown `dance` isn't checked before
-  `Database.DanceStats.FromName(dance).DanceName` is dereferenced, so both become 500s instead of
-  404s.
+  three branches.
 - The `s_cache` dictionaries in
   `ServicePlaylistController` and `ServiceUserController` are unbounded, non-thread-safe statics.
 - Spotify Explorer has small bugs: `clearForm` calls `document.getElementById("form")`, but the

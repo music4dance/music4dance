@@ -331,7 +331,7 @@ exclusion.)
 
 ## Related
 
-- [custom-search-ranking](custom-search-ranking.md): ordering the seasonal pages by how many users
+- [custom-search-ranking](../search/custom-search-ranking.md): ordering the seasonal pages by how many users
   tagged each song, which pushes the remaining mis-tagged songs to the bottom
 - [tag-system](../songs/tag-system.md): tag categories, tag rings, `GenreTags`
 - [apple-music-api-migration](apple-music-api-migration.md): Apple Music lookup, ISRC enrichment

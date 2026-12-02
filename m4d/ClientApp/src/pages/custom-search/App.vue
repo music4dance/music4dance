@@ -49,14 +49,14 @@ const breadcrumbs = (() => {
         <p v-if="model.dance">
           This page includes a list of all of the
           <a :href="danceLink">{{ danceName }}</a> music on the site that has been tagged as
-          {{ model.description }}. Click <a :href="allLink">here</a> to see {{ model.name }} music
-          for all dance styles.
+          {{ model.description }}, with the songs the most people have tagged that way first. Click
+          <a :href="allLink">here</a> to see {{ model.name }} music for all dance styles.
         </p>
         <p v-else>
           This page includes a list of all of the
           <a href="/dances/ballroom-competition-categories">Ballroom</a> and other
           <a href="/dances">partner dance</a> music on the site that has been tagged as
-          {{ model.description }}.
+          {{ model.description }}, with the songs the most people have tagged that way first.
         </p>
         <SongTable
           :histories="histories"

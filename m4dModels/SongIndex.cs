@@ -52,7 +52,8 @@ public class SongIndex
 
     // Public for testing purposes
     public virtual DanceMusicCoreService DanceMusicService { get; }
-    private string SearchId { get; }
+    // Which configured index (null for the default), e.g. to keep per-index caches apart
+    public string SearchId { get; }
     protected virtual ISearchServiceManager Manager => DanceMusicService.SearchService;
 
     private SearchClient _client;
@@ -84,6 +85,12 @@ public class SongIndex
     }
 
     public virtual bool IsNext => false;
+
+    /// <summary>
+    /// False for an index whose StreamAll doesn't evaluate the OData filter it's given (the
+    /// sandbox's SongIndexLocal), so callers that need the filter apply it in memory.
+    /// </summary>
+    public virtual bool AppliesODataFilters => true;
 
     protected SongIndex(DanceMusicCoreService dms, string id = null)
     {
@@ -1829,6 +1836,52 @@ public class SongIndex
     }
 
     /// <summary>
+    /// The songs with <paramref name="ids"/>, in that order, in one request. Ids with no song
+    /// (deleted or merged away since the caller listed them) are left out. Nothing else is
+    /// filtered: the caller already chose the ids. For loading one page of an in-memory ranking
+    /// (RankedSearchService), so keep <paramref name="ids"/> to a page's worth.
+    /// </summary>
+    public virtual async Task<IReadOnlyList<Song>> LoadSongsInOrder(IReadOnlyList<Guid> ids)
+    {
+        if (ids == null || ids.Count == 0)
+        {
+            return [];
+        }
+
+        var options = new SearchOptions
+        {
+            Filter = $"search.in({SongIdField}, '{string.Join(",", ids)}', ',')",
+            Size = ids.Count,
+        };
+        var response = await DoSearch(null, options, CruftFilter.AllCruft);
+        var songs = (await CreateSongs(response.GetResults()))
+            .Where(s => s != null && !s.IsNull)
+            .GroupBy(s => s.SongId)
+            .ToDictionary(g => g.Key, g => g.First());
+        return [.. ids.Where(songs.ContainsKey).Select(id => songs[id])];
+    }
+
+    /// <summary>
+    /// The value <see cref="DocumentFromSong"/> writes to <c>dance_{id}/Votes</c>, or to
+    /// <c>dance_ALL/Votes</c> when <paramref name="danceId"/> is null: null when the song has no
+    /// such rating, -1 for a dance whose votes all came from unconfirmed sources. For ranking in
+    /// memory with the same tiebreak the index sorts by.
+    /// </summary>
+    public static int? IndexedVotes(Song song, string danceId)
+    {
+        if (danceId == null || danceId == "ALL")
+        {
+            // Excludes unconfirmed-only dances, so "does this song have any confirmed dance rating
+            // at all" can be answered with "dance_ALL/Votes ne null" - see CruftFilter.UnconfirmedDances.
+            var all = song.DanceRatings.Where(dr => !dr.IsUnconfirmedOnly).Sum(dr => dr.Weight);
+            return all == 0 ? null : all;
+        }
+
+        var rating = song.DanceRatings.FirstOrDefault(dr => dr.DanceId == danceId);
+        return rating == null ? null : rating.IsUnconfirmedOnly ? -1 : rating.Weight;
+    }
+
+    /// <summary>
     /// Fetches ALL songs matching <paramref name="search"/> and <paramref name="parameters"/>
     /// by paging through Azure Search in batches of 1000 (the API maximum per request).
     /// Suitable for admin/bulk operations where the full result set is needed for
@@ -2953,12 +3006,9 @@ public class SongIndex
             allStyle.UnionWith(oneStyle);
         }
 
-        // Excludes unconfirmed-only dances, so "does this song have any confirmed dance rating
-        // at all" can be answered with "dance_ALL/Votes ne null" - see CruftFilter.UnconfirmedDances.
-        var all = song.DanceRatings.Where(dr => !dr.IsUnconfirmedOnly).Sum(dr => dr.Weight);
         doc["dance_ALL"] = new Dictionary<string, object>
             {
-                { Votes, all == 0 ? null : all },
+                { Votes, IndexedVotes(song, null) },
                 // Non-null only when at least one dance overrides the song-level tempo; lets
                 // searches filter on "dance_ALL/Tempo ne null" to find songs with tempo overrides,
                 // since Azure AI Search cannot compare two fields of the same document directly.

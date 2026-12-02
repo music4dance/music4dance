@@ -21,9 +21,13 @@ public class PlayListController(
     ISearchServiceManager searchService, IDanceStatsManager danceStatsManager,
     IConfiguration configuration, IFileProvider fileProvider, IBackgroundTaskQueue backroundTaskQueue,
     IFeatureManagerSnapshot featureManager, ILogger<PlayListController> logger,
-    ServiceHealthManager serviceHealth) : DanceMusicController(context, userManager, searchService, danceStatsManager, configuration,
+    ServiceHealthManager serviceHealth, RankedSearchService rankedSearch = null) : DanceMusicController(context, userManager, searchService, danceStatsManager, configuration,
         fileProvider, backroundTaskQueue, featureManager, logger, serviceHealth)
 {
+    // The seasonal playlists' ranking, shared with the custom search pages. Tests that never
+    // refresh a seasonal playlist leave it out and get an instance of their own.
+    private RankedSearchService RankedSearch { get; } =
+        rankedSearch ?? new RankedSearchService(Microsoft.Extensions.Logging.Abstractions.NullLogger<RankedSearchService>.Instance);
 
     // GET: PlayLists
     [Authorize(Roles = "dbAdmin")]
@@ -652,7 +656,9 @@ public class PlayListController(
     private async Task BulkCreateHoliday(IReadOnlyDictionary<string, PlaylistMetadata> oldS,
         IReadOnlyDictionary<string, PlayList> oldM, IFileProvider fileProvider, string occassion)
     {
-        var title = char.ToUpper(occassion[0]) + occassion[1..];
+        var custom = CustomSearch.Find(occassion)
+            ?? throw new ArgumentOutOfRangeException(nameof(occassion), occassion, "Not a custom search");
+        var title = custom.Title;
 
         foreach (var ds in Database.DanceStats.Dances)
         {
@@ -662,7 +668,8 @@ public class PlayListController(
                 continue;
             }
 
-            var name = $"{title} {ds.DanceName}";
+            // The name is what ties the playlist to its page: see CustomSearch.FromPlaylistName
+            var name = custom.PlaylistName(ds.DanceName);
 
             _ = oldS.TryGetValue(name, out var metadata);
             var m4dExists = oldM.ContainsKey(name);
@@ -792,33 +799,7 @@ public class PlayListController(
         try
         {
             var spotify = MusicService.GetService(ServiceType.Spotify);
-            var filter = dms.SearchService.GetSongFilter(playlist.Search);
-
-            // Override sort order to fix incorrect sort orders
-            if (filter.IsRaw)
-            {
-                // For RawSearch filters, modify the SortFields directly
-                if (filter.IsSingleDance)
-                {
-                    // Single dance: sort by specific dance votes
-                    var danceId = filter.RawDanceQuery.DanceIds.FirstOrDefault();
-                    filter.SortOrder = !string.IsNullOrEmpty(danceId)
-                        ? $"dance_{danceId}/Votes desc"
-                        : "dance_ALL/Votes desc";
-                }
-                else
-                {
-                    // Multiple or no specific dances: sort by all dances
-                    filter.SortOrder = "dance_ALL/Votes desc";
-                }
-            }
-            else
-            {
-                // For SongFilter, override the SortOrder property
-                filter.SortOrder = "Dances";
-            }
-
-            filter.Purchase = spotify.CID.ToString();
+            var count = playlist.Count == -1 ? 100 : playlist.Count;
 
             // Check if search service is available
             if (!ServiceHealth.IsServiceHealthy("SearchService"))
@@ -827,11 +808,10 @@ public class PlayListController(
                 return $"UpdateSpotifyFromSearch {playlist.Id}: Search service unavailable";
             }
 
-            SearchResults sr;
+            IReadOnlyList<Song> songs;
             try
             {
-                sr = await dms.SongIndex.Search(
-                    filter, playlist.Count == -1 ? 100 : playlist.Count);
+                songs = await FindPlaylistSongs(playlist, dms, count);
             }
             catch (InvalidOperationException ex) when (ex.Message.Contains("Azure Search service is unavailable") ||
                                                        ex.Message.Contains("Client registration requires a TokenCredential"))
@@ -841,12 +821,12 @@ public class PlayListController(
                 return $"UpdateSpotifyFromSearch {playlist.Id}: Search service unavailable";
             }
 
-            if (sr.Count == 0)
+            if (songs.Count == 0)
             {
                 return $"UpdateSpotifyFromSearch {playlist.Id}: Empty Playlist";
             }
 
-            var tracks = sr.Songs.Select(s => s.GetPurchaseId(ServiceType.Spotify));
+            var tracks = songs.Select(s => s.GetPurchaseId(ServiceType.Spotify));
             if (await MusicServiceManager.SetPlaylistTracks(spotify, principal, playlist.Id, tracks))
             {
                 playlist.Updated = DateTime.Now;
@@ -862,6 +842,54 @@ public class PlayListController(
             // and ends the batch
             return $"UpdateSpotifyFromSearch ({playlist.Id}: Failed={e.Message}";
         }
+    }
+
+    /// <summary>
+    /// The songs a SpotifyFromSearch playlist should hold, best first. A seasonal playlist that
+    /// CustomSearch.FromPlaylistName recognizes (e.g. "Holiday Salsa") mirrors its custom search
+    /// page: the same ranking, keeping the songs that are on Spotify, and its stored Search is
+    /// ignored. Every other playlist runs its stored Search, sorted by dance votes.
+    /// </summary>
+    private async Task<IReadOnlyList<Song>> FindPlaylistSongs(PlayList playlist,
+        DanceMusicCoreService dms, int count)
+    {
+        var custom = CustomSearch.FromPlaylistName(playlist.Name);
+        if (custom != null)
+        {
+            return await RankedSearch.CustomSearchTop(dms.SongIndex, custom.Value.Search,
+                custom.Value.Dance, count, s => s.GetPurchaseId(ServiceType.Spotify) != null);
+        }
+
+        var filter = dms.SearchService.GetSongFilter(playlist.Search);
+
+        // Override sort order to fix incorrect sort orders
+        if (filter.IsRaw)
+        {
+            // For RawSearch filters, modify the SortFields directly
+            if (filter.IsSingleDance)
+            {
+                // Single dance: sort by specific dance votes
+                var danceId = filter.RawDanceQuery.DanceIds.FirstOrDefault();
+                filter.SortOrder = !string.IsNullOrEmpty(danceId)
+                    ? $"dance_{danceId}/Votes desc"
+                    : "dance_ALL/Votes desc";
+            }
+            else
+            {
+                // Multiple or no specific dances: sort by all dances
+                filter.SortOrder = "dance_ALL/Votes desc";
+            }
+        }
+        else
+        {
+            // For SongFilter, override the SortOrder property
+            filter.SortOrder = "Dances";
+        }
+
+        filter.Purchase = MusicService.GetService(ServiceType.Spotify).CID.ToString();
+
+        var sr = await dms.SongIndex.Search(filter, count);
+        return [.. sr.Songs];
     }
 
     // GET: Restore
