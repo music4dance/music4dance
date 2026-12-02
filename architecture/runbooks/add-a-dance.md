@@ -250,7 +250,7 @@ the JSON files you must invalidate both caches to pick up the changes without re
 GET /Admin/ClearSongCache
 ```
 
-This endpoint (requires `showDiagnostics` role) performs a full reload:
+This endpoint (requires `siteAdmin` role) performs a full reload:
 
 1. Calls `DanceStatsManager.ClearCache` → `LoadFromAzure` → `InitializeDanceLibrary`, which
    calls `DanceLibrary.Dances.Reset()` to re-read `dances.json` and `dancegroups.json`.
@@ -290,7 +290,7 @@ To regenerate it:
    `/Admin/ClearSongCache?reloadFromStore=true`) to load a fresh `DanceStatsManager.Instance` from
    that store.
 3. Click **Export Fallbacks** on the same page (or POST `/Admin/ExportFallbacks`; also
-   requires the `showDiagnostics` role). This writes `DanceStatsManager.Instance.SaveToJson()`
+   requires the `siteAdmin` role). This writes `DanceStatsManager.Instance.SaveToJson()`
    directly over `ClientApp/src/assets/content/dance-environment-fallback.json` (and refreshes
    `artist-index-fallback.json` beside it).
 4. Review the diff (it should be additive/incremental — spot-check that only expected dances

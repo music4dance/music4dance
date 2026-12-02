@@ -424,7 +424,7 @@ public class SearchesControllerTests
         ClaimsIdentity MakeAdminIdentity() => new(
         [
             new Claim(ClaimTypes.Name, "dwgray"),
-            new Claim(ClaimTypes.Role, "dbAdmin"),
+            new Claim(ClaimTypes.Role, DanceMusicCoreService.SiteAdminRole),
         ], "TestAuthentication");
 
         var controller1 = CreateController(dms, "dwgray");

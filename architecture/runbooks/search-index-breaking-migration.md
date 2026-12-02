@@ -14,8 +14,8 @@ this. The concepts (`CodeVersion` / `ConfigVersion`, `SongIndexNext`, naming) ar
 
 ## Prerequisites / access
 
-- `showDiagnostics` (to run `UpdateSearchIdx`), `dbAdmin` (to run `CloneIdx` and `SetSearchIdx`,
-  including the rollback below), and Azure AI Search access (to provision and delete indexes).
+- `siteAdmin` (to run `UpdateSearchIdx`, `CloneIdx` and `SetSearchIdx`, including the rollback
+  below), and Azure AI Search access (to provision and delete indexes).
 - Enough Search capacity for two full indexes at once.
 - For the partner API's alias: Owner (or User Access Administrator) on the Search service, to
   grant its identity a role on the new index, and the Azure CLI signed in.

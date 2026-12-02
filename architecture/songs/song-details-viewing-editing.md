@@ -248,7 +248,7 @@ All endpoints are in `m4d/APIControllers/SongController.cs`:
 
 ## Permission Model
 
-| Capability                | Anonymous | Authenticated | `canTag` | `canEdit` | Creator | Admin (`dbAdmin`) |
+| Capability                | Anonymous | Authenticated | `canTag` | `canEdit` | Creator | Admin (`siteAdmin`) |
 | ------------------------- | --------- | ------------- | -------- | --------- | ------- | ----------------- |
 | View song details         | ✅        | ✅            | ✅       | ✅        | ✅      | ✅                |
 | Vote on dances            | ❌        | ✅            | ✅       | ✅        | ✅      | ✅                |
@@ -265,7 +265,7 @@ All endpoints are in `m4d/APIControllers/SongController.cs`:
 | Undo per-user edits       | ❌        | ❌            | ❌       | ❌        | ❌      | ✅                |
 | Raw history log           | ❌        | ❌            | ❌       | ❌        | ❌      | ✅                |
 
-Role hierarchy (additive): `dbAdmin` implies all other roles. `canEdit` implies `canTag`-level capabilities. Roles are resolved via `MenuContext` (injected from server into the page's JS environment).
+Role hierarchy (additive): `siteAdmin` implies all other roles. `canEdit` implies `canTag`-level capabilities. Roles are resolved via `MenuContext` (injected from server into the page's JS environment).
 
 ¹ **"Edit algo-set Tempo"**: Any authenticated user may edit the tempo when it has only ever been set by an algorithmic source (e.g., EchoNest `batch-e`, Tempo Bot) and has never been overridden by a human user. Detected via `Song.isUserModified(PropertyType.tempoField)`. Implemented in `SongStats.vue` via `isSystemTempo`/`canOverrideTempo` computed props and `FieldEditor`'s `overridePermission` prop.
 

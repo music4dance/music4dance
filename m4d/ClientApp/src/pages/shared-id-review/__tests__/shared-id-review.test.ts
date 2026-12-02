@@ -18,7 +18,7 @@ const { post, navigateTo } = vi.hoisted(() => ({ post: vi.fn(), navigateTo: vi.f
 
 vi.mock("@/helpers/GetMenuContext", async () => {
   const { MenuContext } = await import("@/models/MenuContext");
-  const context = new MenuContext({ userName: "admin", roles: ["dbAdmin"], xsrfToken: "token" });
+  const context = new MenuContext({ userName: "admin", roles: ["siteAdmin"], xsrfToken: "token" });
   Object.defineProperty(context, "axiosXsrf", { get: () => ({ post }) });
   return { getMenuContext: () => context, getAxiosXsrf: () => context.axiosXsrf };
 });

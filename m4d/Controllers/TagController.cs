@@ -39,7 +39,7 @@ public class TagController : DanceMusicController
             tagEnvironment: true);
     }
 
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public IActionResult List()
     {
         var model = Database.OrderedTagGroups;
@@ -47,7 +47,7 @@ public class TagController : DanceMusicController
     }
 
     // GET: Tag/Details/5
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public IActionResult Details(string id)
     {
         var code = GetTag(id, out var tagGroup);
@@ -68,7 +68,7 @@ public class TagController : DanceMusicController
     }
 
     // GET: Tag/Edit/5
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public IActionResult Edit(string id)
     {
         var code = GetTag(id, out var tagGroup);
@@ -90,7 +90,7 @@ public class TagController : DanceMusicController
     // POST: Tag/Edit/5
     // To protect from overposting attacks, please enable the specific properties you want to bind to, for
     // more details see http://go.microsoft.com/fwlink/?LinkId=317598.
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     [HttpPost]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Edit([Bind("Key,PrimaryId")] TagGroup tagGroup,
@@ -132,7 +132,7 @@ public class TagController : DanceMusicController
     }
 
     // GET: Tag/Delete/5
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult Delete(string id)
     {
         var code = GetTag(id, out var tagGroup);
@@ -153,7 +153,7 @@ public class TagController : DanceMusicController
     [HttpPost]
     [ActionName("Delete")]
     [ValidateAntiForgeryToken]
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> DeleteConfirmed(string id)
     {
         var tagGroup = await Database.TagGroups.FindAsync(TagGroup.TagDecode(id));
@@ -168,7 +168,7 @@ public class TagController : DanceMusicController
         return RedirectToAction("List");
     }
 
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> CleanupTags()
     {
         var tagMap = Database.DanceStats.TagManager.TagMap;

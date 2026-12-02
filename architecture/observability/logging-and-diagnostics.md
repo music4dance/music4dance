@@ -25,7 +25,7 @@ covered in [service-resilience](../infrastructure/service-resilience.md).
 **Runtime log level.** The "Set to …" buttons and "Emit … log" links on `/Admin/Diagnostics` call
 `AdminController.SetLogLevel` (POST with antiforgery), which changes the minimum level in memory
 until the next restart, and `TestLog`, which writes one message at a chosen level. Both, and
-`ThrowException`, require `showDiagnostics`.
+`ThrowException`, require `siteAdmin`.
 
 **Persistence (both `msc4dnc` and `m4d-test`, since 2026-09-04).** App Service logging is set to
 **Filesystem, level Warning**, with container stdout/stderr also captured:
@@ -320,10 +320,10 @@ a fresh snapshot through the `SetupDiagnostics` filter.
 
 | Action | Role | What it does |
 | --- | --- | --- |
-| *(page load)* / `GET /Admin/CaptureGcSnapshot` | `showDiagnostics` | `GcDiagnostics.CaptureSnapshot()`: total managed memory, heap size, fragmented bytes, Gen0/1/2 collection counts, working set, memory-load percentage, available memory and high-load threshold, **Large Object Heap and Pinned Object Heap sizes**. `CaptureGcSnapshot` also logs it at Information |
-| `POST /Admin/ForceGarbageCollection` | `dbAdmin` | Full blocking, compacting Gen2 collection, run twice around `WaitForPendingFinalizers`. Shows before, after, and the bytes freed. Use sparingly in production |
-| `POST /Admin/CreateMemoryDump` (`Mini` / `Heap` / `Full`) | `dbAdmin` | Writes a dump of the running process. Tries `dotnet-dump collect`, then falls back to the runtime's own `createdump`. Logged at Warning |
-| `GET /Admin/DownloadDump`, `POST /Admin/DeleteDump`, `POST /Admin/DeleteAllDumps` | `dbAdmin` | Manage dump files. Download is restricted to the dump directory |
+| *(page load)* / `GET /Admin/CaptureGcSnapshot` | `siteAdmin` | `GcDiagnostics.CaptureSnapshot()`: total managed memory, heap size, fragmented bytes, Gen0/1/2 collection counts, working set, memory-load percentage, available memory and high-load threshold, **Large Object Heap and Pinned Object Heap sizes**. `CaptureGcSnapshot` also logs it at Information |
+| `POST /Admin/ForceGarbageCollection` | `siteAdmin` | Full blocking, compacting Gen2 collection, run twice around `WaitForPendingFinalizers`. Shows before, after, and the bytes freed. Use sparingly in production |
+| `POST /Admin/CreateMemoryDump` (`Mini` / `Heap` / `Full`) | `siteAdmin` | Writes a dump of the running process. Tries `dotnet-dump collect`, then falls back to the runtime's own `createdump`. Logged at Warning |
+| `GET /Admin/DownloadDump`, `POST /Admin/DeleteDump`, `POST /Admin/DeleteAllDumps` | `siteAdmin` | Manage dump files. Download is restricted to the dump directory |
 
 **Dump location:** `GcDiagnostics.DefaultDumpDirectory` is
 `LocalApplicationData/m4d/dumps`, which is `~/.local/share/m4d/dumps` on Linux. The page lists

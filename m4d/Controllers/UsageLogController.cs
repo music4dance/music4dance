@@ -59,7 +59,7 @@ public class PageUsageModel
 
 // Internal usage reporting only - the underlying queries scan the full
 // UsageLog table and are expensive, so this must stay admin-only.
-[Authorize(Roles = "showDiagnostics")]
+[Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
 public class UsageLogController : DanceMusicController
 {
     // Cached model for default Index view (static for cross-request caching)

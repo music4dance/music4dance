@@ -16,7 +16,7 @@ namespace m4d.APIControllers;
 /// architecture/songs/shared-id-review.md.
 /// </summary>
 [ApiController]
-[Authorize(Roles = "dbAdmin")]
+[Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
 [ValidateAntiForgeryToken]
 [Route("api/sharedids")]
 public class SharedIdsController(

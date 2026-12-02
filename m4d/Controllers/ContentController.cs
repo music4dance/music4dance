@@ -35,7 +35,7 @@ public class ContentController(
 
     protected CruftFilter DefaultCruftFilter()
     {
-        return User.IsInRole(DanceMusicCoreService.DiagRole) ||
+        return User.IsInRole(DanceMusicCoreService.SiteAdminRole) ||
             User.IsInRole(DanceMusicCoreService.PremiumRole) ||
             User.IsInRole(DanceMusicCoreService.TrialRole)
                 ? CruftFilter.AllCruft
@@ -55,7 +55,7 @@ public class ContentController(
     {
         return User.IsInRole(DanceMusicCoreService.PremiumRole) ||
             User.IsInRole(DanceMusicCoreService.TrialRole) ||
-            User.IsInRole(DanceMusicCoreService.DiagRole);
+            User.IsInRole(DanceMusicCoreService.SiteAdminRole);
     }
 
     protected ActionResult HandleRedirect(RedirectException redirect)

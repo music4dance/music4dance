@@ -36,7 +36,7 @@ public class HealthController : ControllerBase
     /// are null; they still get name, status and lastChecked, and the banner reads only name
     /// and status.
     /// </summary>
-    public const string DetailRole = "showDiagnostics";
+    public const string DetailRole = DanceMusicCoreService.SiteAdminRole;
 
     /// <summary>
     /// Get health status of all services. Public, because every page's status banner polls

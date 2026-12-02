@@ -131,11 +131,11 @@ matches song tags only (see [song-filter](../search/song-filter.md)).
 | Action | Access | What it does |
 | --- | --- | --- |
 | `Index` | anonymous | Tag Cloud page: `Vue3("tag-index", danceEnvironment, tagEnvironment)` |
-| `List` | `dbAdmin` | Razor table of `Database.OrderedTagGroups` (all groups in the cache), with Edit / Details / Delete links and a link to `/song/tags` |
-| `Details` | `dbAdmin` | Razor view of one `TagGroup` |
-| `Edit` (GET/POST) | `dbAdmin` | Rename a tag (`newKey`) **or** change its `PrimaryId`, not both at once |
-| `Delete` (GET/POST) | `dbAdmin` | Delete a group. Only allowed for aliases (`PrimaryId` set); otherwise returns 406 |
-| `CleanupTags` | `dbAdmin` | Removes SQL `TagGroups` rows that aren't in the cache or have no ring links (`IsConected`) |
+| `List` | `siteAdmin` | Razor table of `Database.OrderedTagGroups` (all groups in the cache), with Edit / Details / Delete links and a link to `/song/tags` |
+| `Details` | `siteAdmin` | Razor view of one `TagGroup` |
+| `Edit` (GET/POST) | `siteAdmin` | Rename a tag (`newKey`) **or** change its `PrimaryId`, not both at once |
+| `Delete` (GET/POST) | `siteAdmin` | Delete a group. Only allowed for aliases (`PrimaryId` set); otherwise returns 406 |
+| `CleanupTags` | `siteAdmin` | Removes SQL `TagGroups` rows that aren't in the cache or have no ring links (`IsConected`) |
 
 Edit calls `DanceMusicCoreService.RenameTag` (finds or creates the new key and makes it the
 primary) or `SetPrimaryTag` (the primary must already exist). Both go through `UpdateTag`, which:

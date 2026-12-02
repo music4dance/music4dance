@@ -33,7 +33,7 @@ public class ServicePlaylistController(
 
     // Adding a playlist creates a pseudo-user and a PlayList row; the explorer only offers it to
     // admins, so enforce that here too.
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     [HttpPost]
     public async Task<IActionResult> Post(string id, string tags)
     {

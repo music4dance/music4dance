@@ -13,7 +13,7 @@ setupTestEnvironment();
 
 const mockContext = new MenuContext({
   userName: "dwgray",
-  roles: ["canTag", "canEdit", "dbAdmin"],
+  roles: ["canTag", "canEdit", "siteAdmin"],
   xsrfToken: "TEST_XSRF",
   searchHealthy: true,
 });

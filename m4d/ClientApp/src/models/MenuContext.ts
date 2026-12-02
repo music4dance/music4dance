@@ -3,6 +3,9 @@ import axios from "axios";
 import { ensureAntiforgeryToken } from "@/helpers/AntiforgeryToken";
 import type { EngagementConfig } from "./EngagementConfig";
 
+/** The site owner's role: the whole admin area (DanceMusicCoreService.SiteAdminRole). */
+export const SITE_ADMIN_ROLE = "siteAdmin";
+
 export interface MenuContextInterface {
   helpLink?: string;
   userName?: string;
@@ -74,7 +77,7 @@ export class MenuContext implements MenuContextInterface {
   }
 
   public get isAdmin(): boolean {
-    return !!this.roles?.find((r) => r === "dbAdmin");
+    return this.hasRole(SITE_ADMIN_ROLE);
   }
 
   public get isPremium(): boolean {

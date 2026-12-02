@@ -97,8 +97,8 @@ public partial class DanceMusicCoreService(DanceMusicContext context, ISearchSer
 
     public static readonly string EditRole = "canEdit";
     public static readonly string TagRole = "canTag";
-    public static readonly string DiagRole = "showDiagnostics";
-    public static readonly string DbaRole = "dbAdmin";
+    // The site owner's role: the whole admin area. const so [Authorize] attributes can use it.
+    public const string SiteAdminRole = "siteAdmin";
     public static readonly string PseudoRole = "pseudoUser";
     public static readonly string PremiumRole = "premium";
     public static readonly string BetaRole = "beta";
@@ -108,7 +108,18 @@ public partial class DanceMusicCoreService(DanceMusicContext context, ISearchSer
     public static readonly string PartnerDeveloperRole = "partnerDeveloper";
 
     public static readonly string[] Roles =
-        [DiagRole, EditRole, DbaRole, TagRole, PremiumRole, TrialRole, BetaRole, PartnerDeveloperRole];
+        [SiteAdminRole, EditRole, TagRole, PremiumRole, TrialRole, BetaRole, PartnerDeveloperRole];
+
+    // The two admin roles SiteAdminRole replaced. Startup gives siteAdmin to users who still hold
+    // them (UserManagerHelpers.ConsolidateAdminRoles), and LoadUsers maps them when it reloads an
+    // older backup file. The roles themselves stay in the database for now, so a rollback to the
+    // previous build still works; removing them is a later cleanup. Identity matches role names
+    // case-insensitively, so the mapping does too.
+    public static readonly string[] RetiredAdminRoles = ["dbAdmin", "showDiagnostics"];
+
+    /// <summary>The current name for a role read from a backup file.</summary>
+    public static string CurrentRoleName(string role) =>
+        RetiredAdminRoles.Contains(role, StringComparer.OrdinalIgnoreCase) ? SiteAdminRole : role;
 
     public static IEnumerable<string> UserRoles(ClaimsPrincipal user)
     {

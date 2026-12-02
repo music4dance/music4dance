@@ -107,8 +107,8 @@ Two classes split the work:
   `SaveChanges()`, `SongIndex` / `GetSongIndex(id, isNext)`, `MergeManager`, dance editing
   (`EditDance`), tag rings (`GetTagRings`, `RenameTag`, `SetPrimaryTag`), playlists
   (`AddPlaylist`, `UpdatePlayList`), index copies (`CloneIndex`, `UpdateIndex`), cache clearing,
-  a per-instance user cache (`FindUser`), and the role-name constants (`EditRole`, `DbaRole`,
-  `DiagRole`, `PremiumRole`, …). `GetTransientService()` returns another `DanceMusicCoreService`
+  a per-instance user cache (`FindUser`), and the role-name constants (`EditRole`,
+  `SiteAdminRole`, `PremiumRole`, …). `GetTransientService()` returns another `DanceMusicCoreService`
   on a transient context.
 - **`DanceMusicService`** adds `UserManager<ApplicationUser>` and everything that needs it: the
   `Load*` / `Serialize*` methods behind backup and restore (below), `FindOrAddUser`,
@@ -194,7 +194,7 @@ backups; the retention settings aren't recorded here.
 
 ### Admin backup files
 
-`/Admin/UploadBackup` (`dbAdmin`) is the admin page for these tools. Backups are tab-delimited
+`/Admin/UploadBackup` (`siteAdmin`) is the admin page for these tools. Backups are tab-delimited
 text, written to `AppData/` under the runtime data root (`EnsureAppData`; `/home/data/m4d` in
 Azure, `wwwroot` locally, see [hosting-and-identity § Runtime data root](hosting-and-identity.md#runtime-data-root)) and returned as a
 download through the controller with `PhysicalFile`. Locally that folder is under `wwwroot`, so
@@ -206,19 +206,19 @@ Sections start with marker lines (`+++++DANCES+++++`, `+++++TAGSS+++++`, `+++++P
 
 | Action | Role | What it does |
 | --- | --- | --- |
-| `BackupDatabase` | `showDiagnostics` | Writes `backup-YYYY-MM-DD.txt` with the user, dance, tag, playlist and search sections (`Serialize*`), each switchable by a query flag. **No songs**: the `songs` flag is ignored and the song section is commented out. |
-| `IndexBackup` | `showDiagnostics` | Writes `index-YYYY-MM-DD.txt` from the song index, optionally filtered. This is the song backup. See [index-backup-streaming](../search/index-backup-streaming.md). |
-| `BackupTail` / `BackupDelta` | `showDiagnostics` | Intended as recent-change and "everything except these song IDs" exports. Both are broken; see [Future improvements](#future-improvements). |
-| `ExportCsv` | `showDiagnostics` | A CSV of songs that have samples and dance tags, through `PlaylistExport`. |
-| `ReloadDatabase` (POST) | `dbAdmin` | Uploads a backup file and loads whichever sections it finds (below). |
-| `LoadIdx` (POST) | `dbAdmin` | Uploads an index backup into a chosen index: reset and reload, or (`reset=false`) update in place. Reloads stats if it targeted the default index. |
+| `BackupDatabase` | `siteAdmin` | Writes `backup-YYYY-MM-DD.txt` with the user, dance, tag, playlist and search sections (`Serialize*`), each switchable by a query flag. **No songs**: the `songs` flag is ignored and the song section is commented out. |
+| `IndexBackup` | `siteAdmin` | Writes `index-YYYY-MM-DD.txt` from the song index, optionally filtered. This is the song backup. See [index-backup-streaming](../search/index-backup-streaming.md). |
+| `BackupTail` / `BackupDelta` | `siteAdmin` | Intended as recent-change and "everything except these song IDs" exports. Both are broken; see [Future improvements](#future-improvements). |
+| `ExportCsv` | `siteAdmin` | A CSV of songs that have samples and dance tags, through `PlaylistExport`. |
+| `ReloadDatabase` (POST) | `siteAdmin` | Uploads a backup file and loads whichever sections it finds (below). |
+| `LoadIdx` (POST) | `siteAdmin` | Uploads an index backup into a chosen index: reset and reload, or (`reset=false`) update in place. Reloads stats if it targeted the default index. |
 
 `ReloadDatabase` and `LoadIdx` lift both the Kestrel body cap (`[DisableRequestSizeLimit]`) and the
 128 MB multipart form limit (`[RequestFormLimits]`); the index backup outgrew the latter in 2026-09.
 The [reload-local-data](../../.claude/skills/reload-local-data/SKILL.md) skill drives both
 actions to refresh a local database and `SongIndexTest` from production backups.
-| `CloneIdx` | `dbAdmin` | Streams the default index into another one (`CloneIndex`). |
-| `RestoreDatabase` / `Reseed` | `dbAdmin` | Migrate to the latest schema and run `SeedData` / run `SeedData` only. Linked from `/Admin/InitializationTasks`. |
+| `CloneIdx` | `siteAdmin` | Streams the default index into another one (`CloneIndex`). |
+| `RestoreDatabase` / `Reseed` | `siteAdmin` | Migrate to the latest schema and run `SeedData` / run `SeedData` only. Linked from `/Admin/InitializationTasks`. |
 
 `ReloadDatabase` has three modes, picked by the submit button:
 

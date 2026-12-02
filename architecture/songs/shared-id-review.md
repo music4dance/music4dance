@@ -66,7 +66,7 @@ query found 3,748 songs in 1,754 clusters.
 
 ## The review page
 
-`/SharedIds` (`SharedIdsController`, dbAdmin for every action; linked from the admin index and
+`/SharedIds` (`SharedIdsController`, siteAdmin for every action; linked from the admin index and
 the admin menu) is the `shared-id-review` Vue page app.
 `SharedIdLog.PendingClusters` groups pending rows into clusters of connected songs
 (`SharedIdCluster.Group`, union-find), oldest first, and `SharedIdLog.LoadPage` loads 20 of them a
@@ -219,7 +219,7 @@ tooltips).
 | Layer | Tests |
 | --- | --- |
 | Domain | `SharedIdLogTests`, `SharedIdOwnersTests`, `SharedIdGuardTests`, `SharedIdMatcherTests`, `SharedIdTypesTests`, `SongReviewEditTests`, `FeaturedCleanupTests` (`m4dModels.Tests`) |
-| Web | `SharedIdsControllerAuthorizationTests` (both controllers dbAdmin, changes are antiforgery POSTs), `SharedIdPreviewStoreTests`, `SharedIdReviewModelTests` (the request's mapping, the JSON the client sends, the page model, the track lookup with a fake service, the owners response) (`m4d.Tests`) |
+| Web | `SharedIdsControllerAuthorizationTests` (both controllers siteAdmin, changes are antiforgery POSTs), `SharedIdPreviewStoreTests`, `SharedIdReviewModelTests` (the request's mapping, the JSON the client sends, the page model, the track lookup with a fake service, the owners response) (`m4d.Tests`) |
 | Client | `ClusterChoice.test.ts` (defaults, groups, names, removals, deletions, Sort out ids, requests) and `shared-id-review.test.ts` (the page with a fixture model: badges, split note, disabled controls, deleting and its confirmation, the lookup, Sort out ids on a card and on the page, what Apply posts) |
 | End to end | `e2e/tests/shared-ids.spec.ts` against `m4d.Sandbox`: makes two songs sharing an ISRC (`POST /api/song`, then `PATCH /api/song` to add the ISRC, which doesn't pass through the guard), seeds, and checks that **Not the same** stays resolved after another seed and that **Merge groups** merges under a picked title. |
 

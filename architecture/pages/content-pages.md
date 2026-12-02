@@ -91,9 +91,9 @@ on `DanceGroup.isGroup`:
 `DanceContents.vue` is the sidebar table of contents. It also links to the full song list
 (`model.filter.url`) and to the dance's blog tag (`https://music4dance.blog/tag/{blogTag}`).
 
-**Editing.** When `menuContext.isAdmin` (the `dbAdmin` role) is true, Edit/Save/Cancel buttons
+**Editing.** When `menuContext.isAdmin` (the `siteAdmin` role) is true, Edit/Save/Cancel buttons
 appear. Save sends `PATCH /api/dances/{id}` with the description and links
-(`APIControllers/DancesController.Patch`, which rechecks `dbAdmin` and calls
+(`APIControllers/DancesController.Patch`, which rechecks `siteAdmin` and calls
 `DanceMusicCoreService.EditDance`).
 
 ## Competition pages
@@ -171,7 +171,7 @@ The page has no server model. Everything happens on the client:
   (`[Authorize]`; `ServicePlaylistController` looks it up with
   `MusicServiceManager.LookupPlaylistWithAudioData` and keeps it in a static in-memory cache).
   `PlaylistViewer` shows the tracks. For admins it also shows a form that `POST`s
-  `/api/serviceplaylist?id=s{id}&tags=...` (`dbAdmin`, enforced on the server too) to register the
+  `/api/serviceplaylist?id=s{id}&tags=...` (`siteAdmin`, enforced on the server too) to register the
   playlist as a `SongsFromSpotify` playlist. This creates a pseudo-user for the owner if needed (see
   [playlist-management](../music-services/playlist-management.md)).
 - **User**: `findSpotifyUser` calls `GET /api/serviceuser/s{id}` (`ServiceUserController`, also

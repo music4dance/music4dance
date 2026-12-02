@@ -273,7 +273,7 @@ enctype = "multipart/form-data"
 
 <h3>Old Tasks</h3>
 <ul>
-    @if (User.IsInRole("dbAdmin"))
+    @if (User.IsInRole(DanceMusicCoreService.SiteAdminRole))
 {
     <li>@Html.ActionLink("Restore the Datbase", "RestoreDatabase")</li>
     <li>@Html.ActionLink("Rerun seed function", "Reseed")</li>

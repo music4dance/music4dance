@@ -60,7 +60,7 @@ public class HealthControllerTests
 
     [TestMethod]
     [DataRow(new string[0])]
-    [DataRow(new[] { "canEdit", "dbAdmin" })]
+    [DataRow(new[] { "canEdit", "beta" })]
     public void Status_WithoutDiagnosticsRole_HidesErrorTextAndTimings(string[] roles)
     {
         var result = Controller(roles).GetStatus();

@@ -36,9 +36,7 @@ const newSearch = filter.isSimple(context.userName) ? "/song" : "/song/advanceds
 const playListRef = filter.getPlayListRef(context.userName);
 
 const exportRef =
-  context.hasRole("showDiagnostics") || context.hasRole("beta")
-    ? filter.getExportRef(context.userName)
-    : undefined;
+  context.isAdmin || context.isBeta ? filter.getExportRef(context.userName) : undefined;
 
 const linkGen = (pageNum: number) => {
   const href = props.href;

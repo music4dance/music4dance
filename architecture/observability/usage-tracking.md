@@ -89,7 +89,7 @@ Every send is `sendBeacon` to `POST /api/usagelog/batch`, as `FormData` containi
 
 ## Analysis pages
 
-`/UsageLog/*` (`showDiagnostics` role), in `m4d/Controllers/UsageLogController.cs`:
+`/UsageLog/*` (`siteAdmin` role), in `m4d/Controllers/UsageLogController.cs`:
 
 | Action | What it shows |
 | --- | --- |

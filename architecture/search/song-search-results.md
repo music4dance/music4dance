@@ -88,7 +88,7 @@ Azure schema — has to be checked song-by-song after streaming candidates via `
   - Converts every `Song` to a `SongHistory` via `AnonymizeSongs` (anonymizes vote/edit attribution
     based on viewer identity — see [user-name-visibility](../users-admin/user-name-visibility.md)).
   - Optionally attaches `SearchRequestDiagnostics` (raw Azure query/filter/sort) for users in the
-    `DiagRole`.
+    `SiteAdminRole`.
   - Renders `Vue3(title, description, Filter.VueName, new SongListModel {...}, danceEnvironment: true)`.
   - `Filter.VueName` picks the Vue page component: `new-music`, or the default `song-index` for
     everything else (advanced search, raw search, tag browsing, plain index, etc.)

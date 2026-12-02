@@ -205,7 +205,7 @@ week before (9.9 over 2026-11-08 to 11-12).
   Chrome/48 had just fetched, hour by hour the counts match, and both stopped within a minute
   when the Cloudflare rule went in (00:31 UTC on 2026-11-21). The calls themselves are cheap
   (0.7 ms each, 41 s of server time over two days), so `/api/health/status` stays public; it
-  now hides the error text from anyone without `showDiagnostics`. Those ranges and a couple of `m.baidu.com`
+  now hides the error text from anyone without `siteAdmin`. Those ranges and a couple of `m.baidu.com`
   referrers point at Baidu, but there's no reverse DNS to verify it (robots.txt shuts out
   Baiduspider). Because Google Analytics runs in its renderer too, it carried `_ga` and the
   analyzer counted it as people; it now treats a client that makes many API calls but fetches

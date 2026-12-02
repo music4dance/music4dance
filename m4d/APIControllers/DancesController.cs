@@ -48,7 +48,7 @@ public class DancesController(
     public async Task<IActionResult> Patch(string id, [FromBody] DanceCore dance)
     {
         if (User.Identity == null || !User.Identity.IsAuthenticated ||
-            !User.IsInRole("dbAdmin"))
+            !User.IsInRole(DanceMusicCoreService.SiteAdminRole))
         {
             return StatusCode((int)HttpStatusCode.Forbidden);
         }

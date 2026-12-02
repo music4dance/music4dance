@@ -199,6 +199,10 @@ public class DatabaseRecoveryService
                     _serviceHealth.MarkUnavailable("Database", $"Migration failed: {ex.GetType().Name}: {ex.Message}");
                     return;
                 }
+
+                // Startup converts the retired admin roles right after migrating, so do the same
+                // here. It logs and retries in the background on failure, and never throws.
+                await ConsolidateAdminRolesAsync();
             }
 
             // Mark healthy immediately so controllers start serving real content.
@@ -259,6 +263,10 @@ public class DatabaseRecoveryService
         using var context = new DanceMusicContext(CreateOptions(connectionString));
         await context.Database.MigrateAsync();
     }
+
+    /// <summary>Gives siteAdmin to holders of the retired admin roles. Virtual so tests can run recovery without SQL Server.</summary>
+    internal virtual Task ConsolidateAdminRolesAsync() =>
+        m4d.Areas.Identity.UserManagerHelpers.ConvertAdminRolesOrRetry(_serviceProvider, _logger, CancellationToken.None);
 
     // The same options as startup's migration context: no EnableRetryOnFailure (a single
     // fast-fail attempt; the next request retries) and PendingModelChangesWarning ignored.

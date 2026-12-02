@@ -1,7 +1,7 @@
 # Admin Section Reorganization
 
 **Type:** Plan
-**Status:** Proposed
+**Status:** Partially implemented (phase 1, role consolidation, is done)
 **Last verified:** 2026-12-01
 **Code:** `m4d/Views/Admin/Index.cshtml`, `m4d/ClientApp/src/components/MainMenu.vue`, `m4d/Controllers/AdminController.cs`, `m4d/Views/Admin/Diagnostics.cshtml`, `m4d/Views/Admin/InitializationTasks.cshtml`, `m4d/Views/Admin/UploadBackup.cshtml`
 
@@ -191,7 +191,7 @@ Why these groupings:
 
 ### What goes on each split page
 
-Every page below requires `siteAdmin` (see [Roles and verbs](#roles-and-verbs)).
+Every page below requires `siteAdmin`.
 
 #### Site Operations (`/Admin/Operations`)
 
@@ -388,46 +388,15 @@ links in the view.
 | `DumpCleanupCount` | Action, `Song.DumpCleanupCount` | Fold `s_cleanupCounts` into `DiagnosticCounters`, so the counts appear on the Overview |
 | Stale `CaptchaEnabled` line on Diagnostics | View only | |
 | Backup leftovers | See [Backups](#backups) | |
+| The retired `dbAdmin` and `showDiagnostics` roles | Remove their members and delete the roles (Identity rows only); drop the retired names from `UserManagerHelpers.ConsolidateAdminRoles`. Keep `CurrentRoleName`'s mapping, so older backups still load. | Phase 1 left them in place so a rollback to the previous build keeps working. Do this once phase 1 has been in production without a rollback. |
 
 ## Roles and verbs
 
 ### One role: `siteAdmin`
 
-`showDiagnostics` and `dbAdmin` are held by the same accounts: the site owner and their aliases.
-Both become a single role, `siteAdmin`. `canEdit`, `canTag`, `premium`, `trial`, `beta`,
-`pseudoUser` and `partnerDeveloper` are given to other users and stay as they are.
-
-About 176 places in `m4d`, `m4dModels`, `m4d.Sandbox` and the client name one of the two roles.
-They fall into these groups:
-
-| Where | Today | After |
-| --- | --- | --- |
-| `[Authorize(Roles = "dbAdmin")]`, `[Authorize(Roles = "showDiagnostics")]` on controllers and API controllers | String literals (`DbaRole` and `DiagRole` are `static readonly`, so attributes can't use them) | `[Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]`, with `SiteAdminRole` declared `const` so attributes can use it. `PartnerKeysController`'s `AdminRole` and `DeveloperOrAdmin` constants point at it. |
-| `User.IsInRole(...)` in controllers and views (`SearchesController`, `ContentController`, `HealthController`, `Error.cshtml`, `HttpError.cshtml`, the account Manage page, `Tag/List`, the admin views) | Either role | `SiteAdminRole` |
-| `DanceMusicCoreService.Roles` (the list `SeedRoles` creates), `SeedAdminUser` | Both roles | `siteAdmin` only |
-| Client: `MenuContext.isAdmin`, `SongFooter.vue` (`showDiagnostics` or `beta`), `SongCore.vue` (`role="dbAdmin"`, `['dbAdmin', 'canEdit']`) | Literals | `"siteAdmin"`. Add a `MenuContext.isSiteAdmin` getter and use it instead of comparing strings in components. |
-| Tests: `TestHelpers.ts` roles, the authorization tests' role assertions, `admin-users` test model | Both roles | `siteAdmin` |
-| `m4d.Sandbox` seeded-user banner, e2e `fixtures/auth.ts` comment, the `reload-local-data` login error message | Both roles named | `siteAdmin` |
-
-The `showDiagnostics` query parameter on the Advanced Search page is unrelated (it shows form
-debug output) and stays.
-
-**Converting existing users.** Role claims live in the database and in sign-in cookies. Do the
-conversion in `SeedRoles`, which already runs at every startup:
-
-1. Create `siteAdmin` if it's missing.
-2. Add `siteAdmin` to every user who has `dbAdmin` or `showDiagnostics`.
-3. Remove those two roles from those users and delete the two roles.
-
-Each step is idempotent, so it costs nothing once it's done. Running it at startup, rather than
-as a one-off EF data migration, also converts a database that's just been reloaded from an older
-`backup-*.txt` file. The users section records role names, so a reload would otherwise bring
-the old roles back. For the same reason, map the two old names to `siteAdmin` in the user loader
-`ReloadDatabase` uses, so a reload works before the next restart.
-
-Cookies issued before the change still carry the old role names. The security stamp check
-refreshes them within its interval (30 minutes by default), and signing out and back in fixes
-it at once. Deploy, then sign in again on each alias.
+Done in phase 1. `showDiagnostics` and `dbAdmin` are now one role, `siteAdmin`, and existing users
+are converted at startup in every environment. See
+[account-management § Roles](../users-admin/account-management.md#roles).
 
 ### Verbs
 
@@ -468,29 +437,25 @@ Update these in the same PR as the change that affects them:
 
 | Dependent | What it uses | Change |
 | --- | --- | --- |
-| `reload-local-data` skill and `reload-local-data.ps1` | `GET /Admin/UploadBackup` as a login check, with an error message that names `dbAdmin`; `POST /Admin/ReloadDatabase` and `/Admin/LoadIdx`; scrapes `Enviroment` and `Active Index` from `/Admin/Diagnostics` | Point the login check at `/Admin/Backups` (the redirect would also work) and name `siteAdmin` in the message. Keep the scraped labels, or move the scrape to `/Admin/SearchIndex`. If `LoadIdx` gets a `reset` checkbox, keep the `reset` form field name. |
-| Local databases (yours and contributors') | Users holding the old roles | Converted by `SeedRoles` at the next startup. Nothing to do by hand. |
+| `reload-local-data` skill and `reload-local-data.ps1` | `GET /Admin/UploadBackup` as a login check; `POST /Admin/ReloadDatabase` and `/Admin/LoadIdx`; scrapes `Enviroment` and `Active Index` from `/Admin/Diagnostics` | Point the login check at `/Admin/Backups` (the redirect would also work) Keep the scraped labels, or move the scrape to `/Admin/SearchIndex`. If `LoadIdx` gets a `reset` checkbox, keep the `reset` form field name. |
 | `analyze-4xx` skill and the [triage-4xx](../runbooks/triage-4xx.md) runbook | `/Admin/Diagnostics` and `/Admin/Http4xxExportCsv` | Point to `/Admin/Http4xx`. The export URL doesn't change. |
 | Runbooks: [capture-memory-diagnostics](../runbooks/capture-memory-diagnostics.md), [respond-to-attack](../runbooks/respond-to-attack.md), [refresh-fallback-snapshots](../runbooks/refresh-fallback-snapshots.md), [search-index-breaking-migration](../runbooks/search-index-breaking-migration.md), [analyze-usage-logs](../runbooks/analyze-usage-logs.md), [renew-automapper-license](../runbooks/renew-automapper-license.md) | Page names and sections | Update the navigation steps |
 | Reference docs: [data-layer](../infrastructure/data-layer.md), [logging-and-diagnostics](../observability/logging-and-diagnostics.md), [bot-and-abuse-defense](../security/bot-and-abuse-defense.md), [configuration-and-feature-flags](../infrastructure/configuration-and-feature-flags.md), [service-resilience](../infrastructure/service-resilience.md), [custom-search-ranking](../search/custom-search-ranking.md), [song-merge-algorithm](../songs/song-merge-algorithm.md), [song-search-results](../search/song-search-results.md), [tag-system](../songs/tag-system.md), [payments-and-premium](../users-admin/payments-and-premium.md) | Page names, removed actions | Update. Fold the final hierarchy into [admin-pages](../users-admin/admin-pages.md). |
-| `AdminControllerAuthorizationTests`, `MainMenu.test.ts`, and every test that names a role | Action names, menu items, role names | Extend, and rename roles |
-| [contributor-test-environments](../dev-testing/contributor-test-environments.md), [contributor-setup](../dev-testing/contributor-setup.md), [playwright-e2e-testing](../dev-testing/playwright-e2e-testing.md), [account-management](../users-admin/account-management.md) | Role names, and the "`showDiagnostics` is a full-export role" finding | Rename. The finding becomes "`siteAdmin` can export the user table". |
+| `AdminControllerAuthorizationTests`, `MainMenu.test.ts` | Action names, menu items | Extend |
 
 ## Phasing
 
 Each phase is one PR that leaves the site working.
 
-1. **Role consolidation.** Add `siteAdmin`, convert users in `SeedRoles`, map the old names in
-   the backup loader, replace every reference, and add the no-old-roles test. This goes first,
-   because every later phase touches `[Authorize]` attributes and would otherwise need its own
-   role decisions. It's a wide but mechanical diff, so keep it on its own.
+1. **Role consolidation.** Done.
 2. **Navigation.** Add `adminNav.ts` with the six-section tree pointing at today's pages; build
    the expandable menu and the Vue admin index; add the section breadcrumbs and the drift-guard
    tests. This alone fixes the missing menu entries and the flat lists.
 3. **Removals.** Old Tasks, Merging and the legacy merge-candidate code, the scratch merge form,
    the dead Cleanup Properties link, `FlushTelemetry`, `DumpCleanupCount` (into
    `DiagnosticCounters`), the stale Captcha line, and `/Admin/Tags` with `AzureFacets` (replaced
-   by the index facets on the Tags page, plus tag duplicates moved there). This is the biggest
+   by the index facets on the Tags page, plus tag duplicates moved there), and the retired admin
+   roles if phase 1 has been in production long enough. This is the biggest
    code deletion, and it's independent of the page splits.
 4. **Backups.** Simplify Backup & Restore (named partial backups, the `tables` parameter, the
    index picker, the reset checkbox), remove tail, delta and Fixup User and the serializer

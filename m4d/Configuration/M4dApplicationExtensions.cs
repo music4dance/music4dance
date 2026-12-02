@@ -1059,6 +1059,12 @@ public static class M4dApplicationExtensions
                     serviceHealth.MarkHealthy("Database");
                     Console.WriteLine("Database migrations completed successfully");
 
+                    // Every environment, not just Development: production's admins hold the
+                    // retired roles until this converts them. It retries in the background on
+                    // failure and never throws, so it can't mark the database unavailable.
+                    await UserManagerHelpers.ConvertAdminRolesOrRetry(
+                        app.Services, app.Logger, app.Lifetime.ApplicationStopping);
+
                     if (isDevelopment)
                     {
                         using var scope = app.Services.CreateScope();

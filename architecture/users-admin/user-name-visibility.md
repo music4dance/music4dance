@@ -133,10 +133,10 @@ the viewer's name wherever the client edits as that user (all but `DownloadJson`
 - `Controllers/SongController.cs` — `AnonymizeSongs()` (used by song list
   pages) and `GetSongDetails()`
 - `Controllers/CustomSearchController.cs` — holiday/custom search page
-- `Controllers/SongController.cs:DownloadJson` (admin-only, `[Authorize(Roles = "dbAdmin")]`)
+- `Controllers/SongController.cs:DownloadJson` (admin-only, `[Authorize(Roles = SiteAdminRole)]`)
   calls the 4-argument overload with no explicit flag — defaults to
   `isAuthenticated = true`, which is correct because the endpoint is gated
-  on the `dbAdmin` role and an admin should always see real names.
+  on the `siteAdmin` role and an admin should always see real names.
 
 ---
 

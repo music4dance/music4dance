@@ -1,8 +1,8 @@
 import type { Page } from "@playwright/test";
 
 // The three seeded privilege tiers from architecture/dev-testing/contributor-test-environments.md
-// (L1d): admin (canTag, canEdit, showDiagnostics, dbAdmin), editor (canEdit only), and tester (no
-// roles at all - an ordinary authenticated user).
+// (L1d): admin (canTag, canEdit, siteAdmin), editor (canEdit only), and tester (no roles
+// at all - an ordinary authenticated user).
 export type SandboxTier = "admin" | "editor" | "tester";
 
 interface Credentials {

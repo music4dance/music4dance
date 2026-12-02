@@ -165,10 +165,11 @@ describe("SongFooter.vue", () => {
     expect(newSearchLink!.attributes("href")).toBe("/song/advancedsearchform");
   });
 
-  test("shows export link for diagnostics role", () => {
+  test("shows export link for site admins", () => {
     mockGetMenuContext.mockReturnValue({
       userName: "admin-user",
-      hasRole: (role: string) => role === "showDiagnostics",
+      isAdmin: true,
+      hasRole: (role: string) => role === "siteAdmin",
     });
 
     const model = createModel();

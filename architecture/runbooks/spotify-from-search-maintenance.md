@@ -26,7 +26,7 @@ get a daily **Action Needed** email; they also get one at once if Spotify reject
 
 1. In a browser, sign in to **Spotify** (open.spotify.com) as the music4dance account, or be
    ready to switch to it. Spotify's dialog in step 3 offers "Not you?" either way.
-2. Sign in to the **site** as a dbAdmin (any login) and open `/Admin/SpotifyServiceAccount`
+2. Sign in to the **site** as a siteAdmin (any login) and open `/Admin/SpotifyServiceAccount`
    (Administration → Spotify Service Account).
 3. Choose **Connect** (or **Reconnect**). In Spotify's dialog, make sure it names the
    music4dance account, then **Agree**.

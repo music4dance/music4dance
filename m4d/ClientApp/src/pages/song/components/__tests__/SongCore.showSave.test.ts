@@ -116,7 +116,7 @@ describe("SongCore save gating for newly created songs", () => {
   it("allows an admin to save a newly created song without voting on a dance", async () => {
     mockContext = new MenuContext({
       userName: "adminuser",
-      roles: ["dbAdmin"],
+      roles: ["siteAdmin"],
       xsrfToken: "TEST_XSRF",
       searchHealthy: true,
     });

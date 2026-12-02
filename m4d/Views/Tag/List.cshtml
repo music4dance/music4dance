@@ -9,7 +9,7 @@ ViewBag.SongFilter = SongFilter.GetDefault(User.Identity.Name);
 }
 <h1>@ViewBag.Title</h1>
 
-@if (User.IsInRole("dbAdmin"))
+@if (User.IsInRole(DanceMusicCoreService.SiteAdminRole))
 {
     <p>Create new tags through consumer UI of adding a tag to a song</p>
     <p>@Html.ActionLink("Clean up tags", "CleanupTags")</p>

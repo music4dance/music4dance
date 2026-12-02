@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 using System.Reflection;
+using m4dModels;
 
 namespace m4d.Tests.Controllers;
 
@@ -38,6 +39,6 @@ public class PlayListControllerTests
         var authorize = method?.GetCustomAttribute<AuthorizeAttribute>();
 
         Assert.IsNotNull(authorize);
-        Assert.AreEqual("dbAdmin", authorize.Roles);
+        Assert.AreEqual(DanceMusicCoreService.SiteAdminRole, authorize.Roles);
     }
 }

@@ -9,6 +9,7 @@ import { PropertyType, SongProperty } from "@/models/SongProperty";
 import { Tag, TagContext } from "@/models/Tag";
 import { TrackModel } from "@/models/TrackModel";
 import { getMenuContext } from "@/helpers/GetMenuContext";
+import { SITE_ADMIN_ROLE } from "@/models/MenuContext";
 import { safeDanceDatabase } from "@/helpers/DanceEnvironmentManager";
 import { computed, nextTick, onBeforeMount, onBeforeUnmount, ref, watch } from "vue";
 import type { SongHistory } from "@/models/SongHistory";
@@ -394,7 +395,7 @@ onBeforeUnmount(() => {
               :editing="editing"
               :alternatives="alternatives[PropertyType.titleField]"
               :is-creator="isCreator"
-              role="dbAdmin"
+              :role="SITE_ADMIN_ROLE"
               @update-field="updateField($event)"
           /></i>
           <span v-if="song.artist" style="font-size: 0.75em; padding-left: 0.5em"> by </span>
@@ -404,7 +405,7 @@ onBeforeUnmount(() => {
             :editing="editing"
             :alternatives="alternatives[PropertyType.artistField]"
             :is-creator="isCreator"
-            :roles="['dbAdmin', 'canEdit']"
+            :roles="[SITE_ADMIN_ROLE, 'canEdit']"
             @update-field="updateField($event)"
           >
             <span v-if="song.artist" style="font-size: 0.75em"

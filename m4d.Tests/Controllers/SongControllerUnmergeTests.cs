@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 using System.Reflection;
+using m4dModels;
 
 namespace m4d.Tests.Controllers;
 
@@ -21,7 +22,7 @@ public class SongControllerUnmergeTests
     {
         var roles = Unmerge.GetCustomAttributes<AuthorizeAttribute>().Select(a => a.Roles).ToList();
 
-        CollectionAssert.Contains(roles, "dbAdmin");
+        CollectionAssert.Contains(roles, DanceMusicCoreService.SiteAdminRole);
     }
 
     [TestMethod]

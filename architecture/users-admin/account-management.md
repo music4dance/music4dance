@@ -2,8 +2,8 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-10-01 (code references checked; behavior not re-traced)
-**Code:** `m4d/Areas/Identity/`, `m4dModels/ApplicationUser.cs`, `m4d/Controllers/ApplicationUsersController.cs`, `m4dModels/DanceMusicService.cs` (`MergeUsers`)
+**Last verified:** 2026-12-01
+**Code:** `m4d/Areas/Identity/`, `m4dModels/ApplicationUser.cs`, `m4d/Controllers/ApplicationUsersController.cs`, `m4dModels/DanceMusicService.cs` (`MergeUsers`, `LoadUsers`), `m4dModels/DanceMusicCoreService.cs` (role constants)
 
 ## Overview
 
@@ -100,11 +100,51 @@ followed by `DeanonymizeFilter`:
   results. This is by design — a private user's songs are hidden from others.
 - If `Privacy = 255`: the username is passed through unchanged; songs are found normally.
 
-**Admin bypass**: Users with the `dbAdmin` role are exempt from the privacy filter. When a
-`dbAdmin` performs a user song search, `SongSearch` skips the `AnonymizeFilter` step entirely,
+**Admin bypass**: Users with the `siteAdmin` role are exempt from the privacy filter. When a
+`siteAdmin` performs a user song search, `SongSearch` skips the `AnonymizeFilter` step entirely,
 so the username is used as-is in the Azure Search query and all songs are returned regardless
 of the target user's privacy setting. This is implemented via the `isAdmin` parameter on
-`SongSearch`, populated from `User.IsInRole(DanceMusicCoreService.DbaRole)` in `DoAzureSearch`.
+`SongSearch`, populated from `User.IsInRole(DanceMusicCoreService.SiteAdminRole)` in `DoAzureSearch`.
+
+---
+
+## Roles
+
+Roles are ASP.NET Core Identity roles. The names are constants on `DanceMusicCoreService`, and
+`DanceMusicCoreService.Roles` is the list `SeedRoles` creates in Development.
+
+| Role | Constant | Who holds it | What it gates |
+| --- | --- | --- | --- |
+| `siteAdmin` | `SiteAdminRole` (`const`, so `[Authorize]` attributes can use it) | The site owner and their aliases | The whole admin area: every `/Admin`, `/ApplicationUsers`, `/UsageLog`, `/ActivityLog`, `/SharedIds`, `/PlayList` and Tag editor action, the batch tools, the song title editor, the health report's error detail, and the privacy bypass above |
+| `canEdit` | `EditRole` | Trusted editors | Full song edits other than the title, tag removal |
+| `canTag` | `TagRole` | Taggers | Tagging |
+| `premium`, `trial` | `PremiumRole`, `TrialRole` | Subscribers | Bonus content (see [payments-and-premium](payments-and-premium.md)) |
+| `beta` | `BetaRole` | Testers | Song list export, the Spotify explorer, exception detail on the error page |
+| `partnerDeveloper` | `PartnerDeveloperRole` | Partner developers | Their own API keys on `/PartnerKeys` |
+| `pseudoUser` | `PseudoRole` | Nobody | Never assigned: passed to `FindOrAddUser`, it creates a locked-out pseudo account instead of adding a role |
+
+On the client, `MenuContext.isAdmin` checks for `siteAdmin`, and `SITE_ADMIN_ROLE` (from
+`models/MenuContext.ts`) is the name to pass to components that take role strings, such as
+`FieldEditor`.
+
+**Retired roles.** `siteAdmin` replaced `dbAdmin` and `showDiagnostics`, which were always held
+by the same accounts. `UserManagerHelpers.ConsolidateAdminRoles` gives `siteAdmin` to anyone who
+holds either one. It doesn't remove the old roles or their members yet: the previous build
+authorizes only on those names, so keeping them means a rollback still works. They stay until
+the new build has been in production for a while; see
+[admin-section-reorganization](../plans/admin-section-reorganization.md#removals).
+
+Startup runs the conversion right after the migrations, in every environment
+(`ConvertAdminRolesOrRetry`), and `DatabaseRecoveryService` runs it after migrations deferred by
+an unavailable database. If it fails, it logs an error and retries in the background for about an
+hour, then logs a critical error and gives up until the next restart. `SeedData` also runs it,
+for hosts that skip startup's database step, such as the sandbox. It's idempotent. Running it at startup rather than in an EF migration also converts a database
+reloaded from an older `backup-*.txt`, whose user section names the old roles; `LoadUsers` maps
+those names through `DanceMusicCoreService.CurrentRoleName` as it reads them, so a reload works
+before the next restart too. A sign-in cookie issued before the conversion still carries the old
+names until the security stamp check refreshes it (30 minutes by default), or until the user
+signs out and back in. `AdminControllerAuthorizationTests.NoAuthorizeNamesARetiredRole` fails if
+any `[Authorize]` still names one of them.
 
 ---
 
@@ -143,7 +183,7 @@ The period does not interfere with any of these steps.
 If `FilterUser?user=someuser` returns no results:
 
 1. **Check privacy setting**: if `Privacy = 0`, songs are hidden from non-admins. Admins
-   (`dbAdmin` role) bypass this and will always see results.
+   (`siteAdmin` role) bypass this and will always see results.
 2. **Check indexing**: Azure Search indexing may lag. Songs added recently may not appear until
    the index is updated.
 3. **Verify the username**: use the admin users list to confirm the exact username stored in the

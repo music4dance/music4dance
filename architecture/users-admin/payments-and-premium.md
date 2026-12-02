@@ -176,7 +176,7 @@ configuration and secrets come from.
 
 `GlobalState.UseTestKeys` is set to `isDevelopment` at startup
 (`M4dApplicationExtensions`) and can be flipped at runtime by `AdminController.ToggleTestKeys`
-(`dbAdmin`, POST with antiforgery, from the Toggle button on `/Admin/InitializationTasks`).
+(`siteAdmin`, POST with antiforgery, from the Toggle button on `/Admin/InitializationTasks`).
 Because the API key is a process-wide static assigned in the controller's constructor, the toggle
 takes effect on the next payment request.
 
@@ -185,7 +185,7 @@ takes effect on the next payment request.
 | Path | What it does |
 | --- | --- |
 | `PaymentController.Success` | Purchase: sets level/dates and adds `premium` (above). |
-| `ApplicationUsersController.EditPost` (admin, `dbAdmin`) | Saves the edited user, then `UpdateSubscriptionRole(old, new)` reconciles roles: `None`→`Trial` adds `trial`; `None`→paid adds `premium`; `Trial`→paid adds `premium` and removes `trial`; `Trial`→`None` removes `trial`; paid→`None` removes `premium`; paid→`Trial` adds `trial` and removes `premium`. Dates are edited by hand. |
+| `ApplicationUsersController.EditPost` (admin, `siteAdmin`) | Saves the edited user, then `UpdateSubscriptionRole(old, new)` reconciles roles: `None`→`Trial` adds `trial`; `None`→paid adds `premium`; `Trial`→paid adds `premium` and removes `trial`; `Trial`→`None` removes `trial`; paid→`None` removes `premium`; paid→`Trial` adds `trial` and removes `premium`. Dates are edited by hand. |
 | `ApplicationUsersController.ChangeRoles` (admin) | Can add or remove `premium` / `trial` directly, without touching the level or dates. |
 | `ApplicationUsersController.ClearPremium` (admin) | Resets level to `None`, clears both dates, removes `premium`. |
 | `GET /api/recompute/subscription` | `RecomputeController.DoHandleSubscriptions`: for every user with `SubscriptionEnd < now`, removes `premium` if present. Token-authorized like the other recompute jobs (`TokenRequirement`, see [spotify-playlist-automation](../music-services/spotify-playlist-automation.md#entry-point)). |
@@ -200,7 +200,7 @@ Expiry only removes the `premium` role. It doesn't reset `SubscriptionLevel`, do
 
 | Check | Definition | Used for |
 | --- | --- | --- |
-| `ContentController.IsPremium()` | `premium` or `trial` or `showDiagnostics` | Passed to `SongSearch` from `SongController` and `CustomSearchController`: the bonus-content (`Filter.Level`) gate, described in [song-search-service](../search/song-search-service.md#search--entry-point) |
+| `ContentController.IsPremium()` | `premium` or `trial` or `siteAdmin` | Passed to `SongSearch` from `SongController` and `CustomSearchController`: the bonus-content (`Filter.Level`) gate, described in [song-search-service](../search/song-search-service.md#search--entry-point) |
 | `ContentController.DefaultCruftFilter()` | Same three roles | `CruftFilter.AllCruft` instead of `NoCruft` on title/artist lookups |
 | `SpotifyAuthService.IsPremium` | `premium` or `trial` | `ValidateSpotifyAccess` (used by `SpotifyPlaylistController` `api/spotify/playlist/user` and `/add`) and `SongController.CreateSpotify` |
 | `SongController.ExportPlaylist` | `premium` or `trial` (inline `IsInRole`) | CSV export detail: `PlaylistExport` uses `ExportLevel.Personal` for premium, `ExportLevel.Sparse` otherwise; non-premium users can still export their own songs (`IsSelf`) |
@@ -252,7 +252,7 @@ Admin-only views of this data: the admin users table shows `LifetimePurchased`,
   path; it appears to be saved only by the `ActivityLogging` `SaveChanges`.
 - Expiry doesn't reset `SubscriptionLevel` or remove `trial`, so the level-based gates above
   keep working after `premium` is removed. The "is premium" checks also disagree (`_head.cshtml`
-  ignores `trial`; `ContentController` adds `showDiagnostics`).
+  ignores `trial`; `ContentController` adds `siteAdmin`).
 - `GlobalState.GetMarketing` hard-codes a 2024-11-30 cutoff.
 - Tests cover the session-access rule (`PaymentControllerSessionAccessTests`), the claim
   (`PaymentControllerSessionClaimTests`) and the return host (`PaymentControllerReturnHostTests`),
@@ -276,7 +276,7 @@ Admin-only views of this data: the admin users table shows `LifetimePurchased`,
 - 2026-07-01, #204 (`749dd0db`): Spotify playlist viewer with tiered match limits.
 - 2026-10-01: this doc created.
 - 2026-10-02, #326 (`af5513b8`): checkout sessions record the purchaser (`ClientReferenceId`) and
-  `Success` credits only that user (`CheckSessionAccess`); `ToggleTestKeys` requires `dbAdmin`.
+  `Success` credits only that user (`CheckSessionAccess`); `ToggleTestKeys` requires `siteAdmin`.
 - 2026-10-03: processed sessions recorded in the `CheckoutSessions` table instead of an in-memory
   set; Stripe return URLs only use recognized hosts; `ToggleTestKeys` is POST-only.
 

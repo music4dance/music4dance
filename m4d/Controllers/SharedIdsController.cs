@@ -16,7 +16,7 @@ namespace m4d.Controllers;
 /// The review queue of songs that share a Spotify, iTunes or ISRC id, and the background tasks
 /// that seed it and merge it in bulk. See architecture/songs/shared-id-review.md.
 /// </summary>
-[Authorize(Roles = "dbAdmin")]
+[Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
 public class SharedIdsController(
     DanceMusicContext context, UserManager<ApplicationUser> userManager,
     ISearchServiceManager searchService, IDanceStatsManager danceStatsManager,

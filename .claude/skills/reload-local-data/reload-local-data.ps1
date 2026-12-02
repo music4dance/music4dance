@@ -158,7 +158,7 @@ function Connect-Admin {
     # Follows redirects: a failed login lands on the login page, which fails the content check.
     $page = Invoke-WebRequest "$BaseUrl/Admin/UploadBackup" -WebSession $session -SkipCertificateCheck -SkipHttpErrorCheck
     if ($page.StatusCode -ne 200 -or $page.Content -notmatch 'Reload the Database') {
-        Fail "login as the admin user failed (UploadBackup returned $($page.StatusCode)) - check the M4D_ADMIN_* secrets and that the user has the dbAdmin role"
+        Fail "login as the admin user failed (UploadBackup returned $($page.StatusCode)) - check the M4D_ADMIN_* secrets and that the user has the siteAdmin role"
     }
     @{ Session = $session; Token = (Get-AntiforgeryToken $page.Content) }
 }

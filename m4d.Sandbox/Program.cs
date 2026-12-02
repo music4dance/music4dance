@@ -181,7 +181,7 @@ static void PrintStartupBanner(
     Console.WriteLine();
     Console.WriteLine(" Seeded accounts (see appsettings.json to change, or set the env vars");
     Console.WriteLine(" M4D_ADMIN_USER/M4D_TEST_USER/M4D_EDITOR_USER + _PASSWORD before running):");
-    PrintSeededUser(configuration, "admin", "canTag, canEdit, showDiagnostics, dbAdmin", "M4D_ADMIN_USER");
+    PrintSeededUser(configuration, "admin", "canTag, canEdit, siteAdmin", "M4D_ADMIN_USER");
     PrintSeededUser(configuration, "plain, roleless", "voting/tagging as an ordinary user", "M4D_TEST_USER");
     PrintSeededUser(configuration, "canEdit only", "bulk tag removal / full song edit", "M4D_EDITOR_USER");
     Console.WriteLine();

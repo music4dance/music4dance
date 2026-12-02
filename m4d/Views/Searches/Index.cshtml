@@ -6,7 +6,7 @@
     ViewBag.Title = "My Searches";
 SongFilter filter = ViewData.ContainsKey("SongFilter") ?
     ViewBag.SongFilter : SongFilter.GetDefault(User.Identity.Name);
-var admin = User.IsInRole("showDiagnostics");
+var admin = User.IsInRole(DanceMusicCoreService.SiteAdminRole);
 var showDetails = ViewData.ContainsKey("ShowDetails") ? ViewBag.ShowDetails : false;
 var sort = ViewData.ContainsKey("Sort") ? ViewBag.Sort : "";
 var spotifyOnly = ViewData.ContainsKey("SpotifyOnly") ? ViewBag.SpotifyOnly : false;

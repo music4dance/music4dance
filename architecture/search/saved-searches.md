@@ -108,7 +108,7 @@ Redirects the current authenticated user directly into their most-recently-modif
 
 - The controller has `[Authorize]` — all actions require login.
 - Non-admin users can only view/delete their own searches (checked via `Authenticate(user)` which throws `AuthenticationException` on mismatch).
-- The `dbAdmin` role bypasses the ownership check.
+- The `siteAdmin` role bypasses the ownership check.
 
 ### `Delete` and `DeleteConfirmed` actions
 

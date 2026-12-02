@@ -113,7 +113,8 @@ post back the test URL and a diagnostics link) in `CONTRIBUTING.md`.
 
 **Cost: XS to grant, unbounded to regret**
 
-This is the "reuse `showDiagnostics`" idea, and the codebase says no: that role gates
+This is the "reuse the admin role" idea (then `showDiagnostics`, now `siteAdmin`), and the
+codebase says no: that role gates
 `BackupDatabase`, which dumps **every user's password hash, email, security stamp, and
 external-provider keys**. It also gates `UsageLog` (real user behavioural data), index backup,
 and the bulk-modify surface.
@@ -381,7 +382,7 @@ FKs and Spotify playlist IDs. Low value, non-trivial to sanitize correctly. Subs
 handful of synthetic searches if needed.
 
 **Their admin account:** don't transplant it. `M4D_ADMIN_USER` / `M4D_ADMIN_PASSWORD` seeding
-already creates a confirmed account with `canTag`, `canEdit`, `showDiagnostics`, and `dbAdmin`.
+already creates a confirmed account with `canTag`, `canEdit`, and `siteAdmin`.
 Two environment variables, zero new code, and no password hash ever leaves our systems.
 
 ### Verification — the part that makes this trustworthy
@@ -449,7 +450,7 @@ Deliberately light, per the settled decision.
 | **L2** Samplification + terms-gated delivery                                              | L             | —         | Browseable realistic data                | ⏸ When they ask                     |
 | **C4** GitHub Actions environment-gated deploy                                            | M             | —         | Self-service deploys                     | ⏸ Only if C1 stalls                 |
 | **C5** Dedicated API test instance                                                        | M             | $$        | Isolation                                | ❌ Superseded by L3                 |
-| **C2** `showDiagnostics` on production                                                    | XS            | —         | —                                        | ❌ **Reject**                       |
+| **C2** The admin role on production                                                       | XS            | —         | —                                        | ❌ **Reject**                       |
 
 Scale: XS < ½ day · S ≈ 1 day · M ≈ 2–4 days · L ≈ 1–2 weeks. Estimates are of _your_ time and
 are rough. L1 sat at the top of the M band once it started carrying the sandbox host and

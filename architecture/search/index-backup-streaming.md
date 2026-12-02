@@ -42,7 +42,7 @@ for example to pick up a new `Properties` compression format.
 
 | Caller | Purpose |
 | --- | --- |
-| `GET /Admin/IndexBackup?name=&filter=&writeBufferSize=` (`showDiagnostics`) | Writes a backup file, optionally filtered, in buffered chunks (`writeBufferSize` clamped to 1–1000), with progress through `AdminMonitor` and cancellation support |
+| `GET /Admin/IndexBackup?name=&filter=&writeBufferSize=` (`siteAdmin`) | Writes a backup file, optionally filtered, in buffered chunks (`writeBufferSize` clamped to 1–1000), with progress through `AdminMonitor` and cancellation support |
 | `DanceMusicCoreService.CloneIndex(to)` | Copies the current index into another, piping the stream straight into `UploadIndex` |
 | `DanceMusicCoreService.UpdateIndex` | The schema-migration copy into the next-version index (see [runbooks/search-index-breaking-migration](../runbooks/search-index-breaking-migration.md)) |
 | `DanceMusicService.SerializeSongs` | Song sections of admin database backups and exports (`AdminController`) |

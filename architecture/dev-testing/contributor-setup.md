@@ -82,7 +82,7 @@ songs with their full edit/tag/rating history, not synthetic placeholders.
 
 On startup it prints a banner with:
 
-- The seeded accounts (usernames only) — an admin (`canTag`/`canEdit`/`showDiagnostics`/`dbAdmin`),
+- The seeded accounts (usernames only) — an admin (`canTag`/`canEdit`/`siteAdmin`),
   an editor (`canEdit` only), and a plain roleless account for exercising the ordinary
   voting/tagging path a real user hits
 - A handful of direct links into the seeded songs (there's no free-text search yet — see

@@ -11,7 +11,7 @@ using Microsoft.FeatureManagement;
 
 namespace m4d.Controllers;
 
-[Authorize(Roles = "showDiagnostics")]
+[Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
 public class ActivityLogController : DanceMusicController
 {
     public ActivityLogController(

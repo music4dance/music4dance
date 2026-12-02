@@ -36,13 +36,13 @@ Look in `local/` for `4xx-urls-*.csv` first; the user often downloads it ahead
 of time. Use the newest one and say which file and date you are working from.
 
 If there isn't one, offer to fetch it. The export is behind
-`[Authorize(Roles = "showDiagnostics")]`, so it needs the user's authenticated
+`[Authorize(Roles = SiteAdminRole)]`, so it needs the user's authenticated
 session — there is no API key. Two options, in order:
 
 **a. Browser (preferred — verified working 2026-09-19)**
 
 Needs the user signed in to music4dance.net in Chrome with an account holding
-the `showDiagnostics` role. Invoke the `claude-in-chrome` skill, load the
+the `siteAdmin` role. Invoke the `claude-in-chrome` skill, load the
 browser tools in one `ToolSearch` call, then:
 
 1. `navigate` a new tab to `https://www.music4dance.net/Admin/Diagnostics`
