@@ -7,7 +7,8 @@ exports[`shared-id-review page > renders the review page 1`] = `
     <nav aria-label="breadcrumb" style="padding: 0.25rem 0.5rem;">
       <ol class="breadcrumb">
         <li class="breadcrumb-item"><a class="" href="/" to="" replace="false">music4dance</a></li>
-        <li class="breadcrumb-item"><a class="" href="/Admin" to="" replace="false">Admin</a></li>
+        <li class="breadcrumb-item"><a class="" href="/Admin" to="" replace="false">Administration</a></li>
+        <li class="breadcrumb-item"><a class="" href="/Admin#songs" to="" replace="false">Songs &amp; Tags</a></li>
         <li class="breadcrumb-item active"><span aria-current="location">Shared Song Ids</span></li>
       </ol>
     </nav>

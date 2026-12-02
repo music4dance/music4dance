@@ -1,8 +1,8 @@
 # Admin Section Reorganization
 
 **Type:** Plan
-**Status:** Partially implemented (phase 1, role consolidation, is done)
-**Last verified:** 2026-12-01
+**Status:** Partially implemented (phases 1, role consolidation, and 2, navigation, are done)
+**Last verified:** 2026-12-02
 **Code:** `m4d/Views/Admin/Index.cshtml`, `m4d/ClientApp/src/components/MainMenu.vue`, `m4d/Controllers/AdminController.cs`, `m4d/Views/Admin/Diagnostics.cshtml`, `m4d/Views/Admin/InitializationTasks.cshtml`, `m4d/Views/Admin/UploadBackup.cshtml`
 
 The admin area has grown one link at a time. It now has 15 top-level entries, a menu and an index
@@ -260,6 +260,13 @@ memory actions redirect back here instead of re-rendering the whole Diagnostics 
 
 ## Navigation: one source for the menu and the index
 
+Done in phase 2, and described in [admin-pages § Navigation](../users-admin/admin-pages.md#navigation).
+The tree points at today's pages: Site & Data lists Initialization and Cleanup and Uploads and
+Backups, Diagnostics lists the single Diagnostics page, and Songs & Tags carries an "Index Tag
+Facets" entry for `/Admin/Tags` until phase 3 removes it. Later phases update the entries as they
+split and rename pages. The server drift-guard test was built (`AdminNavigationTests`), and its
+`NotAPage` list shrinks as the later phases turn state-changing `GET`s into `POST`s.
+
 Add `m4d/ClientApp/src/config/adminNav.ts`, a typed tree:
 
 ```ts
@@ -311,7 +318,7 @@ export const adminNav: AdminNavSection[] = [ ... ];
   shows Home > Admin > Section > Page. The section crumb links to `/Admin#<key>`, where the index
   renders an anchor per section.
 - **Drift guard**: a Vitest test that checks every `adminNav` href is unique and every section has
-  items, and that the menu renders every item for a `dbAdmin` context. Optionally, a server test
+  items, and that the menu renders every item for a `siteAdmin` context. Optionally, a server test
   that reflects over the admin controllers' parameterless `GET` page actions and checks that each
   one either appears in `adminNav.ts` or is on an explicit "not a page" allow-list. That makes
   "added to the index but not the menu" fail CI instead of being found later.
@@ -448,7 +455,7 @@ Update these in the same PR as the change that affects them:
 Each phase is one PR that leaves the site working.
 
 1. **Role consolidation.** Done.
-2. **Navigation.** Add `adminNav.ts` with the six-section tree pointing at today's pages; build
+2. **Navigation.** Done. Add `adminNav.ts` with the six-section tree pointing at today's pages; build
    the expandable menu and the Vue admin index; add the section breadcrumbs and the drift-guard
    tests. This alone fixes the missing menu entries and the flat lists.
 3. **Removals.** Old Tasks, Merging and the legacy merge-candidate code, the scratch merge form,

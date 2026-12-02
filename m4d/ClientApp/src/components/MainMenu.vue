@@ -1,6 +1,5 @@
 <script setup lang="ts">
-// The template's Admin dropdown lists the same pages as the admin index
-// (m4d/Views/Admin/Index.cshtml): add an admin page to both.
+// The Admin dropdown (AdminMenu.vue) and the admin index both render src/config/adminNav.ts.
 import { MenuContext } from "@/models/MenuContext";
 import { computed, ref, useTemplateRef } from "vue";
 import logo from "@/assets/images/header-logo.png";
@@ -10,6 +9,7 @@ import { useUsageTracking } from "@/composables/useUsageTracking";
 import { useEngagementOffcanvas } from "@/composables/useEngagementOffcanvas";
 import EngagementOffcanvas from "@/components/EngagementOffcanvas.vue";
 import { usageTrackingConfig } from "@/config/usageTracking";
+import { safeSessionStorage } from "@/helpers/SafeStorage";
 
 const renewalTag = "renewal-acknowledged";
 const marketingTag = "marketing-acknowledged";
@@ -88,7 +88,7 @@ const searchString = ref<string>("");
 const signInModalVisible = ref(false);
 
 const reminderAcknowledged = () => {
-  const ack = sessionStorage.getItem(customerReminder);
+  const ack = safeSessionStorage.getItem(customerReminder);
   if (!ack) {
     return false;
   }
@@ -103,7 +103,7 @@ const reminderAcknowledged = () => {
   return delta < 60 * 60 * 1000; // 1 hour
 };
 
-const renewal = ref(!sessionStorage.getItem(renewalTag));
+const renewal = ref(!safeSessionStorage.getItem(renewalTag));
 
 // Check if engagement system is enabled (feature flag for old alert coordination)
 const engagementEnabled = computed(() => props.context.engagementConfig?.enabled ?? false);
@@ -113,7 +113,7 @@ const showReminder = ref(
   props.context.customerReminder && !reminderAcknowledged() && !engagementEnabled.value,
 );
 
-const marketing = ref(!sessionStorage.getItem(marketingTag));
+const marketing = ref(!safeSessionStorage.getItem(marketingTag));
 
 const songIndex = computed(() => {
   const context = props.context;
@@ -138,7 +138,7 @@ const showExpiration = computed(() => {
   return (
     props.context.daysToExpiration !== undefined &&
     (props.context.daysToExpiration < 30 || props.context.daysToExpiration < 0) &&
-    !sessionStorage.getItem(renewalTag)
+    !safeSessionStorage.getItem(renewalTag)
   );
 });
 
@@ -154,7 +154,7 @@ const showMarketing = computed(() => {
   return (
     props.context.marketingMessage &&
     props.context.marketingMessage.length > 0 &&
-    !sessionStorage.getItem(marketingTag)
+    !safeSessionStorage.getItem(marketingTag)
   );
 });
 
@@ -167,11 +167,11 @@ function accountLink(type: string): string {
 }
 
 function onDismissed(target: string): void {
-  sessionStorage.setItem(target, "true");
+  safeSessionStorage.setItem(target, "true");
 }
 
 function onReminderDismissed(): void {
-  sessionStorage.setItem(customerReminder, Date.now().toString());
+  safeSessionStorage.setItem(customerReminder, Date.now().toString());
 }
 
 function search(s?: string): void {
@@ -266,27 +266,7 @@ function search(s?: string): void {
             <BDropdownItem href="/home/credits">Credits</BDropdownItem>
           </BNavItemDropdown>
           <BNavItem id="contribute-menu" right href="/home/contribute">Contribute</BNavItem>
-          <BNavItemDropdown v-if="context.isAdmin" id="admin-menu" text="Admin">
-            <BDropdownItem href="/admin">Index</BDropdownItem>
-            <BDropdownItem href="/applicationusers">Users</BDropdownItem>
-            <BDropdownItem href="/activitylog">Activity Log</BDropdownItem>
-            <BDropdownItem href="/usagelog">Usage Log</BDropdownItem>
-            <BDropdownItem href="/tag/list">Tags</BDropdownItem>
-            <BDropdownItem href="/admin/diagnostics">Diagnostics</BDropdownItem>
-            <BDropdownItem href="/admin/initializationTasks"
-              >Initialization and Cleanup</BDropdownItem
-            >
-            <BDropdownItem href="/playlist">PlayLists</BDropdownItem>
-            <BDropdownItem href="/Searches?showDetails=True&user=all">Searches</BDropdownItem>
-            <BDropdownItem href="/song/rawsearchform">Raw Search</BDropdownItem>
-            <BDropdownItem href="/admin/adminsearch">Admin Search</BDropdownItem>
-            <BDropdownItem href="/admin/uploadbackup">Uploads and Backups</BDropdownItem>
-            <BDropdownItem href="/admin/spotifyserviceaccount"
-              >Spotify Service Account</BDropdownItem
-            >
-            <BDropdownItem href="/sharedids">Shared Song Ids</BDropdownItem>
-            <BDropdownItem href="/partnerkeys/clients">Partner API Clients</BDropdownItem>
-          </BNavItemDropdown>
+          <AdminMenu v-if="context.isAdmin" />
         </BNavbarNav>
 
         <BNavbarNav class="ms-auto">

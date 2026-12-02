@@ -3,7 +3,16 @@
 exports[`playlist page > renders the playlist page 1`] = `
 "<div><span context="[object Object]">MainMenu</span>
   <!--v-if-->
-  <!--v-if-->
+  <nav aria-label="breadcrumb">
+    <nav aria-label="breadcrumb" style="padding: 0.25rem 0.5rem;">
+      <ol class="breadcrumb">
+        <li class="breadcrumb-item"><a class="" href="/" to="" replace="false">music4dance</a></li>
+        <li class="breadcrumb-item"><a class="" href="/Admin" to="" replace="false">Administration</a></li>
+        <li class="breadcrumb-item"><a class="" href="/Admin#playlists" to="" replace="false">Playlists &amp; Music Services</a></li>
+        <li class="breadcrumb-item active"><span aria-current="location">SongsFromSpotify Playlists</span></li>
+      </ol>
+    </nav>
+  </nav>
   <div id="body-content" class="container-fluid body-content">
     <h1>SongsFromSpotify Playlists</h1>
     <div>

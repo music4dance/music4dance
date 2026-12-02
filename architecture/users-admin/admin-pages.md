@@ -2,8 +2,8 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-10-02 (code references checked; behavior not re-traced)
-**Code:** `m4d/Controllers/ApplicationUsersController.cs`, `m4d/Controllers/PlayListController.cs`, `m4d/Controllers/SearchesController.cs`, `m4d/Controllers/ActivityLogController.cs`
+**Last verified:** 2026-12-02 (Navigation section); 2026-10-02 for the rest (code references checked; behavior not re-traced)
+**Code:** `m4d/ClientApp/src/config/adminNav.ts`, `m4d/ClientApp/src/components/AdminMenu.vue`, `m4d/ClientApp/src/pages/admin-index/`, `m4d/ViewModels/AdminSection.cs`, `m4d/Controllers/ApplicationUsersController.cs`, `m4d/Controllers/PlayListController.cs`, `m4d/Controllers/SearchesController.cs`, `m4d/Controllers/ActivityLogController.cs`
 
 Current-state reference for the `siteAdmin`-only admin index pages. All of these were originally
 server-rendered Razor tables that became unresponsive in Chromium once the row count grew large
@@ -13,6 +13,41 @@ paginates it client-side.
 
 Auxiliary pages for each controller (Details, Edit, Delete confirmation, ChangeRoles, Create,
 Merge, etc.) remain plain Razor views — there's no benefit to converting single-record forms.
+
+## Navigation
+
+One list, `m4d/ClientApp/src/config/adminNav.ts`, defines the admin area: six sections (Users &
+Activity, Songs & Tags, Playlists & Music Services, Partner API, Site & Data, Diagnostics), each
+with its pages. Two things render it:
+
+- **The Admin dropdown** (`AdminMenu.vue`, shown when `MenuContext.isAdmin`): "Admin index", then
+  one collapsible header per section. One section is open at a time, and clicking a header doesn't
+  close the dropdown (`auto-close="outside"`). The section holding the current page starts open;
+  otherwise the last section opened in this tab does (`sessionStorage` key `admin-menu-section`).
+  Items marked `publicPage` (All Songs, Raw Search, Saved Searches, My Keys) are pages non-admins
+  use too, so being on one doesn't open its section, and those pages keep their public
+  breadcrumbs.
+- **The admin index** (`/Admin`, the `admin-index` Vue page): every section as a list with each
+  page's description. Each section has an anchor, `/Admin#<key>`.
+
+Every admin page's breadcrumb is Home > Administration > Section > Page, and the section crumb
+links to that anchor. Vue pages build it with `adminTrail(sectionKey, title)` from `adminNav.ts`;
+Razor pages use `BreadCrumbItem.BuildAdminTrail(title, AdminSection.X)` (with an optional parent
+page for pages reached from a listed one). `AdminSection` mirrors the section keys and titles for
+the server.
+
+To add an admin page, add it to `adminNav.ts` and give it the section breadcrumb. Two tests guard
+the list:
+
+- `adminNav.test.ts` and `MainMenu.test.ts` (client): unique hrefs, no empty sections, and the
+  menu renders every page.
+- `AdminNavigationTests` (server): the sections in `adminNav.ts` match `AdminSection`, and every
+  `siteAdmin`-only `GET` action that needs no arguments is either listed in `adminNav.ts` or on
+  the test's `NotAPage` list (downloads, state-changing actions, sub-pages). A new admin page that
+  isn't in the nav fails CI.
+
+The remaining phases of [admin-section-reorganization](../plans/admin-section-reorganization.md)
+split and rename pages within this structure.
 
 ## Two paging strategies
 

@@ -6,7 +6,7 @@
 @{
     ViewBag.Title = $"Partner API Usage: {Model.Client.Name}";
     ViewBag.BreadCrumbs = Model.IsAdmin
-        ? BreadCrumbItem.BuildAdminTrail(ViewBag.Title)
+        ? BreadCrumbItem.BuildAdminTrail(ViewBag.Title, AdminSection.PartnerApi)
         : BreadCrumbItem.BuildInfoTrail(ViewBag.Title);
     var report = Model.Report;
     var client = Model.Client;

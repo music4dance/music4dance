@@ -27,9 +27,6 @@ public class BreadCrumbItem
     public static BreadCrumbItem UsersItem =>
         new() { Title = "Users", Link = "/ApplicationUsers" };
 
-    public static BreadCrumbItem PlaylistItem =>
-        new() { Title = "Users", Link = "/Playlist" };
-
     public static List<BreadCrumbItem> BuildInfoTrail(string title)
     {
         return BuildTrail(title, HomeItem, InfoItem);
@@ -40,9 +37,24 @@ public class BreadCrumbItem
         return BuildTrail(title, HomeItem, SongLibraryItem);
     }
 
-    public static List<BreadCrumbItem> BuildAdminTrail(string title)
+    public static BreadCrumbItem AdminSectionItem(AdminSection section) =>
+        new() { Title = section.Title, Link = section.Link };
+
+    /// <summary>Home > Admin > Section > title</summary>
+    public static List<BreadCrumbItem> BuildAdminTrail(string title, AdminSection section)
     {
-        return BuildTrail(title, HomeItem, AdminItem);
+        return BuildTrail(title, HomeItem, AdminItem, AdminSectionItem(section));
+    }
+
+    /// <summary>
+    /// Home > Admin > Section > Page > title, for a page reached from one of the section's pages
+    /// </summary>
+    public static List<BreadCrumbItem> BuildAdminTrail(
+        string title, AdminSection section, string pageTitle, string pageLink)
+    {
+        return BuildTrail(
+            title, HomeItem, AdminItem, AdminSectionItem(section),
+            new BreadCrumbItem { Title = pageTitle, Link = pageLink });
     }
 
     public static List<BreadCrumbItem> BuildDanceTrail(string title)
@@ -57,7 +69,7 @@ public class BreadCrumbItem
 
     public static List<BreadCrumbItem> BuildUsersTrail(string title)
     {
-        return BuildTrail(title, HomeItem, AdminItem, UsersItem);
+        return BuildTrail(title, HomeItem, AdminItem, AdminSectionItem(AdminSection.Users), UsersItem);
     }
 
     private static List<BreadCrumbItem> BuildTrail(string title, params BreadCrumbItem[] items)

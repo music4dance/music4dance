@@ -9,7 +9,9 @@
 
     ViewData["BreadCrumbs"] = new List<BreadCrumbItem>
     {
+        BreadCrumbItem.HomeItem,
         BreadCrumbItem.AdminItem,
+        BreadCrumbItem.AdminSectionItem(AdminSection.Users),
         new()
         {
             Title = ViewBag.Title,

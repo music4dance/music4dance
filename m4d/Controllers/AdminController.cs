@@ -99,7 +99,8 @@ public class AdminController(
     [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult Index()
     {
-        return View();
+        // The page list lives in ClientApp/src/config/adminNav.ts, shared with the Admin menu
+        return Vue3("Administration", "Admin: index of admin pages", "admin-index");
     }
 
     //
@@ -233,7 +234,6 @@ public class AdminController(
     public async Task<ActionResult> AdminSearch(AdminSearchModel model)
     {
         ViewBag.Title = "Admin Search";
-        ViewBag.BreadCrumbs = BreadCrumbItem.BuildAdminTrail(ViewBag.Title);
 
         if (model.EditedBy.HasSearch)
         {

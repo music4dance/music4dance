@@ -3,7 +3,16 @@
 exports[`activity-log page > renders the activity log page snapshot 1`] = `
 "<div><span context="[object Object]">MainMenu</span>
   <!--v-if-->
-  <!--v-if-->
+  <nav aria-label="breadcrumb">
+    <nav aria-label="breadcrumb" style="padding: 0.25rem 0.5rem;">
+      <ol class="breadcrumb">
+        <li class="breadcrumb-item"><a class="" href="/" to="" replace="false">music4dance</a></li>
+        <li class="breadcrumb-item"><a class="" href="/Admin" to="" replace="false">Administration</a></li>
+        <li class="breadcrumb-item"><a class="" href="/Admin#users" to="" replace="false">Users &amp; Activity</a></li>
+        <li class="breadcrumb-item active"><span aria-current="location">Activity Log</span></li>
+      </ol>
+    </nav>
+  </nav>
   <div id="body-content" class="container-fluid body-content">
     <h1>Activity Log</h1>
     <div>
@@ -119,7 +128,16 @@ exports[`activity-log page > renders the activity log page snapshot 1`] = `
 exports[`activity-log page > renders the single-page view snapshot 1`] = `
 "<div><span context="[object Object]">MainMenu</span>
   <!--v-if-->
-  <!--v-if-->
+  <nav aria-label="breadcrumb">
+    <nav aria-label="breadcrumb" style="padding: 0.25rem 0.5rem;">
+      <ol class="breadcrumb">
+        <li class="breadcrumb-item"><a class="" href="/" to="" replace="false">music4dance</a></li>
+        <li class="breadcrumb-item"><a class="" href="/Admin" to="" replace="false">Administration</a></li>
+        <li class="breadcrumb-item"><a class="" href="/Admin#users" to="" replace="false">Users &amp; Activity</a></li>
+        <li class="breadcrumb-item active"><span aria-current="location">Activity Log</span></li>
+      </ol>
+    </nav>
+  </nav>
   <div id="body-content" class="container-fluid body-content">
     <h1>Activity Log</h1>
     <div>

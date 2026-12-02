@@ -5,7 +5,7 @@
 
 @{
     ViewBag.Title = "Ranked Search";
-    ViewBag.BreadCrumbs = BreadCrumbItem.BuildAdminTrail(ViewBag.Title);
+    ViewBag.BreadCrumbs = BreadCrumbItem.BuildAdminTrail(ViewBag.Title, AdminSection.Diagnostics);
     var now = DateTime.UtcNow;
     string Age(DateTime? time) => time == null
         ? ""

@@ -262,7 +262,7 @@ It also emits `loaded` from `onMounted`. Its `loaded` computed is hard-coded to 
 | `src/components/` | Cross-page components: chrome (`PageFrame`, `MainMenu`, `PageLoader`, `ServiceStatusBanner`), song tables and voting (`SongTable`, `DanceVote`, `TagListEditor`, …), modals, engagement UI. Page-only components live in `src/pages/{name}/components/`. |
 | `src/models/` | Typed client models. Many mirror server view models (`SongListModel`, `SongDetailsModel`, `PlaylistModel`, …). Others are client implementations of server-side formats: `SongFilter`, `DanceQueryItem`, `Tag`, `TagList`, `SongProperty`. The filter/tag rules in `CLAUDE.md` apply to these. `DanceDatabase/` holds the dance catalog types. |
 | `src/composables/` | `useServiceHealth`, `useUsageTracking`, `useEngagementOffcanvas`, `useUrlQuerySync` (two-way URL query sync, see [tempo-list-page](tempo-list-page.md#shareable-urls)), `useDropTarget` (see [drop-target-lookup](../songs/drop-target-lookup.md)), `useSongSelector`, `useTagButton`. |
-| `src/helpers/` | Global-data accessors (`GetMenuContext`, `DanceEnvironmentManager`, `TagEnvironmentManager`, `DanceLoader`, `TagLoader`), small utilities (`StringHelpers`, `timeHelpers`, `LinkHelpers`, …), and test support (`TestPageSnapshot`, `TestHelpers`, `TestDatabase`, `LoadTestDances`). |
+| `src/helpers/` | Global-data accessors (`GetMenuContext`, `DanceEnvironmentManager`, `TagEnvironmentManager`, `DanceLoader`, `TagLoader`), small utilities (`StringHelpers`, `timeHelpers`, `LinkHelpers`, …), `SafeStorage` (`safeSessionStorage` / `safeLocalStorage`: use these instead of the globals, which throw when a browser blocks site data), and test support (`TestPageSnapshot`, `TestHelpers`, `TestDatabase`, `LoadTestDances`). |
 | `src/scss/` | `styles.scss`, imported by every generated entry. |
 
 ### Page tests
@@ -296,8 +296,9 @@ also fills `window.danceDatabaseJson` and `window.tagDatabaseJson` from the chec
    if needed, a sample model.
 6. **Links.** Add the page to `MainMenu` or the site map if it should be discoverable. For the
    blog/help site map, see [blog-help-sitemap](blog-help-sitemap.md). An admin page goes in
-   both the **Admin** dropdown in `MainMenu.vue` and the admin index
-   (`m4d/Views/Admin/Index.cshtml`); keep the two lists in sync.
+   `src/config/adminNav.ts`, which both the **Admin** dropdown and the admin index render, and
+   gets the section breadcrumb (`adminTrail` in Vue, `BreadCrumbItem.BuildAdminTrail` in Razor).
+   See [admin-pages § Navigation](../users-admin/admin-pages.md#navigation).
 
 ## Future improvements
 

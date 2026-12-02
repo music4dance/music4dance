@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import { TypedJSON } from "typedjson";
 import type { BvEvent } from "bootstrap-vue-next";
 import { getMenuContext } from "@/helpers/GetMenuContext";
-import { homeCrumb, type BreadCrumbItem } from "@/models/BreadCrumbItem";
+import { adminTrail } from "@/config/adminNav";
 import { ClusterChoice } from "./ClusterChoice";
 import {
   SharedIdReviewModel,
@@ -22,11 +22,7 @@ const model: SharedIdReviewModel = TypedJSON.parse(model_, SharedIdReviewModel)!
 const context = getMenuContext();
 
 const title = "Shared Song Ids";
-const breadcrumbs: BreadCrumbItem[] = [
-  homeCrumb,
-  { text: "Admin", href: "/Admin" },
-  { text: title, active: true },
-];
+const breadcrumbs = adminTrail("songs", title);
 
 // The page is loaded once per page of the queue, so the choices are made once
 const choices = model.clusters.map((c) => reactive(new ClusterChoice(c)) as ClusterChoice);

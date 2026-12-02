@@ -3,7 +3,7 @@
 
 @{
     ViewBag.Title = "Partner API Unmatched Tracks";
-    ViewBag.BreadCrumbs = BreadCrumbItem.BuildAdminTrail(ViewBag.Title);
+    ViewBag.BreadCrumbs = BreadCrumbItem.BuildAdminTrail(ViewBag.Title, AdminSection.PartnerApi);
 
     string Length(int? seconds) => seconds is { } s ? $"{s / 60}:{s % 60:00}" : "–";
 }

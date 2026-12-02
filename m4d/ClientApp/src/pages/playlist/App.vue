@@ -3,6 +3,7 @@ import { computed, ref } from "vue";
 import { TypedJSON } from "typedjson";
 import type { TableFieldRaw, BTableSortBy } from "bootstrap-vue-next";
 import { PlayListPageModel, PlayListSummary } from "./PlayListPageModel";
+import { adminTrail } from "@/config/adminNav";
 
 declare const model_: string;
 
@@ -42,6 +43,7 @@ function playListTypeName(type: number): string {
 }
 
 const pageTitle = computed(() => `${playListTypeName(model.type)} Playlists`);
+const breadcrumbs = computed(() => adminTrail("playlists", pageTitle.value));
 
 // --- Computed ---
 const allPlaylists = computed(() => model.playLists ?? []);
@@ -130,7 +132,7 @@ function rowClass(item: PlayListSummary | null): string {
 </script>
 
 <template>
-  <PageFrame id="app" :title="pageTitle">
+  <PageFrame id="app" :title="pageTitle" :breadcrumbs="breadcrumbs">
     <!-- User filter banner -->
     <div v-if="userFilter" class="alert alert-info d-flex align-items-center gap-2 py-2">
       <span
