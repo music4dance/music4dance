@@ -25,7 +25,7 @@ partner's developer needs an account on each site.
 
 ## Prerequisites / access
 
-- `dbAdmin` on the web app the partner will use.
+- `siteAdmin` on the web app the partner will use.
 - For the one-time setup: write access to App Configuration store `music4dance`.
 - For the manual fallback only: Key Vault Secrets Officer on the partner-keys vault.
   `m4d-api/infra/deploy.ps1` grants it to whoever deployed the environment.
@@ -73,7 +73,7 @@ Skip this if the web app's `/PartnerKeys/Clients` page doesn't show the notice t
 
 ### 1. Create the client
 
-1. Sign in to the web app as a `dbAdmin` and open **Admin → Partner API Clients**
+1. Sign in to the web app as a `siteAdmin` and open **Admin → Partner API Clients**
    (`/PartnerKeys/Clients`).
 2. Under **Add a client**, enter:
    - **Client id**: 2 to 40 lowercase letters, digits and dashes, e.g. `acme`. It's

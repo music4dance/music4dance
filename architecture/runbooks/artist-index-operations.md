@@ -16,7 +16,7 @@ What `BatchArtists`, the save hook and the coverage check do is described in
 
 ## Prerequisites / access
 
-- `dbAdmin` / `showDiagnostics` on the target environment.
+- `siteAdmin` on the target environment.
 - Change rights on the `ArtistIndex` flag in Azure App Configuration (production) or
   `appsettings` (local and Sandbox).
 

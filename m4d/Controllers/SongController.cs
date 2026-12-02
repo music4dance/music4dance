@@ -371,7 +371,7 @@ public class SongController : ContentController
             }
 
             var results = await new SongSearch(Filter, UserName, IsPremium(), SongIndex, UserManager, TaskQueue, ServiceHealth,
-                isAdmin: User.IsInRole(DanceMusicCoreService.DbaRole)).Search();
+                isAdmin: User.IsInRole(DanceMusicCoreService.SiteAdminRole)).Search();
             return await FormatResults(results);
         }
         catch (InvalidOperationException ex) when (IsSearchServiceError(ex))
@@ -411,7 +411,7 @@ public class SongController : ContentController
 
         var histories = await AnonymizeSongs(songs);
 
-        if (User.IsInRole(DanceMusicCoreService.DiagRole))
+        if (User.IsInRole(DanceMusicCoreService.SiteAdminRole))
         {
             ViewData["SearchRequestDiagnostics"] = await BuildSearchRequestDiagnostics();
         }
@@ -1042,7 +1042,7 @@ public class SongController : ContentController
 
     //
     // GET: /Song/UpdateSongAndServices
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> UpdateSongAndServices(Guid id)
     {
         UseVue = UseVue.No;
@@ -1080,7 +1080,7 @@ public class SongController : ContentController
     // VUEDTODO: Do we still support this????
     //
     // GET: /Song/Delete/5
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> Delete(Guid id)
     {
         UseVue = UseVue.No;
@@ -1112,7 +1112,7 @@ public class SongController : ContentController
     [HttpPost]
     [ActionName("Delete")]
     [ValidateAntiForgeryToken]
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> DeleteConfirmed(Guid id)
     {
         if (!IsSearchAvailable())
@@ -1142,7 +1142,7 @@ public class SongController : ContentController
     // POST: /Song/BatchCorrectTempo
     [HttpPost]
     [ValidateAntiForgeryToken]
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> BatchCorrectTempo(
         decimal multiplier = 0.5M,
         string user = null)
@@ -1163,7 +1163,7 @@ public class SongController : ContentController
     // POST: /Song/BatchAdminEdit/5
     [HttpPost]
     [ValidateAntiForgeryToken]
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> BatchAdminEdit(string properties, string user = null)
     {
         UseVue = UseVue.No;
@@ -1176,7 +1176,7 @@ public class SongController : ContentController
 
     [HttpPost]
     [ValidateAntiForgeryToken]
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult BatchAdminModify(string properties)
     {
         UseVue = UseVue.No;
@@ -1322,7 +1322,7 @@ public class SongController : ContentController
         {
             userName = User.Identity?.Name;
         }
-        else if (!User.IsInRole("showDiagnostics"))
+        else if (!User.IsInRole(DanceMusicCoreService.SiteAdminRole))
         {
             return new StatusCodeResult((int)HttpStatusCode.Forbidden);
         }
@@ -1336,7 +1336,7 @@ public class SongController : ContentController
 
     [HttpPost]
     [ValidateAntiForgeryToken]
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> Unmerge(Guid id, List<Guid> extract, bool noMerge = false)
     {
         UseVue = UseVue.No;
@@ -1633,7 +1633,7 @@ public class SongController : ContentController
         }
 
         var spotifyId = await SpotifyFromFilter(filter, UserName);
-        var userName = isUserOnly && User.IsInRole(DanceMusicCoreService.DiagRole)
+        var userName = isUserOnly && User.IsInRole(DanceMusicCoreService.SiteAdminRole)
             ? filter.UserQuery.UserName
             : UserName;
         var exporter = new PlaylistExport(info, SongIndex, UserManager, TaskQueue, spotifyId);
@@ -1648,13 +1648,13 @@ public class SongController : ContentController
     {
         var isUserOnly = filter.IsUserOnly;
         var isDefault = string.Equals(filter.UserQuery?.UserName, UserName, StringComparison.InvariantCultureIgnoreCase);
-        var isDiag = User.IsInRole(DanceMusicCoreService.DiagRole);
+        var isDiag = User.IsInRole(DanceMusicCoreService.SiteAdminRole);
         return isUserOnly && (isDefault || isDiag);
     }
 
     //
     // Merge: /Song/MergeCandidates
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> MergeCandidates(int? page, int? level, bool? autoCommit)
     {
         Filter.Action = "MergeCandidates";
@@ -1689,7 +1689,7 @@ public class SongController : ContentController
 
     //
     // Merge: /Song/ClearMergeCache
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult ClearMergeCache()
     {
         UseVue = UseVue.No;
@@ -1702,7 +1702,7 @@ public class SongController : ContentController
 
     //
     // GET: /Song/UpdateRatings/5
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> UpdateRatings(Guid id)
     {
         UseVue = UseVue.No;
@@ -1742,7 +1742,7 @@ public class SongController : ContentController
     //
     // BulkEdit: /Song/BulkEdit
     [ValidateAntiForgeryToken]
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> BulkEdit(Guid[] selectedSongs, string action)
     {
         UseVue = UseVue.No;
@@ -1778,7 +1778,7 @@ public class SongController : ContentController
     }
 
     // CleanMusicServices: /Song/CleanMusicServices
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> CleanMusicServices(SongFilter filter, Guid id,
         string type = "S")
     {
@@ -1818,7 +1818,7 @@ public class SongController : ContentController
     }
 
 
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult BatchUpdateService(string serviceType)
     {
         UseVue = UseVue.No;
@@ -1837,14 +1837,14 @@ public class SongController : ContentController
     // D= Deprecated Properties
     // S= Spotify Region
     // P= Batch Process
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult BatchCleanService(string type = "D", int count = -1)
     {
         UseVue = UseVue.No;
         return BatchProcess((dms, song) => CleanMusicServiceSong(song, dms, type));
     }
 
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult BatchCleanupProperties([FromServices] AppDataPaths appDataPaths,
         string type = "OBGIYSMPNE", int count = -1, bool log = false)
     {
@@ -1856,7 +1856,7 @@ public class SongController : ContentController
                         : null, count: count, preview: log, logDirectory: log ? EnsureAppData(appDataPaths) : null);
     }
 
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult BatchReloadSongs()
     {
         UseVue = UseVue.No;
@@ -1867,7 +1867,7 @@ public class SongController : ContentController
                     : null);
     }
 
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult CheckProperties()
     {
         UseVue = UseVue.No;
@@ -2000,7 +2000,7 @@ public class SongController : ContentController
         }
     }
 
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult BatchSamples()
     {
         UseVue = UseVue.No;
@@ -2011,7 +2011,7 @@ public class SongController : ContentController
                     : null);
     }
 
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult BatchEchoNest()
     {
         UseVue = UseVue.No;
@@ -2023,7 +2023,7 @@ public class SongController : ContentController
                     : null);
     }
 
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult BatchISRC()
     {
         UseVue = UseVue.No;
@@ -2040,7 +2040,7 @@ public class SongController : ContentController
 
     // ISRCs from the Apple Music API for songs with an iTunes id and no ISRC. Run it with the
     // purchase filter INR (on iTunes, no ISRC).
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult BatchISRCApple(int count = -1)
     {
         UseVue = UseVue.No;
@@ -2058,7 +2058,7 @@ public class SongController : ContentController
     // Re-checks tempo/meter against dance-specific validation rules (see DanceValidation in
     // DanceLib) for songs already carrying a tempo, not just newly-imported ones. Filter the
     // song list down to the dance being rolled out (e.g. dance:Quickstep) before running this.
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult BatchValidateTempo()
     {
         UseVue = UseVue.No;
@@ -2191,7 +2191,7 @@ public class SongController : ContentController
         return true;
     }
 
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<IActionResult> DownloadJson(SongFilter filter, string type = "S",
         int count = 1)
     {

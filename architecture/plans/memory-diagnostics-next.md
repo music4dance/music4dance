@@ -130,7 +130,7 @@ Consider adding a diagnostic endpoint that returns the PID for easy scripting.
 
 ## Security Considerations
 
-1. **Authorization**: All memory diagnostic endpoints must require `showDiagnostics` or `dbAdmin` role
+1. **Authorization**: All memory diagnostic endpoints must require the `siteAdmin` role
 2. **Rate Limiting**: Force GC and dump operations should be rate-limited
 3. **No PII**: Ensure snapshots don't capture sensitive data
 4. **Audit Logging**: Log when diagnostic actions are taken

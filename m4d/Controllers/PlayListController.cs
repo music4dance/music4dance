@@ -30,7 +30,7 @@ public class PlayListController(
         rankedSearch ?? new RankedSearchService(Microsoft.Extensions.Logging.Abstractions.NullLogger<RankedSearchService>.Instance);
 
     // GET: PlayLists
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public IActionResult Index(PlayListType type = PlayListType.SongsFromSpotify, string user = null)
     {
         var query = Database.PlayLists.Where(p => p.Type == type);
@@ -67,7 +67,7 @@ public class PlayListController(
     }
 
     // GET: PlayLists/Details/5
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public IActionResult Details(string id)
     {
         var result = GetPlaylist(id, out var playList);
@@ -80,7 +80,7 @@ public class PlayListController(
     }
 
     // GET: PlayLists/Create
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult Create()
     {
         return View();
@@ -91,7 +91,7 @@ public class PlayListController(
     // more details see http://go.microsoft.com/fwlink/?LinkId=317598.
     [HttpPost]
     [ValidateAntiForgeryToken]
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> Create([Bind("Id,User,Type,Tags,Name,Description")]
         PlayList playList)
     {
@@ -109,7 +109,7 @@ public class PlayListController(
     }
 
     // GET: PlayLists/Edit/5
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult Edit(string id)
     {
         var result = GetPlaylist(id, out var playList);
@@ -124,7 +124,7 @@ public class PlayListController(
     // POST: PlayLists/Edit/5
     [HttpPost]
     [ValidateAntiForgeryToken]
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> Edit([Bind("Id,User,Type,Data1,Data2,Name,Description")]
         PlayList playList)
     {
@@ -139,7 +139,7 @@ public class PlayListController(
     }
 
     // GET: PlayLists/Delete/5
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult Delete(string id, string user = null)
     {
         var result = GetPlaylist(id, out var playList);
@@ -157,7 +157,7 @@ public class PlayListController(
     [HttpPost]
     [ActionName("Delete")]
     [ValidateAntiForgeryToken]
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> DeleteConfirmed(string id, string user = null)
     {
         var playList = await Database.PlayLists.FindAsync(id);
@@ -174,7 +174,7 @@ public class PlayListController(
     }
 
     // GET: PlayLists/Undelete/5
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult Undelete(string id, string user = null)
     {
         var result = GetPlaylist(id, out var playList);
@@ -192,7 +192,7 @@ public class PlayListController(
     [HttpPost]
     [ActionName("Undelete")]
     [ValidateAntiForgeryToken]
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> UndeleteConfirmed(string id, string user = null)
     {
         var playList = await Database.PlayLists.FindAsync(id);
@@ -209,7 +209,7 @@ public class PlayListController(
     }
 
     // GET: PlayLists/DeleteAll?user=...&type=...
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult DeleteAll(string user, PlayListType type = PlayListType.SongsFromSpotify)
     {
         if (string.IsNullOrWhiteSpace(user))
@@ -224,7 +224,7 @@ public class PlayListController(
     [HttpPost]
     [ActionName("DeleteAll")]
     [ValidateAntiForgeryToken]
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> DeleteAllConfirmed(string user, PlayListType type = PlayListType.SongsFromSpotify)
     {
         if (string.IsNullOrWhiteSpace(user))
@@ -248,7 +248,7 @@ public class PlayListController(
     }
 
     // GET: PlayLists
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<IActionResult> Statistics()
     {
         return View(await GetStatistics());
@@ -263,7 +263,7 @@ public class PlayListController(
     }
 
     // GET: Update
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> Update(string id)
     {
         var principal = User;
@@ -313,7 +313,7 @@ public class PlayListController(
     }
 
     // GET: UpdateAll
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> UpdateAll(PlayListType type = PlayListType.SongsFromSpotify)
     {
         if (!AdminMonitor.StartTask("UpdateAllPlayLists"))
@@ -422,7 +422,7 @@ public class PlayListController(
     }
 
     // GET: BulkCreate
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> BulkCreate([FromServices] IFileProvider fileProvider,
         BulkCreateFlavor flavor = BulkCreateFlavor.TopN)
     {
@@ -893,7 +893,7 @@ public class PlayListController(
     }
 
     // GET: Restore
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> Restore(string id)
     {
         // Validate before taking the AdminMonitor slot so a bad or deleted id doesn't leak it
@@ -937,7 +937,7 @@ public class PlayListController(
     }
 
     // GET: RestoreAll
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> RestoreAll()
     {
         if (!AdminMonitor.StartTask("RestoreAllPlayLists"))

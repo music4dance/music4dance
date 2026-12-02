@@ -30,6 +30,7 @@ public class DatabaseRecoveryServiceTests
         public bool CanConnect { get; set; } = true;
         public Exception MigrationError { get; set; }
         public int MigrateCalls { get; private set; }
+        public int RoleCalls { get; private set; }
 
         internal override Task<bool> ProbeAsync(string connectionString) => Task.FromResult(CanConnect);
 
@@ -37,6 +38,12 @@ public class DatabaseRecoveryServiceTests
         {
             MigrateCalls++;
             return MigrationError == null ? Task.CompletedTask : Task.FromException(MigrationError);
+        }
+
+        internal override Task ConsolidateAdminRolesAsync()
+        {
+            RoleCalls++;
+            return Task.CompletedTask;
         }
     }
 
@@ -107,5 +114,28 @@ public class DatabaseRecoveryServiceTests
         Assert.AreEqual(0, service.MigrateCalls);
         Assert.IsTrue(service.MigrationsDeferred);
         Assert.AreEqual(ServiceStatus.Unavailable, DatabaseStatus(health));
+    }
+
+    [TestMethod]
+    public async Task Recovery_MigrationsDeferred_ConvertsAdminRoles()
+    {
+        // Startup converts the retired admin roles right after migrating; a deferred migration
+        // has to do the same, or the admins stay locked out until the next restart.
+        var (_, service) = Create();
+        service.DeferMigrations();
+
+        await service.AttemptRecoveryAsync(ConnectionString);
+
+        Assert.AreEqual(1, service.RoleCalls);
+    }
+
+    [TestMethod]
+    public async Task Recovery_MigrationsNotDeferred_DoesNotConvertRoles()
+    {
+        var (_, service) = Create();
+
+        await service.AttemptRecoveryAsync(ConnectionString);
+
+        Assert.AreEqual(0, service.RoleCalls);
     }
 }

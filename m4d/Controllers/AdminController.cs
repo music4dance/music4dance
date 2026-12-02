@@ -96,7 +96,7 @@ public class AdminController(
 
     //
     // GET: /Admin/
-    [Authorize(Roles = "showDiagnostics")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult Index()
     {
         return View();
@@ -104,7 +104,7 @@ public class AdminController(
 
     //
     // GET: /Admin/Tags
-    [Authorize(Roles = "showDiagnostics")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult Tags()
     {
         return View();
@@ -125,7 +125,7 @@ public class AdminController(
     // cloud instance) so it can be exercised there too. Only ever touches the calling admin's
     // own cookie; clearing AdmAuthentication's cache is harmless for other users - it just
     // forces their next request to rebuild their cached auth from their own still-valid cookie.
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> ExpireMySpotifyConnection(
         [FromServices] IWebHostEnvironment environment)
     {
@@ -171,7 +171,7 @@ public class AdminController(
     // The connection that lets the scheduled UpdateBatch?type=SpotifyFromSearch runs write to the
     // music4dance Spotify account's playlists - see
     // architecture/music-services/spotify-playlist-automation.md
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> SpotifyServiceAccount(
         [FromServices] IServiceAccountTokenStore store, string message = null)
     {
@@ -184,7 +184,7 @@ public class AdminController(
     // Runs the normal Spotify OAuth handshake, but returns to SpotifyServiceAccountCallback
     // instead of signing in, so the admin's own site login doesn't change. Spotify shows its
     // account dialog so the admin can sign in to Spotify as the music4dance account.
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult ConnectSpotifyServiceAccount()
     {
         var properties = new AuthenticationProperties
@@ -197,7 +197,7 @@ public class AdminController(
 
     //
     // GET: /Admin/SpotifyServiceAccountCallback
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> SpotifyServiceAccountCallback(
         [FromServices] IServiceAccountTokenStore store)
     {
@@ -229,7 +229,7 @@ public class AdminController(
     //
     // GET: /Admin/AdminSearch
     // GET: /Admin/AdminSearch?EditedBy.UserName=dwgray&EditedBy.From=2015-01-01&EditedBy.To=2015-12-31
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> AdminSearch(AdminSearchModel model)
     {
         ViewBag.Title = "Admin Search";
@@ -261,7 +261,7 @@ public class AdminController(
     // using the same background-task infrastructure as BatchAdminModify.
     [HttpPost]
     [ValidateAntiForgeryToken]
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult AdminModifyBySearch(
         string userName, DateTime? from, DateTime? to, string modifierJson)
     {
@@ -355,7 +355,7 @@ public class AdminController(
     // any changes to derived/computed fields since the song was last indexed.
     [HttpPost]
     [ValidateAntiForgeryToken]
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult AdminRefreshBySearch(string userName, DateTime? from, DateTime? to)
     {
         if (string.IsNullOrWhiteSpace(userName) || !from.HasValue || !to.HasValue)
@@ -436,7 +436,7 @@ public class AdminController(
     // rows that haven't been edited since.
     [HttpPost]
     [ValidateAntiForgeryToken]
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult ReloadAllSongs(string idxName = "default")
     {
         try
@@ -503,7 +503,7 @@ public class AdminController(
     // (e.g. Artists). Adding fields is non-breaking, so this doesn't need a versioned migration.
     [HttpPost]
     [ValidateAntiForgeryToken]
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> AddIndexFields(string idxName = "default")
     {
         try
@@ -535,7 +535,7 @@ public class AdminController(
     //                them under the name to use
     [HttpPost]
     [ValidateAntiForgeryToken]
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> BatchArtists(
         [FromServices] ArtistIndexCache artistIndexCache,
         string idxName = "default", string mode = "Report", int count = -1)
@@ -680,7 +680,7 @@ public class AdminController(
     //   Apply  - appends the Tag- edits and re-saves the changed songs
     [HttpPost]
     [ValidateAntiForgeryToken]
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> BatchSeasonalCleanup(
         string idxName = "default", string mode = "Report", int count = -1)
     {
@@ -823,7 +823,7 @@ public class AdminController(
 
     //
     // GET: /Admin/Diagnostics
-    [Authorize(Roles = "showDiagnostics")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult Diagnostics(Http4xxUrlFilter http4xxFilter = Http4xxUrlFilter.All)
     {
         // GcSnapshot and RecentDumps set by filter
@@ -839,7 +839,7 @@ public class AdminController(
     // Full (uncapped) list of unique 4xx URLs, excluding known scanner/exploit-probe
     // patterns (see Http4xxTracker.IsKnownAttackUrl), for offline analysis of real broken
     // links vs. attack noise.
-    [Authorize(Roles = "showDiagnostics")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult Http4xxExportCsv()
     {
         var stats = _http4xxTracker.GetStats(null, Http4xxUrlFilter.ExcludeKnownAttacks);
@@ -858,7 +858,7 @@ public class AdminController(
 
     //
     // GET: /Admin/CaptureGcSnapshot
-    [Authorize(Roles = "showDiagnostics")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult CaptureGcSnapshot()
     {
         var snapshot = GcDiagnostics.CaptureSnapshot();
@@ -877,7 +877,7 @@ public class AdminController(
     // POST: /Admin/ForceGarbageCollection
     [HttpPost]
     [ValidateAntiForgeryToken]
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult ForceGarbageCollection()
     {
         var (before, after, memoryDelta) = GcDiagnostics.ForceCollectionWithMetrics();
@@ -902,7 +902,7 @@ public class AdminController(
 
     //
     // GET: /Admin/ResetAdmin
-    [Authorize(Roles = "showDiagnostics")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult ResetAdmin()
     {
         AdminMonitor.CompleteTask(false, "Force Reset");
@@ -915,7 +915,7 @@ public class AdminController(
     // POST: /Admin/CreateMemoryDump
     [HttpPost]
     [ValidateAntiForgeryToken]
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> CreateMemoryDump(DumpType dumpType = DumpType.Heap, bool download = false)
     {
         Logger.LogWarning("Memory dump requested: Type={DumpType}, Download={Download}", dumpType, download);
@@ -952,7 +952,7 @@ public class AdminController(
 
     //
     // GET: /Admin/DownloadDump
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult DownloadDump(string fileName)
     {
         if (string.IsNullOrWhiteSpace(fileName))
@@ -977,7 +977,7 @@ public class AdminController(
     // POST: /Admin/DeleteDump
     [HttpPost]
     [ValidateAntiForgeryToken]
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult DeleteDump(string fileName)
     {
         if (GcDiagnostics.DeleteDump(fileName))
@@ -999,7 +999,7 @@ public class AdminController(
     // POST: /Admin/DeleteAllDumps
     [HttpPost]
     [ValidateAntiForgeryToken]
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult DeleteAllDumps()
     {
         var count = GcDiagnostics.DeleteAllDumps();
@@ -1012,7 +1012,7 @@ public class AdminController(
 
     //
     // GET: /Admin/DumpCleanupCount
-    [Authorize(Roles = "showDiagnostics")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult DumpCleanupCount()
     {
         Song.DumpCleanupCount();
@@ -1022,7 +1022,7 @@ public class AdminController(
 
     //
     // GET: /Admin/InitializaitonTasks
-    [Authorize(Roles = "showDiagnostics")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> InitializationTasks()
     {
         // Per-index Artists field state, so the rollout's "add the field, then wait for every
@@ -1053,7 +1053,7 @@ public class AdminController(
 
     //
     // Get: //UpdateSitemap
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult UpdateSitemap([FromServices] IFileProvider fileProvider,
         [FromServices] AppDataPaths appDataPaths)
     {
@@ -1068,7 +1068,7 @@ public class AdminController(
     // Get: //UpdateWarning
     [HttpPost]
     [ValidateAntiForgeryToken]
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult UpdateWarning(
         [FromServices] UpdateMessageService updateMessage, string message = null, bool persist = false)
     {
@@ -1085,7 +1085,7 @@ public class AdminController(
     //  The RankedSearchService cache (architecture/search/custom-search-ranking.md), and with a
     //  name, that custom search's ranked list: each song's rank key, votes, and who tagged it.
     //  Viewing a list that isn't cached builds it, as the page would.
-    [Authorize(Roles = "showDiagnostics")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> RankedSearch(
         [FromServices] RankedSearchService rankedSearch,
         string name = null, string dance = null, int page = 1)
@@ -1154,7 +1154,7 @@ public class AdminController(
     //  Drops one ranked list, or all of them, so the next request rebuilds from the index
     [HttpPost]
     [ValidateAntiForgeryToken]
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult ClearRankedSearch([FromServices] RankedSearchService rankedSearch, string key = null)
     {
         if (string.IsNullOrEmpty(key))
@@ -1173,7 +1173,7 @@ public class AdminController(
     // POST: /Admin/ToggleTestKeys
     [HttpPost]
     [ValidateAntiForgeryToken]
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult ToggleTestKeys()
     {
         GlobalState.UseTestKeys = !GlobalState.UseTestKeys;
@@ -1184,7 +1184,7 @@ public class AdminController(
     // POST: /Admin/ToggleRateLimitLogging
     [HttpPost]
     [ValidateAntiForgeryToken]
-    [Authorize(Roles = "showDiagnostics")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult ToggleRateLimitLogging()
     {
         GlobalState.RateLimitLogging = !GlobalState.RateLimitLogging;
@@ -1194,7 +1194,7 @@ public class AdminController(
 
     //
     // GET: /Admin/RateLimitIpDetail?ip=...
-    [Authorize(Roles = "showDiagnostics")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult RateLimitIpDetail(string ip)
     {
         if (string.IsNullOrEmpty(ip))
@@ -1209,7 +1209,7 @@ public class AdminController(
 
     //
     // GET: /Admin/UploadBackup
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult UploadBackup()
     {
         return View();
@@ -1217,7 +1217,7 @@ public class AdminController(
 
     //
     // Get: //Reseed
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<IActionResult> Reseed([FromServices] UserManager<ApplicationUser> userManager,
         [FromServices] RoleManager<IdentityRole> roleManager)
     {
@@ -1232,7 +1232,7 @@ public class AdminController(
 
     //
     // Get: //ClearSongCache
-    [Authorize(Roles = "showDiagnostics")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> ClearSongCache(bool reloadFromStore = true)
     {
         ViewBag.Name = "ClearSongCache";
@@ -1249,7 +1249,7 @@ public class AdminController(
 
     //
     // Get: //ClearSongCache
-    [Authorize(Roles = "showDiagnostics")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> ReloadDances()
     {
         ViewBag.Name = "ReloadDances";
@@ -1274,7 +1274,7 @@ public class AdminController(
     // snapshots reflect the real catalog, not a sparse local dev dataset.
     [HttpPost]
     [ValidateAntiForgeryToken]
-    [Authorize(Roles = "showDiagnostics")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> ExportFallbacks([FromServices] IWebHostEnvironment environment)
     {
         ViewBag.Name = "ExportFallbacks";
@@ -1332,7 +1332,7 @@ public class AdminController(
 
     //
     // Get: //ThrowException
-    [Authorize(Roles = "showDiagnostics")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult ThrowException()
     {
         throw new Exception("This is an intentional exception");
@@ -1342,7 +1342,7 @@ public class AdminController(
     // POST: /Admin/SetLogLevel
     [HttpPost]
     [ValidateAntiForgeryToken]
-    [Authorize(Roles = "showDiagnostics")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult SetLogLevel(LogLevel level)
     {
         ViewBag.Name = "Set Log Level";
@@ -1355,7 +1355,7 @@ public class AdminController(
 
     //
     // Get: //TestLog
-    [Authorize(Roles = "showDiagnostics")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult TestLog(string message, LogLevel level)
     {
         ViewBag.Name = "Test Log";
@@ -1376,7 +1376,7 @@ public class AdminController(
     // POST: /Admin/SetSearchIdx
     [HttpPost]
     [ValidateAntiForgeryToken]
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult SetSearchIdx(string id)
     {
         Logger.LogInformation($"Set Search Index: '{id}'");
@@ -1390,7 +1390,7 @@ public class AdminController(
     //
     //
     // Get: //AzureFacets
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> AzureFacets(string categories, int count)
     {
         try
@@ -1422,7 +1422,7 @@ public class AdminController(
     [ValidateAntiForgeryToken]
     [DisableRequestSizeLimit]
     [RequestFormLimits(MultipartBodyLengthLimit = int.MaxValue)]
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> LoadIdx(IFormFile fileUpload, string idxName = "default",
         bool reset = true)
     {
@@ -1462,7 +1462,7 @@ public class AdminController(
     //
     // Get: //CloneIdx
     [HttpGet]
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> CloneIdx(string id)
     {
         try
@@ -1487,7 +1487,7 @@ public class AdminController(
     [ValidateAntiForgeryToken]
     [DisableRequestSizeLimit]
     [RequestFormLimits(MultipartBodyLengthLimit = int.MaxValue)]
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> ReloadDatabase(
         [FromServices] UserManager<ApplicationUser> userManager,
         [FromServices] RoleManager<IdentityRole> roleManager,
@@ -1592,7 +1592,7 @@ public class AdminController(
     [HttpPost]
     [ValidateAntiForgeryToken]
     [DisableRequestSizeLimit]
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> FixupUser(IFormFile fileUpload, string user,
         string idxName = "default")
     {
@@ -1663,7 +1663,7 @@ public class AdminController(
     [ValidateAntiForgeryToken]
     [DisableRequestSizeLimit]
     [RequestFormLimits(ValueLengthLimit = int.MaxValue, MultipartBodyLengthLimit = int.MaxValue)]
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> LoadUsage(IFormFile fileUpload, int batchSize = 5000)
     {
         try
@@ -1698,7 +1698,7 @@ public class AdminController(
     // Post: //LoadUsageFromAppData (streams large file from AppData directory)
     [HttpPost]
     [ValidateAntiForgeryToken]
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> LoadUsageFromAppData(
         [FromServices] AppDataPaths appDataPaths,
         string fileName = "usage.tsv",
@@ -1825,7 +1825,7 @@ public class AdminController(
 
     //
     // Get: //FlushTelemetry
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult FlushTelemetry()
     {
         ViewBag.Name = "Flush Telemetry";
@@ -1839,7 +1839,7 @@ public class AdminController(
 
     //
     // Get: //AdminStatus
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult AdminStatus()
     {
         return View(AdminMonitor.Status);
@@ -1850,7 +1850,7 @@ public class AdminController(
     //
     // Get: //ReviewBatch
     [HttpGet]
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult ReviewBatch(string commit, string title, int fileId, string user = null,
         string dances = null, string tags = null, string headers = null)
     {
@@ -1892,7 +1892,7 @@ public class AdminController(
     //C
     // Get: //UploadCatalog
     [HttpGet]
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult UploadCatalog(string separator = null, string headers = null,
         string dances = null, string artist = null, string album = null, string user = null,
         string tags = null)
@@ -1940,7 +1940,7 @@ public class AdminController(
     // Post: //UploadCatalog
     [HttpPost]
     [ValidateAntiForgeryToken]
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> UploadCatalog(IFormFile file, string songs,
         string separator,
         string headers, string user, string dances, string artist, string album, string tags)
@@ -2113,7 +2113,7 @@ public class AdminController(
     // Post: //CommitUploadCatalog
     [HttpPost]
     [ValidateAntiForgeryToken]
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> CommitUploadCatalog(int fileId, string userName,
         string danceIds,
         string headers, string separator)
@@ -2156,7 +2156,7 @@ public class AdminController(
     // The resulting songs are cached in the Review so CommitPreview can save them directly.
     [HttpPost]
     [ValidateAntiForgeryToken]
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> PreviewUploadCatalog(int fileId, string userName,
         string danceIds,
         string headers, string separator)
@@ -2191,7 +2191,7 @@ public class AdminController(
     // Saves the pre-merged songs that were produced by PreviewUploadCatalog.
     [HttpPost]
     [ValidateAntiForgeryToken]
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> CommitPreview(int fileId)
     {
         var review = GetReviewById(fileId);
@@ -2214,7 +2214,7 @@ public class AdminController(
 
     //
     // Get: //IndexBackup
-    [Authorize(Roles = "showDiagnostics")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> IndexBackup(
         [FromServices] AppDataPaths appDataPaths,
         string name = "default",
@@ -2282,7 +2282,7 @@ public class AdminController(
 
     //
     // Get: //BackupDatabase
-    [Authorize(Roles = "showDiagnostics")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult BackupDatabase([FromServices] AppDataPaths appDataPaths,
         bool users = true, bool tags = true, bool dances = true, bool playlists = true,
         bool searches = true, bool songs = true, string useLookupHistory = null)
@@ -2396,7 +2396,7 @@ public class AdminController(
 
     //
     // Get: //BackupTail
-    [Authorize(Roles = "showDiagnostics")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult BackupTail(int count = 100, DateTime? from = null, string filter = null)
     {
         var users = Database.SerializeUsers(true, from);
@@ -2452,7 +2452,7 @@ public class AdminController(
     // Get: //BackupDelta
     [HttpPost]
     [ValidateAntiForgeryToken]
-    [Authorize(Roles = "showDiagnostics")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult BackupDelta(IFormFile file)
     {
         var lines = UploadFile(file);
@@ -2479,7 +2479,7 @@ public class AdminController(
 
     //
     // Get: //BackupTail
-    [Authorize(Roles = "showDiagnostics")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> ExportCsv()
     {
         var rawFilter = new RawSearch { ODataFilter = "Sample ne null and Sample ne '.' and DanceTags/any()" };
@@ -2504,7 +2504,7 @@ public class AdminController(
 
     //
     // Get: //RestoreDatabase
-    [Authorize(Roles = "dbAdmin")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<IActionResult> RestoreDatabase([FromServices] UserManager<ApplicationUser> userManager,
         [FromServices] RoleManager<IdentityRole> roleManager)
     {
@@ -2523,7 +2523,7 @@ public class AdminController(
 
     //
     // Get: //ResetSearchIdx
-    [Authorize(Roles = "showDiagnostics")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> ResetSearchIdx(string id = "default")
     {
         try
@@ -2547,7 +2547,7 @@ public class AdminController(
 
     //
     // Get: UpdateSearchIdx
-    [Authorize(Roles = "showDiagnostics")]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> UpdateSearchIdx([FromServices] UpdateMessageService updateMessage)
     {
         try

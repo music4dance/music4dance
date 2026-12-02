@@ -29,7 +29,7 @@ ViewBag.BreadCrumbs = BreadCrumbItem.BuildInfoTrail(ViewBag.Title);
 </div>
 
 
-@if ((TraceLevels.General.TraceVerbose || User.IsInRole("showDiagnostics")) && Model?.Exception != null)
+@if ((TraceLevels.General.TraceVerbose || User.IsInRole(DanceMusicCoreService.SiteAdminRole)) && Model?.Exception != null)
 {
     <p><b>Exception:</b>@Model.Exception.Message (@Model.HttpStatusCode)</p>
 if (Model.Exception.InnerException != null)

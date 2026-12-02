@@ -204,7 +204,7 @@ Issuance is off the request path, so it doesn't affect the API's independence.
 
 **As built (PR 4):**
 
-- **Admin page** `/PartnerKeys/Clients` (`dbAdmin`, linked from the admin index): add clients
+- **Admin page** `/PartnerKeys/Clients` (`siteAdmin`, linked from the admin index): add clients
   (the client id is permanent, since it names the vault secret and the usage rows), edit name,
   limits and disabled status, link and unlink developer accounts by user name or email, and
   generate or revoke any client's keys. Linking grants `partnerDeveloper`; unlinking from the
@@ -552,7 +552,7 @@ already catches a runaway client. A Storage blip doesn't become a partner outage
 `/PartnerKeys/Usage?clientId=…` shows a client's last 30 UTC days, read straight from the usage
 table. The same page serves both audiences:
 
-- **Admins** (`dbAdmin`) open it from **Usage** on any client's card on `/PartnerKeys/Clients`.
+- **Admins** (`siteAdmin`) open it from **Usage** on any client's card on `/PartnerKeys/Clients`.
 - **The partner's developers** (accounts linked to the client, with `partnerDeveloper`) open it
   from **Usage, last 30 days** on `/PartnerKeys`. `CanManage` is the same check that guards their
   keys, so a developer only ever sees their own client's usage.
@@ -701,7 +701,7 @@ The page for it can borrow the shared-id page's song cards. Its two actions reus
     unique on the key. A repeat adds its count to `Requests`, the latest lookup's result,
     candidates and client win, and missing ids fill in. A resolved row keeps counting but keeps
     its status.
-- **Review page** `/PartnerKeys/Unmatched` (`dbAdmin`, linked from the admin index and the
+- **Review page** `/PartnerKeys/Unmatched` (`siteAdmin`, linked from the admin index and the
   clients page): pending tracks, most requested first (100 at a time; **Show resolved too** for
   the rest), with the ids, lookups, dates and candidate songs, and a count of pending partner
   pairs on `/SharedIds`. Actions:

@@ -14,7 +14,7 @@ using System.Net;
 
 namespace m4d.Controllers;
 
-[Authorize(Roles = "dbAdmin")]
+[Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
 //[RequireHttps]
 public class ApplicationUsersController(
     DanceMusicContext context, UserManager<ApplicationUser> userManager,

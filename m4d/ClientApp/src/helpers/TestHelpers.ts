@@ -94,7 +94,7 @@ export function m4dContext(): MenuContext {
     helpLink: "https://music4dance.blog/music4dance-help/song/",
     userName: "music4dance",
     userId: "",
-    roles: ["showDiagnostics", "canEdit", "dbAdmin", "canTag", "premium"],
+    roles: ["siteAdmin", "canEdit", "canTag", "premium"],
     indexId: "c",
     xsrfToken: "FOO",
   });

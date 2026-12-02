@@ -8,7 +8,7 @@
 `m4dModels/SongModifier.cs`, `m4dModels/Song.cs` (`AdminModify`),
 `m4d/ClientApp/src/components/AdminFooter.vue`
 
-`dbAdmin` tools that change many songs in one background operation. There are two ways to choose
+`siteAdmin` tools that change many songs in one background operation. There are two ways to choose
 the songs:
 
 - **By `SongFilter`** (any song search): `BatchAdminEdit` appends properties, and
@@ -22,7 +22,7 @@ instead.
 
 ## Filter-driven bulk operations
 
-The bulk admin operations allow a `dbAdmin` user to apply property changes to every song
+The bulk admin operations allow a `siteAdmin` user to apply property changes to every song
 that matches a given `SongFilter` in a single background operation. There are two distinct
 flavours:
 
@@ -265,7 +265,7 @@ The `SongPropertyBlockParser` class provides `ParseBlocks()` to split a flat pro
 
 ## Admin Search and modify-by-search
 
-The Admin Search feature lets `dbAdmin` users find all songs edited by a specific user within a
+The Admin Search feature lets `siteAdmin` users find all songs edited by a specific user within a
 date range, review the results, and then bulk-modify the matching edit blocks in a single
 background operation. It was originally built to re-attribute 2015 beat-counter algorithm edits
 from a personal account (`dwgray`) to the system bot identity (`batch|P`), but the mechanism is

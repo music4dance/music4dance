@@ -71,6 +71,16 @@ public class DanceMusicService(DanceMusicContext context,
         }
     }
 
+    private async Task EnsureRoleExists(string name)
+    {
+        var normalized = name.ToUpperInvariant();
+        if (!await Context.Roles.AnyAsync(r => r.NormalizedName == normalized))
+        {
+            _ = Context.Roles.Add(new IdentityRole(name) { NormalizedName = normalized });
+            _ = await Context.SaveChangesAsync();
+        }
+    }
+
     public async Task LoadUsers(IList<string> lines)
     {
         Trace.WriteLineIf(TraceLevels.General.TraceInfo, "Entering LoadUsers");
@@ -79,6 +89,10 @@ public class DanceMusicService(DanceMusicContext context,
         {
             throw new ArgumentOutOfRangeException();
         }
+
+        // Older backups name the retired admin roles, which LoadUsers maps to siteAdmin. That role
+        // must exist first: AddToRoleAsync fails (and only logs) for a role that doesn't.
+        await EnsureRoleExists(DanceMusicCoreService.SiteAdminRole);
 
         var fieldCount = lines[0].Split('\t').Length;
         var i = 1;
@@ -259,8 +273,10 @@ public class DanceMusicService(DanceMusicContext context,
 
             if (!string.IsNullOrWhiteSpace(roles))
             {
-                var roleNames = roles.Split(
-                    ['|'], StringSplitOptions.RemoveEmptyEntries);
+                // An older backup names the retired admin roles, which no longer exist.
+                var roleNames = roles.Split(['|'], StringSplitOptions.RemoveEmptyEntries)
+                    .Select(DanceMusicCoreService.CurrentRoleName)
+                    .Distinct();
                 foreach (var roleName in roleNames)
                 {
                     LogIdentityResult(user, await UserManager.AddToRoleAsync(user, roleName));

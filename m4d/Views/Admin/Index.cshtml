@@ -51,7 +51,7 @@ ViewBag.BreadCrumbs = new List<BreadCrumbItem>
     <h3>@Html.ActionLink("Searches", "Index", "Searches", new { user = "all", showDetails=true})</h3>
 </div>
 
-@if (User.IsInRole("dbAdmin"))
+@if (User.IsInRole(DanceMusicCoreService.SiteAdminRole))
 {
     <div>
         <h3>@Html.ActionLink("Uploads and Backups", "UploadBackup")</h3>

@@ -12,7 +12,7 @@ music4dance supports two types of playlists that bridge the internal song catalo
 - **SongsFromSpotify** — An admin imports a Spotify playlist; tracks are matched to (or created as) songs in the catalog.
 - **SpotifyFromSearch** — A search filter drives a Spotify playlist; the playlist is periodically refreshed from the current search results.
 
-Playlist management is currently an admin-only feature (`[Authorize(Roles = "dbAdmin")]`).
+Playlist management is currently an admin-only feature (`[Authorize(Roles = SiteAdminRole)]`).
 
 ---
 
@@ -75,7 +75,7 @@ public class PlayList
 
 ## Controller (`m4d/Controllers/PlayListController.cs`)
 
-All actions require `dbAdmin` role. The controller extends `DanceMusicController` and receives dependencies via primary-constructor injection (DI).
+All actions require `siteAdmin` role. The controller extends `DanceMusicController` and receives dependencies via primary-constructor injection (DI).
 
 ### CRUD actions
 

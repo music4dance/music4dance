@@ -176,7 +176,7 @@ public class DanceRatingCapTests
             ".Edit=\tUser=alice\tTime=02/01/2024 10:00:00 AM\tDanceRating=CHA+1",
             dms);
 
-        // Simulate a recalculation (e.g. the dbAdmin UpdateRatings action)
+        // Simulate a recalculation (e.g. the siteAdmin UpdateRatings action)
         song.SetRatingsFromProperties();
 
         var rating = song.FindRating("CHA");

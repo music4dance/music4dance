@@ -427,7 +427,7 @@ fallback used when the query includes vote scoping that Azure can't filter on di
 Once `SongSearch.Search()` returns a `SearchResults`, `SongController.FormatSongList()` converts it
 to a `SongListModel` and renders the `song-index` Vue page — this is the part [song-search-results](song-search-results.md)
 already documents in full (`SongHistory` anonymization, `SongFilterSparse`, `SearchRequestDiagnostics`
-for the `DiagRole`, pagination via `SongFooter`). One filter-specific detail worth calling out here:
+for the `SiteAdminRole`, pagination via `SongFooter`). One filter-specific detail worth calling out here:
 `SongFilterSparse` (`m4dModels/SongFilter.cs`, top of file) is a flat DTO with the same field names
 as `SongFilter` (`AutoMapper`-mapped both directions via `SongFilterProfile`) — it's what actually
 serializes into the page's JSON model for the client `song-index` page to read back into a

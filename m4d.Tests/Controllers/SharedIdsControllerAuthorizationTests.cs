@@ -6,11 +6,12 @@ using Microsoft.AspNetCore.Mvc;
 using System.Reflection;
 
 using ApiSharedIdsController = m4d.APIControllers.SharedIdsController;
+using m4dModels;
 
 namespace m4d.Tests.Controllers;
 
 /// <summary>
-/// The shared-id review merges and edits songs in bulk, so all of it is for dbAdmin only, and
+/// The shared-id review merges and edits songs in bulk, so all of it is for siteAdmin only, and
 /// every action that changes anything is a POST that validates the antiforgery token.
 /// </summary>
 [TestClass]
@@ -28,7 +29,7 @@ public class SharedIdsControllerAuthorizationTests
     {
         var authorize = controller.GetCustomAttribute<AuthorizeAttribute>();
 
-        Assert.AreEqual("dbAdmin", authorize?.Roles);
+        Assert.AreEqual(DanceMusicCoreService.SiteAdminRole, authorize?.Roles);
     }
 
     [TestMethod]

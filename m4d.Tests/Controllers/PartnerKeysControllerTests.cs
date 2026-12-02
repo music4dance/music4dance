@@ -117,7 +117,7 @@ public class PartnerKeysControllerTests
     public async Task Usage_ShowsAnAdminTheClientsLast30Days()
     {
         var setup = await Create();
-        SignIn(setup.Controller, "dbAdmin");
+        SignIn(setup.Controller, DanceMusicCoreService.SiteAdminRole);
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
 
         var result = await setup.Controller.Usage("danzq", new FakeUsage(new PartnerUsageDay(today, Exact: 3, Total: 3)));
@@ -144,7 +144,7 @@ public class PartnerKeysControllerTests
     public async Task Usage_IsNotFoundForAnUnknownClient()
     {
         var setup = await Create();
-        SignIn(setup.Controller, "dbAdmin");
+        SignIn(setup.Controller, DanceMusicCoreService.SiteAdminRole);
 
         var result = await setup.Controller.Usage("nosuch", new FakeUsage());
 
@@ -168,7 +168,7 @@ public class PartnerKeysControllerTests
     public async Task DismissUnmatched_ResolvesAPendingTrack()
     {
         var setup = await Create();
-        SignIn(setup.Controller, "dbAdmin");
+        SignIn(setup.Controller, DanceMusicCoreService.SiteAdminRole);
         var track = await AddTrack(setup.Context);
 
         var result = await setup.Controller.DismissUnmatched(track.Id);
@@ -185,7 +185,7 @@ public class PartnerKeysControllerTests
     {
         // A double submit, or a stale tab after another admin acted
         var setup = await Create();
-        SignIn(setup.Controller, "dbAdmin");
+        SignIn(setup.Controller, DanceMusicCoreService.SiteAdminRole);
         var track = await AddTrack(setup.Context, status);
 
         foreach (var result in new[]
@@ -206,7 +206,7 @@ public class PartnerKeysControllerTests
     public async Task UnmatchedActions_UnknownTrackIsNotFound()
     {
         var setup = await Create();
-        SignIn(setup.Controller, "dbAdmin");
+        SignIn(setup.Controller, DanceMusicCoreService.SiteAdminRole);
 
         Assert.IsInstanceOfType<NotFoundResult>(await setup.Controller.DismissUnmatched(999));
     }

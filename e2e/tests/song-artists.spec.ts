@@ -56,7 +56,7 @@ test("edits and restores the individual artist list as a canEdit account", async
   await expect(artistLinks(page)).toHaveCount(before);
 });
 
-// canEdit opens the Artist credit but not the Title, which is still dbAdmin-only - the seeded
+// canEdit opens the Artist credit but not the Title, which is still siteAdmin-only - the seeded
 // "editor" account holds canEdit and nothing else, so it tells those two apart.
 test("lets a canEdit account edit the credit but not the title", async ({ page }) => {
   await login(page, "editor");

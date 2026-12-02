@@ -40,7 +40,7 @@ database.
 
 ### The service account
 
-- **Connecting.** `/Admin/SpotifyServiceAccount` (dbAdmin) shows the connection and a
+- **Connecting.** `/Admin/SpotifyServiceAccount` (siteAdmin) shows the connection and a
   Connect/Reconnect button. `ConnectSpotifyServiceAccount` challenges the normal `Spotify` OAuth
   handler with an `m4d:service-account` item on the `AuthenticationProperties`, which makes the
   handler add `show_dialog=true` (so the admin can switch to the music4dance Spotify account) and

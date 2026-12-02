@@ -3,6 +3,7 @@ using m4d.APIControllers;
 using Microsoft.AspNetCore.Authorization;
 
 using System.Reflection;
+using m4dModels;
 
 namespace m4d.Tests.APIControllers;
 
@@ -19,6 +20,6 @@ public class ServicePlaylistControllerAuthorizationTests
 
         var roles = post!.GetCustomAttributes<AuthorizeAttribute>().Select(a => a.Roles).ToList();
 
-        CollectionAssert.Contains(roles, "dbAdmin");
+        CollectionAssert.Contains(roles, DanceMusicCoreService.SiteAdminRole);
     }
 }

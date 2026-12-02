@@ -97,12 +97,12 @@ A singleton, registered in `AddM4dApplication`.
     current. Only a song's position waits for the rebuild, as does a newly tagged song joining
     the list or an untagged one leaving it.
 - **Logging.** Each build logs `Ranked {key}: {count} songs in {ms} ms`.
-- **Admin page.** `/Admin/RankedSearch` (`showDiagnostics`; linked from the Admin index) lists this
+- **Admin page.** `/Admin/RankedSearch` (`siteAdmin`; linked from the Admin index) lists this
   instance's cache: each list's songs, age, build time, last use and state (fresh, expired,
   building, failed with the error). Picking a search and dance shows that list 100 songs a page:
   position, title, artist, the rank key, votes, and the users counted, with the tags each holds on
   hover. Above it, a count of songs at each rank key. Viewing a list that isn't cached builds it.
-  `dbAdmin` can drop one list or all of them (`ClearRankedSearch`), e.g. after a batch that retags
+  `siteAdmin` can drop one list or all of them (`ClearRankedSearch`), e.g. after a batch that retags
   songs, so the next request rebuilds from the index. The cache is per instance, so with more than
   one instance the page shows only the one that served it.
 

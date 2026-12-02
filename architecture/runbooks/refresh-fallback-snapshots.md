@@ -33,7 +33,7 @@ Refresh them:
 - A local run connected to a **production-like** database and search index, so the counts are
   real and not a sparse dev dataset. For example, use the `PROD_DB` profile described in
   [provision-app-service § Local Development](provision-app-service.md#local-development-access-production-database-via-azure-ad).
-- An account with the `showDiagnostics` role.
+- An account with the `siteAdmin` role.
 
 ## Steps
 

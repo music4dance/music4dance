@@ -12,7 +12,7 @@ crawler patterns. How the data is recorded, and what the pages show, is in
 
 ## Prerequisites / access
 
-- A `showDiagnostics` account. The pages are under `/UsageLog/`.
+- A `siteAdmin` account. The pages are under `/UsageLog/`.
 - For heavy analysis, a **local** copy of the data is better. The analysis queries `GROUP BY` over
   the whole `UsageLog` table, so run them against LocalDB, with the extra indexes below added
   locally only. In production, those indexes would slow every insert.
@@ -50,7 +50,7 @@ Whatever tool is used, the output must match the file format below.
 
 Both loaders live on the admin **Upload Backup** page
 ([UploadBackup.cshtml](../../m4d/Views/Admin/UploadBackup.cshtml), "Load Usage Data" section),
-require the `dbAdmin` role, and are hidden when the environment is Production. Both insert in
+require the `siteAdmin` role, and are hidden when the environment is Production. Both insert in
 batches (default 5,000, allowed range 100–50,000), clearing the EF change tracker between batches
 to keep memory flat. Progress shows in the admin task monitor.
 

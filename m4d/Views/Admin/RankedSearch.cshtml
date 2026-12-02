@@ -172,7 +172,7 @@
                         }
                     </td>
                     <td>
-                        @if (User.IsInRole("dbAdmin"))
+                        @if (User.IsInRole(DanceMusicCoreService.SiteAdminRole))
                         {
                             @using (Html.BeginForm("ClearRankedSearch", "Admin", new { key = entry.Key }, FormMethod.Post, true, new { @class = "d-inline" }))
                             {
@@ -185,7 +185,7 @@
         </tbody>
     </table>
 
-    @if (User.IsInRole("dbAdmin"))
+    @if (User.IsInRole(DanceMusicCoreService.SiteAdminRole))
     {
         @using (Html.BeginForm("ClearRankedSearch", "Admin", FormMethod.Post, new { @class = "mb-3" }))
         {

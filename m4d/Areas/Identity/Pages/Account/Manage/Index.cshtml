@@ -6,7 +6,7 @@ ViewData["ActivePage"] = ManageNavPages.Index;
 ViewData["UserName"] = Model.UserName;
 var ListLink = $"/users/info/{Model.UserName}";
 var ExportLink = $"/song/exportplaylist?filter=v2-Advanced-----%2B{Model.UserName}|a";
-var canExport = User.IsInRole(DanceMusicCoreService.DiagRole) || User.IsInRole(DanceMusicCoreService.BetaRole);
+var canExport = User.IsInRole(DanceMusicCoreService.SiteAdminRole) || User.IsInRole(DanceMusicCoreService.BetaRole);
 }
 
 <h3>@ViewData["Title"]</h3>

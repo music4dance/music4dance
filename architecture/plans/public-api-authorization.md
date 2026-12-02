@@ -545,7 +545,7 @@ The coupling is deeper than a typical Identity install:
   ([ModifiedRecord.cs](../../m4dModels/ModifiedRecord.cs)), inside compressed Azure Search
   documents, replayed on every song materialization to compute vote attribution and the ±1
   cap. These are immutable historical records, not a table you can rewrite.
-- **Roles** (`premium`, `trial`, `canEdit`, `canTag`, `dbAdmin`, …) drive authorization
+- **Roles** (`premium`, `trial`, `canEdit`, `canTag`, `siteAdmin`, …) drive authorization
   throughout.
 - **Legacy password hashes** — `PasswordHasherCompatibilityMode.IdentityV2`
   ([Program.cs:510](../../m4d/Program.cs#L510)).

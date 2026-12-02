@@ -462,7 +462,7 @@ appears only for a song with unmergeable sources. It shows one checkbox per sour
 artist, creator, date and number of edits) and a "Mark unmerged songs NoMerge" checkbox, which is
 on by default. It is disabled while the song is being edited, because the unmerge commits
 immediately. The button needs at least one source checked and one left unchecked. After a
-confirm dialog it posts to `POST /Song/Unmerge` (`dbAdmin`, anti-forgery checked). That action
+confirm dialog it posts to `POST /Song/Unmerge` (`siteAdmin`, anti-forgery checked). That action
 clears the merge-candidate cache and rebuilds the dance stats; a failed rebuild is only logged, as
 for a merge. It then shows the `Info` page with links to the remainder and each restored song,
 and any ids they still share.
@@ -654,7 +654,7 @@ editing, current value left out, numeric values compared as numbers, a click set
 `SongHistory.mergeSources`, and `UnmergeSection` (hidden without sources, what it posts, the
 button's enabled states, submit only after confirming)
 
-**Controller**: `SongControllerUnmergeTests` (`dbAdmin`, anti-forgery-checked POST)
+**Controller**: `SongControllerUnmergeTests` (`siteAdmin`, anti-forgery-checked POST)
 
 **End-to-end**: `e2e/tests/merge.spec.ts` merges two songs from a search, picks the earlier song's
 artist and tempo in the editor, saves, and checks the stored song keeps both albums. A second

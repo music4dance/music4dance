@@ -93,7 +93,7 @@ public class SearchesController : ContentController
             }
         }
 
-        var isAdmin = User.IsInRole("showDiagnostics");
+        var isAdmin = User.IsInRole(DanceMusicCoreService.SiteAdminRole);
         var searchSummaries = model.Select(item =>
         {
             var t = item.Filter;
@@ -320,7 +320,7 @@ public class SearchesController : ContentController
 
     private void Authenticate(string user)
     {
-        if (!User.IsInRole("dbAdmin") && !string.Equals(
+        if (!User.IsInRole(DanceMusicCoreService.SiteAdminRole) && !string.Equals(
                 user, UserName, StringComparison.OrdinalIgnoreCase))
         {
             throw new AuthenticationException();

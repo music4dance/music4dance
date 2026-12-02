@@ -1,7 +1,7 @@
 import { test } from "@playwright/test";
 
 // Deferred out of the first round (see architecture/dev-testing/playwright-e2e-testing.md's
-// Coverage Plan): PlayListController's Create/Update actions are [Authorize(Roles = "dbAdmin")] and
+// Coverage Plan): PlayListController's Create/Update actions are [Authorize(Roles = SiteAdminRole)] and
 // every playlist-mutating path (BulkCreateTopN, UpdateSpotifyFromSearch, etc.) calls
 // SpotifyAuthorization() and MusicServiceManager against a real Spotify playlist - there's no
 // user-facing "add these search results to a playlist" flow for an ordinary account, seeded or

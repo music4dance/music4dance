@@ -29,8 +29,8 @@ public class PartnerKeysController(
     : DanceMusicController(context, userManager, searchService, danceStatsManager, configuration,
         fileProvider, backgroundTaskQueue, featureManager, logger, serviceHealth)
 {
-    private const string AdminRole = "dbAdmin";
-    private const string DeveloperOrAdmin = "partnerDeveloper,dbAdmin";
+    private const string AdminRole = DanceMusicCoreService.SiteAdminRole;
+    private const string DeveloperOrAdmin = "partnerDeveloper," + DanceMusicCoreService.SiteAdminRole;
 
     //
     // GET: /PartnerKeys

@@ -12,8 +12,7 @@ feature (the artist index work used this). What each action does is described in
 
 ## Prerequisites / access
 
-- `showDiagnostics` to view snapshots.
-- `dbAdmin` to force a GC or create, download or delete dumps.
+- `siteAdmin`, to view snapshots, force a GC, and create, download or delete dumps.
 - To analyze a dump: `dotnet-dump analyze` (`dotnet tool install -g dotnet-dump`), or Visual
   Studio / WinDbg.
 

@@ -77,7 +77,7 @@ export const model = {
       logins: [],
     },
   ],
-  allRoles: ["dbAdmin", "premium", "trial"],
+  allRoles: ["siteAdmin", "premium", "trial"],
   services: [
     { cid: "S", name: "Spotify" },
     { cid: "A", name: "Amazon" },

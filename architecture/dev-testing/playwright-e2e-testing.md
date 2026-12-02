@@ -303,7 +303,7 @@ much cheaper to write and run) continue to carry the depth.
 | Spec                        | Exercises                                                                                                                   | Why it earns a slot                                                                                                                                                             |
 | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `smoke.spec.ts`               | Home page loads; `PageFrame` chrome (nav, footer) present; dance index lists dances; a dance-details page renders           | Cheapest possible regression guard for "the app boots and serves real HTML/JS" — exactly the class of bug the `wwwroot/vclient` 500 and the missing `Vite:Server` config were    |
-| `auth.spec.ts`                | Login as each of the three seeded tiers (admin/editor/tester); role-gated UI is visible/absent correctly (e.g., `dbAdmin`-only buttons in `SongCore.vue`) | Proves the seeded-user story (L1d) actually gates the UI the way the design intends, not just that the accounts exist                                                          |
+| `auth.spec.ts`                | Login as each of the three seeded tiers (admin/editor/tester); role-gated UI is visible/absent correctly (e.g., `siteAdmin`-only buttons in `SongCore.vue`) | Proves the seeded-user story (L1d) actually gates the UI the way the design intends, not just that the accounts exist                                                          |
 | `search-and-browse.spec.ts`   | Filter the song list by dance + tempo range, sort by title, page through results                                            | Directly regression-tests L1f (`SongIndexLocal.Search`) through its real caller (`SongSearch.Search()`), the one path this whole environment previously couldn't exercise at all |
 | `voting.spec.ts`              | As the plain tester, cast a dance-rating vote on a song; verify the displayed total changes, and that after a reload the vote still reads as tester's own; undo via "Undo My Changes" | Core site purpose — matching music to dances is driven by these votes; also the plain-tier account's reason for existing (L1d)                                                 |
 | `likes.spec.ts`               | As the plain tester, like a song then move it to the blocked list, reloading after each save to check the like still reads as tester's own; undo via "Undo My Changes" | Favorites/blocked lists are the core engaged-user feature; the reloads guard the private-account own-history case (see [user-name-visibility](../users-admin/user-name-visibility.md)) |
@@ -364,7 +364,7 @@ ids** queues the pair. Three things to know:
 
 **`playlist.spec.ts` was dropped from this table** (folded into the non-goals below) once
 `PlayListController` was actually read: `Create`/`Update`/`BulkCreate*` are all
-`[Authorize(Roles = "dbAdmin")]`, and every mutating path calls `SpotifyAuthorization()` and
+`[Authorize(Roles = SiteAdminRole)]`, and every mutating path calls `SpotifyAuthorization()` and
 `MusicServiceManager` against a **real** Spotify playlist — there's no user-facing "add these
 search results to a playlist" flow for an ordinary account at all, seeded or otherwise. The
 seeded accounts have no Spotify identity to authorize with, so this was never testable here
@@ -375,7 +375,7 @@ services" below, the Tier 1 table just hadn't caught up to that yet.
 
 - **Anything touching live third-party services** (Google/Facebook/Spotify OAuth,
   `MusicServiceManager`'s enrichment path, **playlist creation/update** — `PlayListController`
-  is `dbAdmin`-only and every mutating action authorizes against a real Spotify playlist).
+  is `siteAdmin`-only and every mutating action authorizes against a real Spotify playlist).
   Already called out as a known non-goal of the sandbox itself
   (contributor-test-environments.md L1e) — no local server work makes this testable, and it
   shouldn't be worked around with real credentials in CI. `AddSpotifyWithResilience`'s
@@ -419,7 +419,7 @@ add them opportunistically when someone is already touching that area, not as a 
 
 ## Related Documents
 
-- [ci-cd-and-release](../infrastructure/ci-cd-and-release.md) � where the E2E workflow sits among the other GitHub checks
+- [ci-cd-and-release](../infrastructure/ci-cd-and-release.md) — where the E2E workflow sits among the other GitHub checks
 - [contributor-test-environments.md](contributor-test-environments.md) — `m4d.Sandbox`, seeded
   users, and `SongIndexLocal` search/filter/sort (L1f), all treated as prerequisites here
 - [testing-patterns.md](testing-patterns.md) — serialized song format used by the sandbox's own

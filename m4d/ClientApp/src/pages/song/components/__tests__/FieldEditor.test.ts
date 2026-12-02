@@ -31,32 +31,32 @@ function canEditWith(
 
 describe("FieldEditor permissions", () => {
   it("accepts any one of several roles", () => {
-    const roles = ["dbAdmin", "canEdit"];
+    const roles = ["siteAdmin", "canEdit"];
     expect(canEditWith({ roles }, ["canEdit"])).toBe(true);
-    expect(canEditWith({ roles }, ["dbAdmin"])).toBe(true);
+    expect(canEditWith({ roles }, ["siteAdmin"])).toBe(true);
     expect(canEditWith({ roles }, ["canTag"])).toBe(false);
     expect(canEditWith({ roles }, [])).toBe(false);
   });
 
   it("still honours a single role", () => {
-    expect(canEditWith({ role: "dbAdmin" }, ["dbAdmin"])).toBe(true);
-    expect(canEditWith({ role: "dbAdmin" }, ["canEdit"])).toBe(false);
+    expect(canEditWith({ role: "siteAdmin" }, ["siteAdmin"])).toBe(true);
+    expect(canEditWith({ role: "siteAdmin" }, ["canEdit"])).toBe(false);
   });
 
   it("lets the song's creator edit whatever their roles", () => {
-    expect(canEditWith({ role: "dbAdmin", isCreator: true }, [])).toBe(true);
+    expect(canEditWith({ role: "siteAdmin", isCreator: true }, [])).toBe(true);
   });
 
   it("denies everyone when no role is named", () => {
-    expect(canEditWith({}, ["dbAdmin", "canEdit"])).toBe(false);
+    expect(canEditWith({}, ["siteAdmin", "canEdit"])).toBe(false);
   });
 });
 
 describe("FieldEditor alternatives", () => {
   const mountWith = (props: Record<string, unknown>) => {
-    setRoles(["dbAdmin"]);
+    setRoles(["siteAdmin"]);
     return mount(FieldEditor, {
-      props: { name: "Title", value: "Song", role: "dbAdmin", editing: true, ...props },
+      props: { name: "Title", value: "Song", role: "siteAdmin", editing: true, ...props },
     });
   };
   const offered = (wrapper: ReturnType<typeof mountWith>) =>

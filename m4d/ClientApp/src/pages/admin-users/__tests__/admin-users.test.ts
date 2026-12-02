@@ -52,7 +52,7 @@ describe("admin-users page", () => {
     test("role counts are shown", () => {
       // Only alice has 'premium' role
       expect(wrapper.text()).toContain("premium: 1");
-      expect(wrapper.text()).toContain("dbAdmin: 0");
+      expect(wrapper.text()).toContain("siteAdmin: 0");
     });
 
     test("login provider counts are shown", () => {
@@ -107,7 +107,7 @@ describe("admin-users page", () => {
 
     test("checking a role no one in the default view has hides everyone", async () => {
       const wrapper = loadTestPage(App, model);
-      await findRoleCheckbox(wrapper, "dbAdmin").setValue(true);
+      await findRoleCheckbox(wrapper, "siteAdmin").setValue(true);
       const rows = wrapper.find("#users-table").findAll("tbody tr");
       expect(rows.length).toBe(0);
     });

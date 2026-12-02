@@ -1,5 +1,7 @@
 ﻿using m4d.Controllers;
 
+using m4dModels;
+
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -59,6 +61,33 @@ public class AdminControllerAuthorizationTests
         Assert.IsNull(action.GetCustomAttribute<HttpGetAttribute>(), $"{name} must not accept GET");
         Assert.IsNotNull(action.GetCustomAttribute<ValidateAntiForgeryTokenAttribute>(),
             $"{name} must validate the antiforgery token");
+    }
+
+    /// <summary>
+    /// dbAdmin and showDiagnostics were merged into siteAdmin. They only stay in the database so a
+    /// rollback to the previous build works, and will be removed, so an [Authorize] that still
+    /// names one would eventually lock everyone out of that action.
+    /// </summary>
+    [TestMethod]
+    public void NoAuthorizeNamesARetiredRole()
+    {
+        var types = typeof(AdminController).Assembly.GetTypes()
+            .Where(t => typeof(ControllerBase).IsAssignableFrom(t)
+                || typeof(Microsoft.AspNetCore.Mvc.RazorPages.PageModel).IsAssignableFrom(t))
+            .ToList();
+        Assert.IsTrue(types.Count > 10, "Found no controllers to check");
+
+        var offenders = types
+            .SelectMany(t => new MemberInfo[] { t }.Concat(
+                t.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly)))
+            .SelectMany(m => m.GetCustomAttributes<AuthorizeAttribute>()
+                .Where(a => (a.Roles ?? "").Split(',').Select(r => r.Trim())
+                    .Any(r => DanceMusicCoreService.RetiredAdminRoles.Contains(r)))
+                .Select(_ => m is Type t ? t.Name : $"{m.DeclaringType!.Name}.{m.Name}"))
+            .Distinct()
+            .ToList();
+
+        Assert.AreEqual(0, offenders.Count, $"[Authorize] names a retired role: {string.Join(", ", offenders)}");
     }
 
     [TestMethod]

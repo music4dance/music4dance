@@ -7,7 +7,7 @@
 ViewBag.BreadCrumbs = BreadCrumbItem.BuildAdminTrail(ViewBag.Title);
 }
 
-@if (User.IsInRole("dbAdmin"))
+@if (User.IsInRole(DanceMusicCoreService.SiteAdminRole))
 {
     <h2>Current Index = @ViewBag.SearchIdx</h2>
 

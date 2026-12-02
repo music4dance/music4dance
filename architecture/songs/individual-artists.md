@@ -404,9 +404,9 @@ is linked whole as 101 Strings Orchestra.
 Matching is plain substring, longest-first is *not* applied, so a short name processed early can
 land inside a longer word (`Sam` inside `Samantha`). Rare and cosmetic.
 
-`ArtistsEditor.vue` lets `dbAdmin`, `canEdit` or the song's creator correct the list as tags, with
+`ArtistsEditor.vue` lets `siteAdmin`, `canEdit` or the song's creator correct the list as tags, with
 **Reset to automatic** (hand it back to the splitter) and **Don't split** (collapse to the credit).
-The credit itself is editable by the same set; the title remains `dbAdmin`-only.
+The credit itself is editable by the same set; the title remains `siteAdmin`-only.
 
 These are UI gates. The song PATCH endpoint is `[Authorize]` with no per-field role check, as it has
 always been — history and attribution are the safety net.

@@ -101,7 +101,7 @@ first used.
 
 The JSON defines what dances exist. The `Dances` table (`m4dModels/Dance.cs`, `DanceCore`) only
 stores editable content for each ID: `Description`, `Modified`, and `DanceLinks` (external
-links for the dance). Editors with the `dbAdmin` role update it through
+links for the dance). Editors with the `siteAdmin` role update it through
 `PATCH api/dances/{id}` (`DancesController.Patch` → `DanceMusicCoreService.EditDance`), which
 then calls `DanceStatsManager.ReloadDances` to copy the new text into the in-memory stats.
 

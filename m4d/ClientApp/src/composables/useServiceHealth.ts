@@ -5,7 +5,7 @@ export interface ServiceHealthStatus {
   name: string;
   status: "healthy" | "degraded" | "unavailable" | "unknown";
   lastChecked: string;
-  // The server sends these four as null unless the user has showDiagnostics.
+  // The server sends these four as null unless the user has siteAdmin.
   lastHealthy?: string | null;
   errorMessage?: string | null;
   responseTime?: number | null;
