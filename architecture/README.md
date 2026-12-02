@@ -177,6 +177,7 @@ into `runbooks/` as its area is consolidated.
 | Artist alias fix-up: optionally rewrite credits to the name `ArtistAliases` gives (folding into individual artists, artist pages and song-page links shipped 2026-11-22) | Proposed (optional) | [plans/artist-alias-fixup](plans/artist-alias-fixup.md) |
 | Shared-id ownership: give each shared id to the song it belongs to | Partially implemented: Sort out ids (per card and per page) shipped 2026-11; bulk task, bad-id report and telling a missing track from a failed lookup next | [plans/shared-id-ownership](plans/shared-id-ownership.md) |
 | Dance family voting next steps | Proposed | [plans/dance-family-voting-next](plans/dance-family-voting-next.md) |
+| Admin section reorganization: `showDiagnostics` and `dbAdmin` merged into one `siteAdmin` role, six sections driven by one shared nav list (expandable menu, nested index), Diagnostics split into pages, Initialization and Cleanup and Uploads and Backups split up, legacy tasks, merge candidates and tail/delta backups removed, state-changing GETs made POSTs | Proposed | [plans/admin-section-reorganization](plans/admin-section-reorganization.md) |
 | Update message beyond one App Service plan (App Config / Blob) | Partially implemented: persisted, shared file within a plan shipped 2026-10-25 | [plans/persistent-update-message](plans/persistent-update-message.md) |
 
 ## Coverage gaps

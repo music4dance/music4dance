@@ -1,0 +1,539 @@
+# Admin Section Reorganization
+
+**Type:** Plan
+**Status:** Proposed
+**Last verified:** 2026-12-01
+**Code:** `m4d/Views/Admin/Index.cshtml`, `m4d/ClientApp/src/components/MainMenu.vue`, `m4d/Controllers/AdminController.cs`, `m4d/Views/Admin/Diagnostics.cshtml`, `m4d/Views/Admin/InitializationTasks.cshtml`, `m4d/Views/Admin/UploadBackup.cshtml`
+
+The admin area has grown one link at a time. It now has 15 top-level entries, a menu and an index
+that list different things, a 925-line Diagnostics page, and two grab-bag pages ("Initialization
+and Cleanup" and "Uploads and Backups") that mix current tools with dead and broken ones from
+before songs moved into the search index. This plan groups the admin area into six sections,
+drives the menu and the index from one shared list, splits Diagnostics into pages, and removes
+the legacy tools along with the code behind them.
+
+## Goals
+
+1. **One list of admin pages.** The menu and the index can't drift apart again.
+2. **Two levels.** Sections with pages under them: expandable groups in the menu, a nested list
+   on the index.
+3. **Diagnostics becomes a section.** Its separate concerns get their own pages, and Ranked
+   Search moves in with them.
+4. **Every page has an obvious home.** Initialization and Cleanup and Uploads and Backups are
+   split up by what each tool actually does.
+5. **Remove what we don't use.** The old Tasks list, the title-based Merging list, the tail and
+   delta backups, the per-customer upload presets, dead links and no-op actions all go, along with
+   the code behind them.
+6. **One admin role.** `showDiagnostics` and `dbAdmin` are held by the same people (the site
+   owner and their aliases), so they become one role, `siteAdmin`.
+7. **Tighten as we go.** Actions that change state become POSTs.
+
+Non-goals: rewriting the Razor admin pages in Vue (the existing Vue admin pages stay as they
+are), and changing the filter-driven batch tools in the song list's admin footer
+(`AdminFooter.vue`). Those stay where they are, because they act on the current search.
+
+## What's wrong today
+
+### The menu and the index have drifted
+
+`Index.cshtml` and the Admin dropdown in `MainMenu.vue` both carry a "keep in sync" comment, and
+they've drifted anyway:
+
+| Entry | Index | Menu |
+| --- | --- | --- |
+| Ranked Search (#457) | yes | **missing** |
+| Partner API Unmatched Tracks (#452) | yes | **missing** |
+| Raw Search | **missing** | yes |
+| Tags | `/Admin/Tags` (a page of 5 links) | `/Tag/List` |
+| Partner API keys (`/PartnerKeys`), Playlist Statistics | reachable only from inside other pages | same |
+
+The index also shows its first block to `showDiagnostics` and the rest to `dbAdmin`, while the
+menu shows everything, but only to `dbAdmin` (`MenuContext.isAdmin`).
+
+### Diagnostics is several pages in one
+
+`Diagnostics.cshtml` (925 lines) holds environment info, credential expiry, memory and GC,
+memory dumps, logging controls, feature flags, diagnostic counters, song lookup forms ("History",
+"Songs Modified By", "ListSongs"), the active search index switch, tag duplicates, rate limiting,
+crawler throttle, Meta short-circuits, authentication security, the 4xx table and bot stats.
+Every memory action (`ForceGarbageCollection`, `CreateMemoryDump`, `ResetAdmin`,
+`DumpCleanupCount`) re-renders the whole page, so each one runs all of the security tracker
+queries again.
+
+### Initialization and Cleanup is a grab bag
+
+| Block | What it actually is | Problem |
+| --- | --- | --- |
+| Search Indexing | Per-index operations (reset, reload all songs, add missing fields, update to the next version), Artists field status, individual-artists and seasonal-cleanup batch jobs | Index operations mixed with catalog data fixes |
+| Initialization Tasks | Reload song stats and dances, export fallbacks, update sitemap | Site operations |
+| Update Warning, Test Keys | Site operations | |
+| Clean Up | A "Cleanup Properties" link to `/Admin/CleanupProperties` | **Dead link**: no such action. The working version is Clean > Properties in the song list's admin footer (`Song/BatchCleanupProperties`). |
+| Merging | Four title-based Merge Candidates levels, Finish Merge Session, AutoMerge | Replaced by the shared-id review queue (#381) and the simple-merge editor (#383) |
+| Merge Songs | A form with two hard-coded song GUIDs | Left-over scratch form |
+| Old Tasks | `RestoreDatabase` (migrate and seed) and `Reseed` | Startup already applies migrations and runs `SeedData` (`M4dApplicationExtensions`). The private `RestoreDb` is still needed by `ReloadDatabase`'s Reload mode. |
+
+### Uploads and Backups carries pre-index leftovers
+
+See [data-layer § Admin backup files](../infrastructure/data-layer.md#admin-backup-files) for
+the full table. In short:
+
+| Link | State |
+| --- | --- |
+| Backup the Database; Users / Dances / Tags / Playlists / Searches | **Used.** The partial backups write the same `backup-YYYY-MM-DD.txt` file name as the full one, so a partial backup can be mistaken for a full one. |
+| Backup – No Songs; Backup (with lookup history) | Same output as the full backup. Songs haven't been in SQL since 2016, and `useLookupHistory` only changes the file name. |
+| Backup tail (150, 500, today, yesterday & today) | **Broken.** `SerializeSongs` is called without `await`, so the song section is a `Task` type name, and the playlist section is actually tags. |
+| Backup Index | **Used** |
+| Backup Index tail (150, yesterday & today) | `IndexBackup` ignores `count` and `from`, so these produce full backups |
+| Export to CSV | Customer-style full CSV. Keep. |
+| Backup Delta | **Broken, and obsolete.** Added in 2016: you upload a list of song ids you already have, and it returns every song *not* in that list. It existed to bring a local SQL copy up to date before songs moved to the index. It still reads songs from SQL, the form posts `FileUpload` while the action takes `file`, and the call isn't awaited. |
+| Reload the Database (Reload / Update / Admin) | **Used** (`reload-local-data` skill) |
+| Reload / Update the Index | **Used** (`reload-local-data` skill). The target indexes are three hard-coded submit buttons instead of `GetAvailableIds()`. |
+| Clone the Index | Index operation, not a backup |
+| Load Usage Data (non-production) | Used occasionally. Keep. |
+| Fixup User | One-off repair for the username-reuse bug (Azure DevOps PR 537, 2025-01) |
+| Upload Catalog presets: Ithaca, DWTS (hard-coded "Season 20 / Episode 5" tags), Paul, Rhett | Per-customer presets for one-time imports |
+
+### Other dead or invisible tools
+
+- `FlushTelemetry`: a no-op, and nothing links to it.
+- `AzureFacets` (the "Azure Tags" links on `/Admin/Tags`): writes the facets at `Information`
+  level, and the app's file logs keep only `Warning` and above, so in production the output goes
+  nowhere.
+- `DumpCleanupCount`: writes `Song.s_cleanupCounts` to `Trace`, which also goes nowhere in
+  production. `DiagnosticCounters` already exists for exactly this.
+- Diagnostics still shows the stale `Configuration:Registration:CaptchaEnabled` key (flagged in
+  [configuration-and-feature-flags](../infrastructure/configuration-and-feature-flags.md)).
+
+### Roles and HTTP verbs are inconsistent
+
+- Two roles, `showDiagnostics` and `dbAdmin`, gate the admin area, but the same accounts hold
+  both. The split only creates mismatches: the index shows part of its list to `showDiagnostics`,
+  the menu shows only to `dbAdmin`, and a few `showDiagnostics` actions are more dangerous than
+  some `dbAdmin` ones.
+- These `GET` actions change state: `ResetSearchIdx` (empties an index, and needs only
+  `showDiagnostics`), `UpdateSearchIdx`, `CloneIdx`, `ClearSongCache`, `ReloadDances`,
+  `UpdateSitemap`, `ResetAdmin`, `RestoreDatabase`, `Reseed`, `AzureFacets`, `DumpCleanupCount`
+  and `ExpireMySpotifyConnection`.
+- `BackupDatabase` and `IndexBackup` need only `showDiagnostics`, but the user section contains
+  password hashes, security stamps and emails (flagged in
+  [contributor-test-environments](../dev-testing/contributor-test-environments.md)).
+
+### AdminController is 2,735 lines
+
+It holds commands, catalog uploads, backups, search index operations, diagnostics, the Spotify
+service account and the batch jobs, all in one file.
+
+## Proposed hierarchy
+
+Six sections. Every existing URL that something outside the admin pages depends on is kept (see
+[Things that depend on admin URLs](#things-that-depend-on-admin-urls)). New pages are marked
+**new**, and pages carved out of an existing one are marked **split**.
+
+```text
+Admin (/Admin)
+|
++-- Users & Activity
+|   +-- Users                         /ApplicationUsers
+|   +-- Activity Log                  /ActivityLog
+|   +-- Usage Log                     /UsageLog
+|   +-- Saved Searches (all users)    /Searches?user=all&showDetails=true
+|
++-- Songs & Tags
+|   +-- All Songs                     /Song/FilterSearch?filter=Advanced----------3
+|   +-- Admin Search                  /Admin/AdminSearch            (modify/refresh by editor and dates)
+|   +-- Raw Search                    /Song/RawSearchForm
+|   +-- Song Lookup            new    /Admin/SongLookup             (recently modified/created, songs by editor, list from id file)
+|   +-- Shared Song Ids               /SharedIds
+|   +-- Catalog Jobs           split  /Admin/CatalogJobs            (individual artists, seasonal tag cleanup)
+|   +-- Upload Catalog                /Admin/UploadCatalog          (generic, Album, DWTS)
+|   +-- Export Songs to CSV           /Admin/ExportCsv
+|   +-- Tags                          /Tag/List                     (+ tag duplicates, cleanup, index facets)
+|
++-- Playlists & Music Services
+|   +-- Playlists                     /PlayList
+|   +-- Playlist Statistics           /PlayList/Statistics
+|   +-- Spotify Service Account       /Admin/SpotifyServiceAccount
+|
++-- Partner API
+|   +-- Clients                       /PartnerKeys/Clients          (per-client Usage from here)
+|   +-- Unmatched Tracks              /PartnerKeys/Unmatched
+|   +-- My Keys                       /PartnerKeys
+|
++-- Site & Data
+|   +-- Site Operations        split  /Admin/Operations             (was InitializationTasks)
+|   +-- Search Index           split  /Admin/SearchIndex
+|   +-- Backup & Restore       split  /Admin/Backups                (was UploadBackup)
+|
++-- Diagnostics
+    +-- Overview               split  /Admin/Diagnostics
+    +-- Traffic & Security     split  /Admin/Traffic
+    +-- HTTP 4xx Errors        split  /Admin/Http4xx
+    +-- Memory                 split  /Admin/Memory
+    +-- Logging                split  /Admin/Logging
+    +-- Ranked Search                 /Admin/RankedSearch
+```
+
+Why these groupings:
+
+- **Songs & Tags** holds everything that looks at or changes catalog content. The index-wide
+  data fixes (individual artists, seasonal cleanup) move here from the Search Indexing block:
+  they're song edits that happen to run over a whole index, not index maintenance. Export to CSV
+  is a catalog export, not a backup you'd restore, so it's here too. Tags is small enough to be
+  one entry here instead of its own section.
+- **Site & Data** holds the three pages that act on the running site or its stores as a whole.
+  Search Index gets its own page because it's the thing you check before and after every schema
+  rollout (see [search-index-breaking-migration](../runbooks/search-index-breaking-migration.md)).
+- **Diagnostics** is read-mostly. It's where you look when something's wrong. Ranked Search is
+  mostly a cache inspector (what each ranked list holds, when it was built, and a Clear button),
+  so it belongs here.
+- **Partner API** stays separate from Playlists & Music Services because it has its own users
+  (partner developers) and its own page conventions.
+
+### What goes on each split page
+
+Every page below requires `siteAdmin` (see [Roles and verbs](#roles-and-verbs)).
+
+#### Site Operations (`/Admin/Operations`)
+
+- Update warning banner (`UpdateWarning`, persisted or not)
+- Reload song stats (from the store, or from the file), Reload dances
+- Export fallbacks, Update sitemap
+- Test keys toggle
+- Current admin task status (`AdminStatus`) and Reset Admin
+
+#### Search Index (`/Admin/SearchIndex`)
+
+- A table with one row per available index: name, whether it's the active one, code and config
+  version, Artists field present or absent, coverage, and the schema-cache refresh time
+- Per-row actions: Make active (`SetSearchIdx`, moved from Diagnostics), Reset, Reload all songs,
+  Add missing fields, Clone from the default index (moved from Backups)
+- Update `{default}` to `{next}` when a next version exists
+- The `ArtistIndex` feature flag state
+
+**Backup & Restore** (`/Admin/Backups`); see [Backups](#backups) below.
+
+#### Catalog Jobs (`/Admin/CatalogJobs`)
+
+- An index picker (default: the active index), then Individual artists (Report / Apply /
+  ApplyChanged) and Seasonal tag cleanup (Report / Apply)
+- A note linking to All Songs that explains the filter-driven batch tools (Clean, Update,
+  Multi-Edit) live in the song list's admin footer and act on the current search
+
+#### Song Lookup (`/Admin/SongLookup`)
+
+- Songs sorted by modified date, songs sorted by created date
+- Songs modified by a user (`Song/FilterUser`)
+- List songs from an uploaded id file (`Song/List`)
+
+#### Tags (`/Tag/List`, the existing page, extended)
+
+- Tag duplicates (`TagManager.Duplicates`), moved from Diagnostics
+- A link to the public tag cloud (`/Tag`), which replaces the `/Admin/Tags` page of links
+- **Index facets**: three buttons (Dances, Song tags, Dance tags) that open `/Tag/Facets?set=…`, a
+  read-only page that runs `SongIndex.GetTagFacets` and shows each category as a table of tag and
+  count (top 100). The facet sets are the three the `/Admin/Tags` links use today. Each request
+  is a search query, so the facets load on demand rather than every time the Tag List opens.
+
+#### Diagnostics Overview (`/Admin/Diagnostics`)
+
+- Start time and uptime, environment, build flavor, App Configuration sentinel
+- Expiring credentials
+- Feature flags
+- Diagnostic counters (with the old `Song` cleanup counts folded in), music service call counters
+- Search index summary: `Enviroment`, `Active Index`, and the code and config versions, with a
+  link to Search Index. **The `reload-local-data` script scrapes these labels.** Keep them
+  verbatim, or update the script in the same PR.
+- An "at a glance" row that links to each sub-page: 4xx count in the last hour, rate-limited
+  requests in the last hour, failed sign-ins in the last hour, working set
+- Test hooks: Throw an exception, Expire my Spotify connection
+
+**Traffic & Security** (`/Admin/Traffic`): rate limiting (by hour, top IPs, linking to
+`RateLimitIpDetail`), crawler throttle, Meta short-circuits, authentication security, bot stats.
+
+**HTTP 4xx Errors** (`/Admin/Http4xx`): the filterable table and the CSV export
+(`Http4xxExportCsv` keeps its URL).
+
+**Memory** (`/Admin/Memory`): GC snapshot, force GC, memory dumps (create, download, delete). The
+memory actions redirect back here instead of re-rendering the whole Diagnostics page.
+
+**Logging** (`/Admin/Logging`): current level, set level, emit a test log at each level.
+
+## Navigation: one source for the menu and the index
+
+Add `m4d/ClientApp/src/config/adminNav.ts`, a typed tree:
+
+```ts
+export interface AdminNavItem {
+  title: string;
+  href: string;
+  description?: string; // shown on the index, not in the menu
+}
+export interface AdminNavSection {
+  key: string; // "diagnostics"
+  title: string;
+  items: AdminNavItem[];
+}
+export const adminNav: AdminNavSection[] = [ ... ];
+```
+
+- **Menu** (`MainMenu.vue`): the Admin dropdown renders "Admin index" followed by one collapsible
+  header per section. Clicking a header expands it in place (accordion: one section open at a
+  time) and doesn't close the dropdown (`auto-close="outside"`). The open section is remembered in
+  `sessionStorage`. On the page you're on, its section starts open. This works the same in the
+  collapsed mobile navbar.
+
+  ```text
+  Admin v
+  +--------------------------------+
+  | Admin index                    |
+  | > Users & Activity             |
+  | > Songs & Tags                 |
+  | > Playlists & Music Services   |
+  | > Partner API                  |
+  | > Site & Data                  |
+  | v Diagnostics                  |
+  |     Overview                   |
+  |     Traffic & Security         |
+  |     HTTP 4xx Errors            |
+  |     Memory                     |
+  |     Logging                    |
+  |     Ranked Search              |
+  +--------------------------------+
+  ```
+
+- **Index** (`/Admin`): becomes a small Vue page app (`src/pages/admin-index/`, wrapped in
+  `PageFrame`) that renders the same tree as a nested list, with each item's description. With one
+  admin role there's nothing to filter: whoever can open `/Admin` can open everything it lists.
+  The `[Authorize]` attributes still decide access.
+- **Menu visibility**: the Admin dropdown is shown when `MenuContext.isAdmin`, which checks for
+  `siteAdmin`.
+- **Breadcrumbs**: add `BreadCrumbItem.BuildAdminTrail(title, sectionTitle)` so every admin page
+  shows Home > Admin > Section > Page. The section crumb links to `/Admin#<key>`, where the index
+  renders an anchor per section.
+- **Drift guard**: a Vitest test that checks every `adminNav` href is unique and every section has
+  items, and that the menu renders every item for a `dbAdmin` context. Optionally, a server test
+  that reflects over the admin controllers' parameterless `GET` page actions and checks that each
+  one either appears in `adminNav.ts` or is on an explicit "not a page" allow-list. That makes
+  "added to the index but not the menu" fail CI instead of being found later.
+- Replace the two "keep in sync" comments with a pointer to `adminNav.ts`.
+
+## Backups
+
+The Backup & Restore page keeps what's used and drops the rest.
+
+### Back up
+
+- Back up the database: users, dances, tags, playlists and searches. `backup-YYYY-MM-DD.txt`.
+- Back up one table: Users, Dances, Tags, Playlists or Searches. These are still useful for
+  pulling one table, for example searches to debug [#329](https://github.com/music4dance/music4dance/issues/329).
+  The file is named after the table, `backup-YYYY-MM-DD-users.txt`, so it can't be mistaken for a
+  full backup. Take the sections as one `tables` parameter
+  (`?tables=users,playlists`) instead of five negated booleans.
+- Back up the index: `index-YYYY-MM-DD.txt`, with an index picker (`IndexBackup` already takes
+  `name`).
+
+### Restore
+
+- Reload the database from a backup file, with the three modes explained inline: Reload (wipe and
+  load), Update (incremental), Admin (incremental, with songs applied through `AdminEditSong`).
+- Load an index from a backup file: a target index picker built from `GetAvailableIds()`, and a
+  "Reset the index first" checkbox in place of the two near-identical forms. Ask for confirmation
+  when the target is the production index.
+- Load usage data (non-production only, unchanged).
+
+### Removed
+
+- Backup – No Songs, Backup with lookup history (`songs` and `useLookupHistory` parameters, and
+  the commented-out DBKILL song block)
+- The four Backup tail links and the `BackupTail` action
+- The two index "tail" links
+- Backup Delta and the `BackupDelta` action
+- Fixup User: the form, `AdminController.FixupUser` and `SongIndex.FixupUser`. It took an index
+  backup and a user name, found the edit blocks that user made in the backup, and in the live
+  index put that name back on the matching edit blocks (matched by timestamp). It was a one-off
+  repair for the username-reuse bug (2025-01) and has latent bugs: it dereferences a song that
+  isn't in the live index, indexes at -2 when no timestamp matches, has the wrong stop condition,
+  and reports only through `Trace`. Recover it from git history if a similar repair is ever
+  needed.
+- Clone moves to Search Index
+- Catalog uploads and Export to CSV move to Songs & Tags
+
+`ReloadDatabase`'s Reload mode still parses a song section it never saves (see
+[data-layer § Future improvements](../infrastructure/data-layer.md#future-improvements)). That's
+left as is.
+
+`DanceMusicService.SerializeSongs` has no callers once `BackupTail` and `BackupDelta` are gone,
+so it goes too. The `from` overloads of `SerializeUsers`, `SerializeDances` and `SerializeTags`
+lose their only caller. `SerializeSearches(from:)` has tests (`SearchesTests`), so check whether
+anything else relies on it before removing it.
+
+**Upload Catalog**: keep the generic form, Upload Album and the DWTS preset. Drop the Ithaca,
+Paul and Rhett presets. The DWTS preset hard-codes `Episode 5` and `Season 20` in its tags, so
+each import means editing them. Have the preset fill in only the fixed tags
+(`United States:Other|DWTS:Other`) and add Season and Episode fields to the form that become the
+`Season N:Other` and `Episode N:Other` tags, built with the tag classes rather than by string
+concatenation. Keep the presets as a small named list in the controller instead of hand-built
+links in the view.
+
+## Removals
+
+| Remove | Code that goes with it | Notes |
+| --- | --- | --- |
+| Old Tasks: Restore the Database, Rerun seed function | `RestoreDatabase` and `Reseed` actions | Startup migrates and seeds. Keep the private `RestoreDb` for `ReloadDatabase`. |
+| Merging list, Finish Merge Session, AutoMerge | Everything listed in the local draft `local/issue-legacy-merge-candidates.md`: `SongController.MergeCandidates` / `ClearMergeCache`, the `"MergeCandidates"` case in `SongFilter.VueName`, `MergeManager` candidate clustering and auto-merge, `MergeCluster`, the candidate cache in `DanceMusicCoreService`, `MergeManagerTests` / `FilterLengthTests`, and the matching sections of [song-merge-algorithm](../songs/song-merge-algorithm.md) | Keep `SimpleMergeSongs`, the title normalization `MergeFromTitle` uses, and `.NoMerge` (the shared-id queue honors it). That draft said to wait until the shared-id merge batch had run. It has, and the editor has been in use since 2026-11. |
+| Merge Songs form with hard-coded GUIDs | View only | The Multi-Edit > Merge in the song list does this |
+| Cleanup Properties link | View only (it points at an action that doesn't exist) | |
+| `FlushTelemetry` | Action | No-op, nothing links to it |
+| `AzureFacets` and the `/Admin/Tags` page | Action and view. `SongIndex.GetTagFacets` stays. | Replaced by the index facets on the Tags page |
+| `DumpCleanupCount` | Action, `Song.DumpCleanupCount` | Fold `s_cleanupCounts` into `DiagnosticCounters`, so the counts appear on the Overview |
+| Stale `CaptchaEnabled` line on Diagnostics | View only | |
+| Backup leftovers | See [Backups](#backups) | |
+
+## Roles and verbs
+
+### One role: `siteAdmin`
+
+`showDiagnostics` and `dbAdmin` are held by the same accounts: the site owner and their aliases.
+Both become a single role, `siteAdmin`. `canEdit`, `canTag`, `premium`, `trial`, `beta`,
+`pseudoUser` and `partnerDeveloper` are given to other users and stay as they are.
+
+About 176 places in `m4d`, `m4dModels`, `m4d.Sandbox` and the client name one of the two roles.
+They fall into these groups:
+
+| Where | Today | After |
+| --- | --- | --- |
+| `[Authorize(Roles = "dbAdmin")]`, `[Authorize(Roles = "showDiagnostics")]` on controllers and API controllers | String literals (`DbaRole` and `DiagRole` are `static readonly`, so attributes can't use them) | `[Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]`, with `SiteAdminRole` declared `const` so attributes can use it. `PartnerKeysController`'s `AdminRole` and `DeveloperOrAdmin` constants point at it. |
+| `User.IsInRole(...)` in controllers and views (`SearchesController`, `ContentController`, `HealthController`, `Error.cshtml`, `HttpError.cshtml`, the account Manage page, `Tag/List`, the admin views) | Either role | `SiteAdminRole` |
+| `DanceMusicCoreService.Roles` (the list `SeedRoles` creates), `SeedAdminUser` | Both roles | `siteAdmin` only |
+| Client: `MenuContext.isAdmin`, `SongFooter.vue` (`showDiagnostics` or `beta`), `SongCore.vue` (`role="dbAdmin"`, `['dbAdmin', 'canEdit']`) | Literals | `"siteAdmin"`. Add a `MenuContext.isSiteAdmin` getter and use it instead of comparing strings in components. |
+| Tests: `TestHelpers.ts` roles, the authorization tests' role assertions, `admin-users` test model | Both roles | `siteAdmin` |
+| `m4d.Sandbox` seeded-user banner, e2e `fixtures/auth.ts` comment, the `reload-local-data` login error message | Both roles named | `siteAdmin` |
+
+The `showDiagnostics` query parameter on the Advanced Search page is unrelated (it shows form
+debug output) and stays.
+
+**Converting existing users.** Role claims live in the database and in sign-in cookies. Do the
+conversion in `SeedRoles`, which already runs at every startup:
+
+1. Create `siteAdmin` if it's missing.
+2. Add `siteAdmin` to every user who has `dbAdmin` or `showDiagnostics`.
+3. Remove those two roles from those users and delete the two roles.
+
+Each step is idempotent, so it costs nothing once it's done. Running it at startup, rather than
+as a one-off EF data migration, also converts a database that's just been reloaded from an older
+`backup-*.txt` file. The users section records role names, so a reload would otherwise bring
+the old roles back. For the same reason, map the two old names to `siteAdmin` in the user loader
+`ReloadDatabase` uses, so a reload works before the next restart.
+
+Cookies issued before the change still carry the old role names. The security stamp check
+refreshes them within its interval (30 minutes by default), and signing out and back in fixes
+it at once. Deploy, then sign in again on each alias.
+
+### Verbs
+
+- **Every state-changing action is a `POST`** with `[ValidateAntiForgeryToken]`, and a JavaScript
+  `confirm()` when it's destructive. That covers `ResetSearchIdx`, `UpdateSearchIdx`, `CloneIdx`,
+  `ClearSongCache`, `ReloadDances`, `UpdateSitemap`, `ResetAdmin`, `ClearRankedSearch` (already a
+  `POST`) and `ExpireMySpotifyConnection`.
+- `BackupDatabase` and `IndexBackup` stay `GET`, because they're downloads with no side effects
+  beyond writing the file.
+- `ClearCache` on `UsageLog` and `ApplicationUsers` becomes a `POST` while those pages are being
+  touched.
+
+Extend `AdminControllerAuthorizationTests` with the newly POST-only actions. Add a test that
+reflects over every controller and fails if any `[Authorize]` attribute still names `dbAdmin` or
+`showDiagnostics`.
+
+Out of scope, but worth a follow-up issue: the song list admin footer's Clean and Update entries
+are `GET` links that start batch jobs over the current filter (`Song/Batch*`). They should become
+`POST` forms too.
+
+## Code organization
+
+- Split `AdminController` into partial-class files, one per section:
+  `AdminController.Operations.cs`, `.SearchIndex.cs`, `.Backups.cs`, `.Catalog.cs` (uploads and
+  catalog jobs), `.Diagnostics.cs`, `.SpotifyServiceAccount.cs`. Using partial classes keeps every
+  URL, the authorization tests and the shared helpers (`StartAdminTask`, `FailAdminTask`,
+  `EnsureAppData`) unchanged. Splitting into separate controllers would change routes for no
+  real gain.
+- Views stay in `Views/Admin/`, one per page. Shared fragments (for example the index picker)
+  become partials.
+- Rename the actions whose names no longer describe their page: `InitializationTasks` becomes
+  `Operations` and `UploadBackup` becomes `Backups`. The old names stay as permanent redirects, so
+  bookmarks keep working.
+
+## Things that depend on admin URLs
+
+Update these in the same PR as the change that affects them:
+
+| Dependent | What it uses | Change |
+| --- | --- | --- |
+| `reload-local-data` skill and `reload-local-data.ps1` | `GET /Admin/UploadBackup` as a login check, with an error message that names `dbAdmin`; `POST /Admin/ReloadDatabase` and `/Admin/LoadIdx`; scrapes `Enviroment` and `Active Index` from `/Admin/Diagnostics` | Point the login check at `/Admin/Backups` (the redirect would also work) and name `siteAdmin` in the message. Keep the scraped labels, or move the scrape to `/Admin/SearchIndex`. If `LoadIdx` gets a `reset` checkbox, keep the `reset` form field name. |
+| Local databases (yours and contributors') | Users holding the old roles | Converted by `SeedRoles` at the next startup. Nothing to do by hand. |
+| `analyze-4xx` skill and the [triage-4xx](../runbooks/triage-4xx.md) runbook | `/Admin/Diagnostics` and `/Admin/Http4xxExportCsv` | Point to `/Admin/Http4xx`. The export URL doesn't change. |
+| Runbooks: [capture-memory-diagnostics](../runbooks/capture-memory-diagnostics.md), [respond-to-attack](../runbooks/respond-to-attack.md), [refresh-fallback-snapshots](../runbooks/refresh-fallback-snapshots.md), [search-index-breaking-migration](../runbooks/search-index-breaking-migration.md), [analyze-usage-logs](../runbooks/analyze-usage-logs.md), [renew-automapper-license](../runbooks/renew-automapper-license.md) | Page names and sections | Update the navigation steps |
+| Reference docs: [data-layer](../infrastructure/data-layer.md), [logging-and-diagnostics](../observability/logging-and-diagnostics.md), [bot-and-abuse-defense](../security/bot-and-abuse-defense.md), [configuration-and-feature-flags](../infrastructure/configuration-and-feature-flags.md), [service-resilience](../infrastructure/service-resilience.md), [custom-search-ranking](../search/custom-search-ranking.md), [song-merge-algorithm](../songs/song-merge-algorithm.md), [song-search-results](../search/song-search-results.md), [tag-system](../songs/tag-system.md), [payments-and-premium](../users-admin/payments-and-premium.md) | Page names, removed actions | Update. Fold the final hierarchy into [admin-pages](../users-admin/admin-pages.md). |
+| `AdminControllerAuthorizationTests`, `MainMenu.test.ts`, and every test that names a role | Action names, menu items, role names | Extend, and rename roles |
+| [contributor-test-environments](../dev-testing/contributor-test-environments.md), [contributor-setup](../dev-testing/contributor-setup.md), [playwright-e2e-testing](../dev-testing/playwright-e2e-testing.md), [account-management](../users-admin/account-management.md) | Role names, and the "`showDiagnostics` is a full-export role" finding | Rename. The finding becomes "`siteAdmin` can export the user table". |
+
+## Phasing
+
+Each phase is one PR that leaves the site working.
+
+1. **Role consolidation.** Add `siteAdmin`, convert users in `SeedRoles`, map the old names in
+   the backup loader, replace every reference, and add the no-old-roles test. This goes first,
+   because every later phase touches `[Authorize]` attributes and would otherwise need its own
+   role decisions. It's a wide but mechanical diff, so keep it on its own.
+2. **Navigation.** Add `adminNav.ts` with the six-section tree pointing at today's pages; build
+   the expandable menu and the Vue admin index; add the section breadcrumbs and the drift-guard
+   tests. This alone fixes the missing menu entries and the flat lists.
+3. **Removals.** Old Tasks, Merging and the legacy merge-candidate code, the scratch merge form,
+   the dead Cleanup Properties link, `FlushTelemetry`, `DumpCleanupCount` (into
+   `DiagnosticCounters`), the stale Captcha line, and `/Admin/Tags` with `AzureFacets` (replaced
+   by the index facets on the Tags page, plus tag duplicates moved there). This is the biggest
+   code deletion, and it's independent of the page splits.
+4. **Backups.** Simplify Backup & Restore (named partial backups, the `tables` parameter, the
+   index picker, the reset checkbox), remove tail, delta and Fixup User and the serializer
+   overloads they used, move Clone out, rename to `/Admin/Backups`, and update
+   `reload-local-data`.
+5. **Site & Data and Songs & Tags pages.** Split Initialization and Cleanup into Operations,
+   Search Index and Catalog Jobs; add Song Lookup; move the catalog uploads and Export to CSV;
+   trim the presets to generic, Album and DWTS, and add the DWTS season and episode fields.
+   Convert the state-changing `GET`s on these pages to `POST`s.
+6. **Diagnostics.** Split into Overview, Traffic & Security, HTTP 4xx, Memory and Logging; move
+   Ranked Search in; make the memory actions redirect to Memory; update `analyze-4xx` and the
+   runbooks.
+7. **Controller split.** Move `AdminController` into partial-class files. This is a pure move,
+   done last so the earlier diffs stay readable.
+
+Phases 3 and 4 can go in either order. Phases 5 and 6 depend on phase 2, which provides the
+section structure the new pages are linked from.
+
+## Decisions
+
+Settled 2026-12-01:
+
+- **Roles**: only the site owner and their aliases hold `showDiagnostics` and `dbAdmin`, so the two
+  are merged into `siteAdmin`.
+- **Upload Catalog presets**: DWTS is still used. Ithaca, Paul and Rhett go.
+- **Azure facets**: show them on the Tags page.
+- **ReloadDatabase Reload mode with a song section**: leave it as is.
+- **Export to CSV**: moves to Songs & Tags.
+- **Fixup User**: deleted (see [Backups](#backups)).
+
+No open questions remain.
+
+## Related
+
+- [admin-pages](../users-admin/admin-pages.md): the Vue admin index pages; the final hierarchy is
+  folded in here when this ships
+- [data-layer § Admin backup files](../infrastructure/data-layer.md#admin-backup-files): the
+  backup and restore actions and their known bugs
+- [song-merge-algorithm](../songs/song-merge-algorithm.md): the merge-candidate code removed in
+  phase 2
+- [shared-id-review](../songs/shared-id-review.md): what replaced title-based merge candidates
+- [logging-and-diagnostics](../observability/logging-and-diagnostics.md),
+  [bot-and-abuse-defense](../security/bot-and-abuse-defense.md): what the Diagnostics pages show
+- [contributor-test-environments](../dev-testing/contributor-test-environments.md): why the admin
+  role can't be handed to contributors (it can export the user table)
+- [account-management](../users-admin/account-management.md): roles and Identity
