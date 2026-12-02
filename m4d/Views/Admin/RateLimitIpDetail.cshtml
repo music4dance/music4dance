@@ -2,7 +2,7 @@
 @using m4d.ViewModels
 @{
     ViewBag.Title = "Rate Limit IP Detail";
-    ViewBag.BreadCrumbs = BreadCrumbItem.BuildAdminTrail(ViewBag.Title);
+    ViewBag.BreadCrumbs = BreadCrumbItem.BuildAdminTrail(ViewBag.Title, AdminSection.Diagnostics, "Diagnostics", "/Admin/Diagnostics");
     var ipAddress = ViewBag.IpAddress as string;
     var events = ViewBag.Events as List<RateLimitEvent> ?? new List<RateLimitEvent>();
     var uaCounts = events

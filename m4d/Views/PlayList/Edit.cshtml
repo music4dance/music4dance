@@ -3,7 +3,7 @@
 
 @{
     ViewBag.Title = "Edit";
-ViewBag.BreadCrumbs = BreadCrumbItem.BuildUsersTrail(ViewBag.Title);
+ViewBag.BreadCrumbs = BreadCrumbItem.BuildAdminTrail(ViewBag.Title, AdminSection.Playlists, "Playlists", "/PlayList");
 }
 
 <h1>@ViewBag.Title</h1>

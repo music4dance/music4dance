@@ -6,6 +6,7 @@
 import { ref, computed } from "vue";
 import type { EngagementConfig } from "@/models/EngagementConfig";
 import { defaultEngagementConfig } from "@/models/EngagementConfig";
+import { safeLocalStorage, safeSessionStorage } from "@/helpers/SafeStorage";
 
 const STORAGE_KEY_USAGE_COUNT = "usageCount";
 const SESSION_KEY_DISMISSED = "engagementDismissed";
@@ -76,7 +77,7 @@ export function useEngagementOffcanvas(options: UseEngagementOffcanvasOptions) {
    * Get current page count from localStorage
    */
   function getPageCount(): number {
-    const stored = localStorage.getItem(STORAGE_KEY_USAGE_COUNT);
+    const stored = safeLocalStorage.getItem(STORAGE_KEY_USAGE_COUNT);
     return stored ? parseInt(stored, 10) : 0;
   }
 
@@ -84,7 +85,7 @@ export function useEngagementOffcanvas(options: UseEngagementOffcanvasOptions) {
    * Check if user has dismissed for this session
    */
   function isDismissedForSession(): boolean {
-    return sessionStorage.getItem(SESSION_KEY_DISMISSED) === "true";
+    return safeSessionStorage.getItem(SESSION_KEY_DISMISSED) === "true";
   }
 
   /**
@@ -204,13 +205,13 @@ export function useEngagementOffcanvas(options: UseEngagementOffcanvasOptions) {
    */
   function dismissForSession(): void {
     collapse();
-    sessionStorage.setItem(SESSION_KEY_DISMISSED, "true");
+    safeSessionStorage.setItem(SESSION_KEY_DISMISSED, "true");
 
     // If sessionDismissalTimeout is configured, clear the dismissal after timeout
     if (finalConfig.sessionDismissalTimeout > 0) {
       setTimeout(
         () => {
-          sessionStorage.removeItem(SESSION_KEY_DISMISSED);
+          safeSessionStorage.removeItem(SESSION_KEY_DISMISSED);
         },
         finalConfig.sessionDismissalTimeout * 60 * 1000,
       ); // Convert minutes to milliseconds

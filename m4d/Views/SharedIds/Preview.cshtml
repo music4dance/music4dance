@@ -5,7 +5,7 @@
 
 @{
     ViewBag.Title = "Merge Preview";
-    ViewBag.BreadCrumbs = BreadCrumbItem.BuildAdminTrail(ViewBag.Title);
+    ViewBag.BreadCrumbs = BreadCrumbItem.BuildAdminTrail(ViewBag.Title, AdminSection.Songs, "Shared Song Ids", "/SharedIds");
 }
 
 <h1>@ViewBag.Title</h1>

@@ -16,7 +16,7 @@
 
 @{
     ViewBag.Title = "Admin Diagnostics";
-    ViewBag.BreadCrumbs = BreadCrumbItem.BuildAdminTrail(ViewBag.Title);
+    ViewBag.BreadCrumbs = BreadCrumbItem.BuildAdminTrail(ViewBag.Title, AdminSection.Diagnostics);
     var gcSnapshot = ViewBag.GcSnapshot as GcSnapshot;
     var gcBefore = ViewBag.GcBefore as GcSnapshot;
     var gcAfter = ViewBag.GcAfter as GcSnapshot;

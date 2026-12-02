@@ -3,6 +3,9 @@ import { computed, ref } from "vue";
 import { TypedJSON } from "typedjson";
 import type { TableFieldRaw, BTableSortBy } from "bootstrap-vue-next";
 import { AdminUsersModel, AdminUserSummary } from "./AdminUsersModel";
+import { adminTrail } from "@/config/adminNav";
+
+const breadcrumbs = adminTrail("users", "Users");
 
 declare const model_: string;
 
@@ -250,7 +253,7 @@ function mergeUrl(userName: string): string {
 </script>
 
 <template>
-  <PageFrame id="app" title="User Administrator">
+  <PageFrame id="app" title="User Administrator" :breadcrumbs="breadcrumbs">
     <!-- Summary row -->
     <div class="row mb-3">
       <div class="col-md-2">

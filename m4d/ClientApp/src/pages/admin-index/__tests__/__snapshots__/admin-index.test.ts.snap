@@ -1,0 +1,130 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`Admin index > Renders the admin index page 1`] = `
+"<div><span context="[object Object]">MainMenu</span>
+  <!--v-if-->
+  <nav aria-label="breadcrumb">
+    <nav aria-label="breadcrumb" style="padding: 0.25rem 0.5rem;">
+      <ol class="breadcrumb">
+        <li class="breadcrumb-item"><a class="" href="/" to="" replace="false">music4dance</a></li>
+        <li class="breadcrumb-item active"><span aria-current="location">Administration</span></li>
+      </ol>
+    </nav>
+  </nav>
+  <div id="body-content" class="container-fluid body-content">
+    <h1>Administration</h1>
+    <div>
+      <div class="row">
+        <div class="col-lg-6 mb-4">
+          <section id="users" aria-labelledby="users-title">
+            <h2 id="users-title" class="h4">Users &amp; Activity</h2>
+            <ul class="list-unstyled ms-2">
+              <li class="mb-2"><a href="/ApplicationUsers">Users</a>
+                <div class="text-body-secondary small">Accounts, roles, premium status and merges</div>
+              </li>
+              <li class="mb-2"><a href="/ActivityLog">Activity Log</a>
+                <div class="text-body-secondary small">Sign-ups, purchases and other account events</div>
+              </li>
+              <li class="mb-2"><a href="/UsageLog">Usage Log</a>
+                <div class="text-body-secondary small">Page views by user, page and day</div>
+              </li>
+              <li class="mb-2"><a href="/Searches?user=all&amp;showDetails=true">Saved Searches</a>
+                <div class="text-body-secondary small">Every user's search history</div>
+              </li>
+            </ul>
+          </section>
+        </div>
+        <div class="col-lg-6 mb-4">
+          <section id="songs" aria-labelledby="songs-title">
+            <h2 id="songs-title" class="h4">Songs &amp; Tags</h2>
+            <ul class="list-unstyled ms-2">
+              <li class="mb-2"><a href="/Song/FilterSearch?filter=Advanced----------3">All Songs</a>
+                <div class="text-body-secondary small">The whole catalog, with the admin batch tools in the footer</div>
+              </li>
+              <li class="mb-2"><a href="/Admin/AdminSearch">Admin Search</a>
+                <div class="text-body-secondary small">Find, modify or refresh songs by editor and date range</div>
+              </li>
+              <li class="mb-2"><a href="/Song/RawSearchForm">Raw Search</a>
+                <div class="text-body-secondary small">Query the search index directly with OData filters</div>
+              </li>
+              <li class="mb-2"><a href="/SharedIds">Shared Song Ids</a>
+                <div class="text-body-secondary small">Review songs that share a music service id</div>
+              </li>
+              <li class="mb-2"><a href="/Tag/List">Tags</a>
+                <div class="text-body-secondary small">Edit, merge and clean up tags</div>
+              </li>
+              <li class="mb-2"><a href="/Admin/Tags">Index Tag Facets</a>
+                <div class="text-body-secondary small">Tag counts from the search index</div>
+              </li>
+            </ul>
+          </section>
+        </div>
+        <div class="col-lg-6 mb-4">
+          <section id="playlists" aria-labelledby="playlists-title">
+            <h2 id="playlists-title" class="h4">Playlists &amp; Music Services</h2>
+            <ul class="list-unstyled ms-2">
+              <li class="mb-2"><a href="/PlayList">Playlists</a>
+                <div class="text-body-secondary small">Music service playlists that feed the catalog</div>
+              </li>
+              <li class="mb-2"><a href="/PlayList/Statistics">Playlist Statistics</a>
+                <div class="text-body-secondary small">Counts by playlist type and owner</div>
+              </li>
+              <li class="mb-2"><a href="/Admin/SpotifyServiceAccount">Spotify Service Account</a>
+                <div class="text-body-secondary small">The Spotify account the site uses for playlist access</div>
+              </li>
+            </ul>
+          </section>
+        </div>
+        <div class="col-lg-6 mb-4">
+          <section id="partner-api" aria-labelledby="partner-api-title">
+            <h2 id="partner-api-title" class="h4">Partner API</h2>
+            <ul class="list-unstyled ms-2">
+              <li class="mb-2"><a href="/PartnerKeys/Clients">Clients</a>
+                <div class="text-body-secondary small">Partner API clients, their keys and usage</div>
+              </li>
+              <li class="mb-2"><a href="/PartnerKeys/Unmatched">Unmatched Tracks</a>
+                <div class="text-body-secondary small">Tracks partners looked up that aren't in the catalog</div>
+              </li>
+              <li class="mb-2"><a href="/PartnerKeys">My Keys</a>
+                <div class="text-body-secondary small">Your own Partner API keys</div>
+              </li>
+            </ul>
+          </section>
+        </div>
+        <div class="col-lg-6 mb-4">
+          <section id="site" aria-labelledby="site-title">
+            <h2 id="site-title" class="h4">Site &amp; Data</h2>
+            <ul class="list-unstyled ms-2">
+              <li class="mb-2"><a href="/Admin/InitializationTasks">Initialization and Cleanup</a>
+                <div class="text-body-secondary small">Site operations, search index maintenance and catalog batch jobs</div>
+              </li>
+              <li class="mb-2"><a href="/Admin/UploadBackup">Uploads and Backups</a>
+                <div class="text-body-secondary small">Back up and restore the database and index; upload catalogs</div>
+              </li>
+            </ul>
+          </section>
+        </div>
+        <div class="col-lg-6 mb-4">
+          <section id="diagnostics" aria-labelledby="diagnostics-title">
+            <h2 id="diagnostics-title" class="h4">Diagnostics</h2>
+            <ul class="list-unstyled ms-2">
+              <li class="mb-2"><a href="/Admin/Diagnostics">Diagnostics</a>
+                <div class="text-body-secondary small">Environment, memory, logging, feature flags, traffic, security and 4xx errors</div>
+              </li>
+              <li class="mb-2"><a href="/Admin/RankedSearch">Ranked Search</a>
+                <div class="text-body-secondary small">The ranked-list cache behind custom search pages</div>
+              </li>
+            </ul>
+          </section>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div id="footer-content">
+    <hr>
+    <footer>
+      <p> © 2026 - <a href="https://www.music4dance.net">Music4Dance.net</a> - <a href="https://www.music4dance.net/home/sitemap">Site Map</a> - <a href="https://www.music4dance.net/home/termsofservice">Terms of Service</a> - <a href="https://www.music4dance.net/home/privacypolicy">Privacy Policy</a> - <a href="https://www.music4dance.net/home/credits">Credits</a> - <a href="https://github.com/music4dance/music4dance" target="_blank">Code</a> - <a>Help</a></p>
+    </footer>
+  </div>
+</div>"
+`;

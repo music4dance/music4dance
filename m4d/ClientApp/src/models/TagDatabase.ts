@@ -1,4 +1,5 @@
 import { Tag } from "./Tag";
+import { safeSessionStorage } from "@/helpers/SafeStorage";
 
 export class TagDatabase {
   constructor(
@@ -24,7 +25,7 @@ export class TagDatabase {
         this.incrementalTags = [tag];
       }
 
-      sessionStorage.setItem("incremental-tags", JSON.stringify(this.incrementalTags));
+      safeSessionStorage.setItem("incremental-tags", JSON.stringify(this.incrementalTags));
     }
   }
 

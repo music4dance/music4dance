@@ -3,6 +3,9 @@ import { ref } from "vue";
 import { TypedJSON } from "typedjson";
 import type { BvEvent, TableFieldRaw } from "bootstrap-vue-next";
 import { ActivityLogPageModel, ActivityLogEntry } from "./ActivityLogPageModel";
+import { adminTrail } from "@/config/adminNav";
+
+const breadcrumbs = adminTrail("users", "Activity Log");
 
 declare const model_: string;
 
@@ -58,7 +61,7 @@ function formatDate(dateStr: string | undefined): string {
 </script>
 
 <template>
-  <PageFrame id="app" title="Activity Log">
+  <PageFrame id="app" title="Activity Log" :breadcrumbs="breadcrumbs">
     <!-- Activity log table -->
     <BTable
       id="activity-log-table"

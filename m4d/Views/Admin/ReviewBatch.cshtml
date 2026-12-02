@@ -3,7 +3,7 @@
 
 @{
     ViewBag.Title = ViewBag.Name;
-ViewBag.BreadCrumbs = BreadCrumbItem.BuildAdminTrail(ViewBag.Title);
+ViewBag.BreadCrumbs = BreadCrumbItem.BuildAdminTrail(ViewBag.Title, AdminSection.Site, "Uploads and Backups", "/Admin/UploadBackup");
 
 var matches = 0;
 var conflicts = 0;

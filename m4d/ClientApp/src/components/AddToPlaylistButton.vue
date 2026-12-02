@@ -4,6 +4,7 @@ import { useToast } from "bootstrap-vue-next";
 import { PurchaseInfo, ServiceType } from "@/models/Purchase";
 import { getMenuContext } from "@/helpers/GetMenuContext";
 import SpotifyRequirementsModal from "./SpotifyRequirementsModal.vue";
+import { safeSessionStorage } from "@/helpers/SafeStorage";
 
 interface PlaylistMetadata {
   id: string;
@@ -93,7 +94,7 @@ const loadFromCache = (): PlaylistMetadata[] | null => {
     return data.playlists;
   } catch (error) {
     console.error("Error loading playlists from cache:", error);
-    sessionStorage.removeItem(getCacheKey());
+    safeSessionStorage.removeItem(getCacheKey());
     return null;
   }
 };

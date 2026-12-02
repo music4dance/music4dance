@@ -73,7 +73,7 @@ procedural, to become a runbook.
 | --- | --- | --- |
 | [account-management](users-admin/account-management.md) | Ref | Identity, username/password policy, privacy, deletion, user merge |
 | [user-name-visibility](users-admin/user-name-visibility.md) | Ref | Who sees real names vs pseudonyms vs `UNAVAILABLE` |
-| [admin-pages](users-admin/admin-pages.md) | Ref | Vue-rendered admin index pages and their paging strategies |
+| [admin-pages](users-admin/admin-pages.md) | Ref | Admin navigation (the shared page list, menu, index and breadcrumbs) and the Vue-rendered admin list pages |
 | [bulk-operations](users-admin/bulk-operations.md) | Ref | Bulk song changes: filter-driven `BatchAdminEdit` / `BatchAdminModify` + `SongModifier`, and Admin Search modify/refresh by editor and date range, and the seasonal tag cleanup |
 | [payments-and-premium](users-admin/payments-and-premium.md) | Ref | Stripe Checkout purchases and donations, subscription tiers, the `premium`/`trial` roles, expiry, and where premium is gated on server and client |
 

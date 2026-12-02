@@ -16,7 +16,9 @@
 
     var breadCrumbs = new List<BreadCrumbItem>
     {
+        BreadCrumbItem.HomeItem,
         BreadCrumbItem.AdminItem,
+        BreadCrumbItem.AdminSectionItem(AdminSection.Users),
         new() { Title = "Usage Log", Link = "/usagelog" },
         new() { Title = "Pages", Link = "/usagelog/pages" },
         new() { Title = page?.Length > 30 ? page.Substring(0, 30) + "..." : page, Active = true }
