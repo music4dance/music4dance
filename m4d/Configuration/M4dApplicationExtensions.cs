@@ -26,6 +26,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Azure;
 using Microsoft.Extensions.Configuration.AzureAppConfiguration;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Logging.AzureAppServices;
 using Microsoft.FeatureManagement;
@@ -525,6 +526,11 @@ public static class M4dApplicationExtensions
         }
 
         services.AddScoped<PartnerKeyService>();
+
+        // Offers: partner codes and perks for subscribers (architecture/users-admin/offers-and-codes.md)
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton<m4d.Services.IOfferNotifier, m4d.Services.OfferNotifier>();
+        services.AddScoped<m4d.Services.OfferService>();
 
         // The API's usage table, read by the usage pages; the web app's identity needs Storage
         // Table Data Reader on the API's storage account (m4d-api/infra/main.bicep)

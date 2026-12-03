@@ -1,5 +1,7 @@
 ﻿@page
 @model IndexModel
+@inject Microsoft.AspNetCore.Identity.UserManager<ApplicationUser> UserManager
+@inject m4d.Services.OfferService OfferService
 @{
     ViewData["Title"] = "Profile";
 ViewData["ActivePage"] = ManageNavPages.Index;
@@ -7,6 +9,8 @@ ViewData["UserName"] = Model.UserName;
 var ListLink = $"/users/info/{Model.UserName}";
 var ExportLink = $"/song/exportplaylist?filter=v2-Advanced-----%2B{Model.UserName}|a";
 var canExport = User.IsInRole(DanceMusicCoreService.SiteAdminRole) || User.IsInRole(DanceMusicCoreService.BetaRole);
+var offers = await OfferService.OffersForUser(await UserManager.GetUserAsync(User));
+var waiting = offers.Where(o => o.CanClaim).Select(o => o.Offer.Name).ToList();
 }
 
 <h3>@ViewData["Title"]</h3>
@@ -18,6 +22,15 @@ var canExport = User.IsInRole(DanceMusicCoreService.SiteAdminRole) || User.IsInR
 @if (Model.SubscriptionLevel != SubscriptionLevel.None && Model.SubscriptionStart.HasValue && Model.SubscriptionEnd.HasValue)
 {
     <p class="big-text">You have been a premium subscriber to music4dance since @Model.SubscriptionStart.Value.ToString("d").  Your current @Model.SubscriptionLevel.ToString() subscription ends on @Model.SubscriptionEnd.Value.ToString("d").</p>
+}
+
+@if (waiting.Count > 0)
+{
+    <p class="big-text">You have an offer waiting: @string.Join(", ", waiting). <a asp-page="./Offers">Get it on your Offers page</a>.</p>
+}
+else if (offers.Any(o => o.Claims.Count > 0))
+{
+    <p class="big-text">Your codes from offers are on your <a asp-page="./Offers">Offers page</a>.</p>
 }
 
 <div class=row>

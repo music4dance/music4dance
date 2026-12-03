@@ -1,0 +1,92 @@
+@using m4d.ViewModels
+@model OfferUploadModel
+
+@{
+    var offer = Model.Offer;
+    ViewBag.Title = $"Upload Codes: {offer.Name}";
+    ViewBag.BreadCrumbs = BreadCrumbItem.BuildAdminTrail(ViewBag.Title, AdminSection.Users, "Offers", "/Offers");
+    var preview = Model.Preview;
+}
+
+<h1>@ViewBag.Title</h1>
+
+<p>
+    Paste the partner's codes, one per line. A line can also give its own expiry after a comma or a
+    tab (<code>CODE123,2027-03-31</code>); otherwise the batch's expiry applies, and with no expiry the
+    codes never expire. Blank lines, a <code>code</code> header row and codes already uploaded for
+    this offer are skipped. Nothing is saved until you confirm.
+</p>
+
+@if (!string.IsNullOrEmpty(Model.Error))
+{
+    <div class="alert alert-danger">@Model.Error</div>
+}
+
+@if (preview != null)
+{
+    <div class="card mb-3">
+        <div class="card-body">
+            <h2 class="h5">Check before adding</h2>
+            <p>
+                <strong>@preview.Added.Count</strong> new codes for batch <strong>@Model.Batch</strong>
+                @if (preview.Added.Count > 0)
+                {
+                    var expiries = preview.Added.Select(l => l.ExpiresAt).Distinct().ToList();
+                    @: (expiring @string.Join(", ", expiries.Select(e => e?.ToString("yyyy-MM-dd") ?? "never")))
+                }
+                · @preview.Duplicates.Count already uploaded · @preview.Invalid.Count invalid · @preview.Blank blank
+            </p>
+            @if (preview.Duplicates.Count > 0)
+            {
+                <p class="small mb-1">Already uploaded (skipped): @string.Join(", ", preview.Duplicates.Select(l => $"line {l.Line}"))</p>
+            }
+            @if (preview.Invalid.Count > 0)
+            {
+                <ul class="small text-danger">
+                    @foreach (var line in preview.Invalid)
+                    {
+                        <li>Line @line.Line: @line.Problem</li>
+                    }
+                </ul>
+            }
+            @if (preview.Added.Count > 0)
+            {
+                <form asp-action="Upload" asp-controller="Offers" asp-route-id="@offer.Id" method="post">
+                    <input type="hidden" name="text" value="@Model.Text" />
+                    <input type="hidden" name="batch" value="@Model.Batch" />
+                    <input type="hidden" name="defaultExpiry" value="@Model.DefaultExpiry?.ToString("yyyy-MM-dd")" />
+                    <input type="hidden" name="confirm" value="true" />
+                    <button type="submit" class="btn btn-primary">Add @preview.Added.Count codes</button>
+                </form>
+            }
+        </div>
+    </div>
+}
+
+<form asp-action="Upload" asp-controller="Offers" asp-route-id="@offer.Id" method="post" class="col-lg-8">
+    <div class="row g-3 mb-3">
+        <div class="col-md-6">
+            <label class="form-label" for="batch">Batch</label>
+            <input class="form-control" id="batch" name="batch" value="@Model.Batch" maxlength="50" required
+                   list="batches" placeholder="@DateTime.UtcNow.ToString("yyyy")-Q@((DateTime.UtcNow.Month + 2) / 3)" />
+            <datalist id="batches">
+                @foreach (var batch in Model.Batches)
+                {
+                    <option value="@batch"></option>
+                }
+            </datalist>
+            <div class="form-text">A name for this delivery, such as 2026-12 launch or 2027-Q1. An existing name adds to that batch.</div>
+        </div>
+        <div class="col-md-6">
+            <label class="form-label" for="defaultExpiry">Expires after</label>
+            <input class="form-control" type="date" id="defaultExpiry" name="defaultExpiry" value="@Model.DefaultExpiry?.ToString("yyyy-MM-dd")" />
+            <div class="form-text">The last day the codes work, from the partner. Empty if they don't expire.</div>
+        </div>
+    </div>
+    <div class="mb-3">
+        <label class="form-label" for="text">Codes</label>
+        <textarea class="form-control font-monospace" id="text" name="text" rows="12" required>@Model.Text</textarea>
+    </div>
+    <button type="submit" class="btn btn-outline-primary">Check</button>
+    @Html.ActionLink("Cancel", "Details", "Offers", new { id = offer.Id }, new { @class = "btn btn-link" })
+</form>

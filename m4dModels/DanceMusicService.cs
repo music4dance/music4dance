@@ -1172,6 +1172,8 @@ public class DanceMusicService(DanceMusicContext context,
             entry.ApplicationUserId = keepUser.Id;
         }
 
+        await Context.MoveOfferClaims(keepUser.Id, mergeUser.Id);
+
         _ = await Context.SaveChangesAsync();
 
         await ChangeUserName(mergeUser.DecoratedName, keepUser.DecoratedName);

@@ -1,9 +1,17 @@
 @inject SignInManager<ApplicationUser> SignInManager
+@inject UserManager<ApplicationUser> UserManager
+@inject m4d.Services.OfferService OfferService
 @{
     var hasExternalLogins = (await SignInManager.GetExternalAuthenticationSchemesAsync()).Any();
+    // Only when there's an offer to claim, a code to see again, or a teaser
+    var hasOffers = (await OfferService.OffersForUser(await UserManager.GetUserAsync(User))).Count > 0;
 }
 <ul class="nav nav-pills flex-column">
     <li class="nav-item"><a class="nav-link @ManageNavPages.IndexNavClass(ViewContext)" id="profile" asp-page="./Index">Profile</a></li>
+    @if (hasOffers)
+    {
+        <li class="nav-item"><a class="nav-link @ManageNavPages.OffersNavClass(ViewContext)" id="offers" asp-page="./Offers">Offers</a></li>
+    }
     <li class="nav-item"><a class="nav-link @ManageNavPages.EmailNavClass(ViewContext)" id="email" asp-page="./Email">Email</a></li>
     <li class="nav-item"><a class="nav-link @ManageNavPages.ChangePasswordNavClass(ViewContext)" id="change-password" asp-page="./ChangePassword">Password</a></li>
     @if (hasExternalLogins)

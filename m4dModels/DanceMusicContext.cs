@@ -164,6 +164,47 @@ public class DanceMusicContext(DbContextOptions<DanceMusicContext> options) : Id
         _ = builder.Entity<PartnerUnmatchedTrack>().Ignore(t => t.HasTrackId);
         _ = builder.Entity<PartnerUnmatchedTrack>().Ignore(t => t.Candidates);
 
+        // Offers: partner codes and perks for subscribers (architecture/users-admin/offers-and-codes.md)
+        _ = builder.Entity<Offer>().ToTable("Offers");
+        _ = builder.Entity<Offer>().Property(o => o.Id).HasMaxLength(64);
+        _ = builder.Entity<Offer>().Property(o => o.Name).HasMaxLength(100).IsRequired();
+        _ = builder.Entity<Offer>().Property(o => o.Description).HasMaxLength(4000);
+        _ = builder.Entity<Offer>().Property(o => o.Instructions).HasMaxLength(4000);
+        _ = builder.Entity<Offer>().Property(o => o.RedeemUrl).HasMaxLength(1024);
+        _ = builder.Entity<Offer>().Property(o => o.SharedCode).HasMaxLength(100);
+        _ = builder.Entity<Offer>().Property(o => o.SharedLink).HasMaxLength(1024);
+        _ = builder.Entity<Offer>().Property(o => o.CreatedBy).HasMaxLength(256);
+        _ = builder.Entity<Offer>().HasOne(o => o.PartnerClient).WithMany()
+            .HasForeignKey(o => o.PartnerClientId).OnDelete(DeleteBehavior.SetNull);
+
+        _ = builder.Entity<OfferCode>().ToTable("OfferCodes");
+        _ = builder.Entity<OfferCode>().HasIndex(c => new { c.OfferId, c.Code }).IsUnique();
+        _ = builder.Entity<OfferCode>().HasIndex(c => new { c.OfferId, c.Status });
+        _ = builder.Entity<OfferCode>().Property(c => c.Code).HasMaxLength(100).IsRequired();
+        _ = builder.Entity<OfferCode>().Property(c => c.Batch).HasMaxLength(50).IsRequired();
+        _ = builder.Entity<OfferCode>().Property(c => c.Status).IsConcurrencyToken();
+        _ = builder.Entity<OfferCode>().Property(c => c.ImportedBy).HasMaxLength(256);
+        _ = builder.Entity<OfferCode>().Property(c => c.PurchaseSessionId).HasMaxLength(255);
+        _ = builder.Entity<OfferCode>().HasOne(c => c.Offer).WithMany(o => o.Codes)
+            .HasForeignKey(c => c.OfferId).IsRequired().OnDelete(DeleteBehavior.Restrict);
+        _ = builder.Entity<OfferCode>().HasOne<ApplicationUser>().WithMany()
+            .HasForeignKey(c => c.RedeemedByUserId).OnDelete(DeleteBehavior.SetNull);
+
+        _ = builder.Entity<OfferClaim>().ToTable("OfferClaims");
+        _ = builder.Entity<OfferClaim>().HasIndex(c => new { c.OfferId, c.UserId, c.LimitKey }).IsUnique()
+            .HasFilter("[UserId] IS NOT NULL");
+        _ = builder.Entity<OfferClaim>().Property(c => c.LimitKey).HasMaxLength(64).IsRequired();
+        _ = builder.Entity<OfferClaim>().Property(c => c.Email).HasMaxLength(256);
+        _ = builder.Entity<OfferClaim>().Property(c => c.RevokedBy).HasMaxLength(256);
+        _ = builder.Entity<OfferClaim>().Property(c => c.Note).HasMaxLength(500);
+        _ = builder.Entity<OfferClaim>().Ignore(c => c.IsRevoked);
+        _ = builder.Entity<OfferClaim>().HasOne(c => c.Offer).WithMany(o => o.Claims)
+            .HasForeignKey(c => c.OfferId).IsRequired().OnDelete(DeleteBehavior.Restrict);
+        _ = builder.Entity<OfferClaim>().HasOne(c => c.Code).WithMany(c => c.Claims)
+            .HasForeignKey(c => c.OfferCodeId).OnDelete(DeleteBehavior.Restrict);
+        _ = builder.Entity<OfferClaim>().HasOne(c => c.User).WithMany()
+            .HasForeignKey(c => c.UserId).OnDelete(DeleteBehavior.SetNull);
+
         // Customize the ASP.NET Identity model and override the defaults if needed.
         // For example, you can rename the ASP.NET Identity table names and more.
         // Add your customizations after calling base.OnModelCreating(builder);
@@ -199,6 +240,27 @@ public class DanceMusicContext(DbContextOptions<DanceMusicContext> options) : Id
         return ret;
     }
 
+    /// <summary>
+    /// Moves one account's offer claims to another, for a user merge (saved by the caller). When
+    /// both accounts claimed under the same limit, the moved claim keeps its code and gets a key of
+    /// its own, so the unique (OfferId, UserId, LimitKey) index still holds.
+    /// </summary>
+    public async Task MoveOfferClaims(string keepId, string mergeId)
+    {
+        var keptLimits = (await OfferClaims.Where(c => c.UserId == keepId)
+                .Select(c => new { c.OfferId, c.LimitKey }).ToListAsync())
+            .Select(k => (k.OfferId, k.LimitKey)).ToHashSet();
+        foreach (var claim in await OfferClaims.Where(c => c.UserId == mergeId).ToListAsync())
+        {
+            if (keptLimits.Contains((claim.OfferId, claim.LimitKey)))
+            {
+                claim.LimitKey = $"merged-{claim.Id}";
+            }
+
+            claim.UserId = keepId;
+        }
+    }
+
     public async Task<List<Dance>> LoadDances()
     {
         return await Dances.Include(d => d.DanceLinks).ToListAsync();
@@ -225,5 +287,9 @@ public class DanceMusicContext(DbContextOptions<DanceMusicContext> options) : Id
     public DbSet<PartnerDeveloper> PartnerDevelopers { get; set; }
     public DbSet<PartnerApiKey> PartnerApiKeys { get; set; }
     public DbSet<PartnerUnmatchedTrack> PartnerUnmatchedTracks { get; set; }
+
+    public DbSet<Offer> Offers { get; set; }
+    public DbSet<OfferCode> OfferCodes { get; set; }
+    public DbSet<OfferClaim> OfferClaims { get; set; }
     #endregion
 }

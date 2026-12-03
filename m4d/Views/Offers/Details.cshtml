@@ -1,0 +1,261 @@
+@using m4d.ViewModels
+@using m4d.Services
+@model OfferDetailsModel
+
+@{
+    var offer = Model.Offer;
+    var counts = Model.Counts;
+    ViewBag.Title = offer.Name;
+    ViewBag.BreadCrumbs = BreadCrumbItem.BuildAdminTrail(ViewBag.Title, AdminSection.Users, "Offers", "/Offers");
+
+    string Date(DateOnly? date) => date?.ToString("yyyy-MM-dd");
+    string Expiry(BatchSummary batch)
+    {
+        if (batch.EarliestExpiry == null)
+        {
+            return "never";
+        }
+
+        var range = batch.EarliestExpiry == batch.LatestExpiry
+            ? Date(batch.EarliestExpiry)
+            : $"{Date(batch.EarliestExpiry)} to {Date(batch.LatestExpiry)}";
+        return batch.SomeNeverExpire ? $"{range}, some never" : range;
+    }
+}
+
+<h1>@ViewBag.Title</h1>
+
+<p>
+    <code>@offer.Id</code> · @offer.Status
+    @if (offer.IsLive(Model.Today))
+    {
+        <span class="badge bg-success ms-1">Showing to users</span>
+    }
+    else
+    {
+        <span class="badge bg-secondary ms-1">Not showing to users</span>
+    }
+    @if (offer.PartnerClient != null)
+    {
+        <span class="ms-2">Partner: @offer.PartnerClient.Name</span>
+    }
+</p>
+
+<p>
+    @Html.ActionLink("Edit", "Edit", "Offers", new { id = offer.Id }, new { @class = "btn btn-sm btn-outline-primary" })
+    @Html.ActionLink("Upload codes", "Upload", "Offers", new { id = offer.Id }, new { @class = "btn btn-sm btn-outline-primary" })
+    @Html.ActionLink("Export all codes (CSV)", "Export", "Offers", new { id = offer.Id }, new { @class = "btn btn-sm btn-outline-secondary" })
+</p>
+
+@if (!string.IsNullOrEmpty(Model.Message))
+{
+    <div class="alert alert-info">@Model.Message</div>
+}
+@if (!string.IsNullOrEmpty(Model.Error))
+{
+    <div class="alert alert-danger">@Model.Error</div>
+}
+
+<p>
+    <strong>@counts.Usable</strong> left to claim ·
+    <strong>@(counts.Claimed + counts.Redeemed)</strong> claimed (@counts.ClaimedExpired of them now expired) ·
+    <strong>@counts.ExpiredUnclaimed</strong> expired unclaimed ·
+    <strong>@counts.Void</strong> void ·
+    @counts.Total in all
+</p>
+
+<h2 class="h4 mt-4">What users see</h2>
+<div class="card mb-3">
+    <div class="card-body">
+        <h3 class="h5">@offer.Name</h3>
+        <p style="white-space: pre-line">@offer.Description</p>
+        <p class="mb-1"><strong>How to redeem</strong></p>
+        <p style="white-space: pre-line">@offer.Instructions</p>
+        @if (!string.IsNullOrEmpty(offer.RedeemUrl))
+        {
+            <p class="mb-0 small text-muted">Redeem link for a code <code>EXAMPLE</code>: @offer.RedeemLink("EXAMPLE")</p>
+        }
+    </div>
+</div>
+
+<h2 class="h4 mt-4">Batches</h2>
+<p class="form-text">
+    <strong>Set expiry</strong> changes every code in the batch (leave the date empty for codes that
+    never expire). <strong>Retire</strong> voids the batch's unclaimed codes, for when unused codes end
+    as the next batch arrives; claimed codes keep working.
+</p>
+@if (Model.Batches.Count == 0)
+{
+    <p>No codes yet. @Html.ActionLink("Upload the first batch", "Upload", "Offers", new { id = offer.Id }).</p>
+}
+else
+{
+    <table class="table table-sm align-middle">
+        <thead>
+            <tr>
+                <th>Batch</th>
+                <th>Uploaded</th>
+                <th>Expires</th>
+                <th class="text-end">Left</th>
+                <th class="text-end">Claimed</th>
+                <th class="text-end">Wasted</th>
+                <th class="text-end">Void</th>
+                <th>Set expiry</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var batch in Model.Batches)
+            {
+                <tr>
+                    <td>@batch.Batch</td>
+                    <td>@batch.Imported.ToString("yyyy-MM-dd")</td>
+                    <td>@Expiry(batch)</td>
+                    <td class="text-end">@batch.Counts.Usable</td>
+                    <td class="text-end">@(batch.Counts.Claimed + batch.Counts.Redeemed)</td>
+                    <td class="text-end">@batch.Counts.ExpiredUnclaimed</td>
+                    <td class="text-end">@batch.Counts.Void</td>
+                    <td>
+                        <form asp-action="SetBatchExpiry" asp-controller="Offers" method="post" class="d-flex gap-1">
+                            <input type="hidden" name="id" value="@offer.Id" />
+                            <input type="hidden" name="batch" value="@batch.Batch" />
+                            <input class="form-control form-control-sm" type="date" name="expiresAt"
+                                   value="@(batch.EarliestExpiry == batch.LatestExpiry && !batch.SomeNeverExpire ? Date(batch.EarliestExpiry) : null)"
+                                   aria-label="Expiry for @batch.Batch" />
+                            <button type="submit" class="btn btn-sm btn-outline-secondary">Set</button>
+                        </form>
+                    </td>
+                    <td class="text-nowrap">
+                        @if (batch.Counts.Available > 0)
+                        {
+                            <form asp-action="RetireBatch" asp-controller="Offers" method="post" class="d-inline"
+                                  onsubmit="return confirm('Void the @batch.Counts.Available unclaimed codes in @batch.Batch? Claimed codes are unchanged.');">
+                                <input type="hidden" name="id" value="@offer.Id" />
+                                <input type="hidden" name="batch" value="@batch.Batch" />
+                                <button type="submit" class="btn btn-sm btn-outline-danger">Retire</button>
+                            </form>
+                        }
+                        @Html.ActionLink("CSV", "Export", "Offers", new { id = offer.Id, batch = batch.Batch }, new { @class = "btn btn-sm btn-outline-secondary" })
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+<h2 class="h4 mt-4">Give a code by hand</h2>
+<p class="form-text">
+    Gives the next code to an account whatever its eligibility, for example to replace a code that
+    expired unused. An account that already has a code gets another one.
+</p>
+<form asp-action="Give" asp-controller="Offers" method="post" class="row g-2 mb-3">
+    <input type="hidden" name="id" value="@offer.Id" />
+    <div class="col-sm-4">
+        <input class="form-control" name="userName" placeholder="User name or email" required aria-label="User name or email" />
+    </div>
+    <div class="col-sm-5">
+        <input class="form-control" name="note" maxlength="400" placeholder="Note (optional)" aria-label="Note" />
+    </div>
+    <div class="col-sm-auto">
+        <button type="submit" class="btn btn-outline-primary">Give a code</button>
+    </div>
+</form>
+
+<h2 class="h4 mt-4">Eligible, not yet claimed (@Model.EligibleUnclaimed.Count)</h2>
+@if (Model.EligibleUnclaimed.Count == 0)
+{
+    <p>Every account that qualifies has claimed one.</p>
+}
+else
+{
+    <p class="form-text">
+        Accounts that qualify today and haven't claimed, for telling them about the offer. Their
+        email addresses, to paste into the BCC line:
+    </p>
+    <textarea class="form-control mb-2" rows="3" readonly aria-label="Email addresses">@string.Join("; ", Model.EligibleUnclaimed.Where(u => !string.IsNullOrEmpty(u.Email)).Select(u => u.Email))</textarea>
+    <p class="small">
+        @string.Join(", ", Model.EligibleUnclaimed.Select(u => $"{u.UserName} ({u.SubscriptionLevel}, to {u.SubscriptionEnd:yyyy-MM-dd})"))
+    </p>
+}
+
+<h2 class="h4 mt-4">Codes</h2>
+<p class="form-text">
+    <strong>Revoke</strong> takes a claim back and lets the user claim again. The code returns to the
+    pool only if the user was never shown it; otherwise it's voided.
+</p>
+@if (Model.Codes.Count == 0)
+{
+    <p>No codes yet.</p>
+}
+else
+{
+    <table class="table table-sm align-middle">
+        <thead>
+            <tr>
+                <th>Code</th>
+                <th>Batch</th>
+                <th>Expires</th>
+                <th>Status</th>
+                <th>Claimed by</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var code in Model.Codes)
+            {
+                var expired = code.IsExpired(Model.Today);
+                <tr class="@(code.Status == OfferCodeStatus.Void || (expired && code.Status == OfferCodeStatus.Available) ? "text-muted" : null)">
+                    <td><code>@code.Code</code></td>
+                    <td>@code.Batch</td>
+                    <td>@(Date(code.ExpiresAt) ?? "never")@(expired ? " (expired)" : "")</td>
+                    <td>@(expired && code.Status == OfferCodeStatus.Available ? "Wasted" : code.Status.ToString())</td>
+                    <td>
+                        @foreach (var claim in code.Claims.OrderBy(c => c.ClaimedAt))
+                        {
+                            <div class="@(claim.IsRevoked ? "text-decoration-line-through text-muted" : null)">
+                                @(claim.User?.UserName ?? (claim.UserId == null ? "(deleted account)" : claim.UserId))
+                                <span class="small text-muted">
+                                    @claim.ClaimedAt.ToString("yyyy-MM-dd") · @claim.Source ·
+                                    seen @claim.ViewCount @(claim.ViewCount == 1 ? "time" : "times")
+                                    @if (claim.LastViewedAt != null)
+                                    {
+                                        @:(last @claim.LastViewedAt.Value.ToString("yyyy-MM-dd"))
+                                    }
+                                    @if (claim.IsRevoked)
+                                    {
+                                        @:· revoked @claim.RevokedAt.Value.ToString("yyyy-MM-dd") by @claim.RevokedBy
+                                    }
+                                </span>
+                                @if (!string.IsNullOrEmpty(claim.Note))
+                                {
+                                    <div class="small text-muted">@claim.Note</div>
+                                }
+                            </div>
+                        }
+                    </td>
+                    <td class="text-nowrap">
+                        @if (code.Status == OfferCodeStatus.Available)
+                        {
+                            <form asp-action="VoidCode" asp-controller="Offers" method="post" class="d-inline"
+                                  onsubmit="return confirm('Void this code? It won\'t be handed out.');">
+                                <input type="hidden" name="id" value="@offer.Id" />
+                                <input type="hidden" name="codeId" value="@code.Id" />
+                                <button type="submit" class="btn btn-sm btn-outline-danger">Void</button>
+                            </form>
+                        }
+                        @foreach (var claim in code.Claims.Where(c => !c.IsRevoked))
+                        {
+                            <form asp-action="RevokeClaim" asp-controller="Offers" method="post" class="d-inline-flex gap-1"
+                                  onsubmit="return confirm('Revoke this claim?');">
+                                <input type="hidden" name="id" value="@offer.Id" />
+                                <input type="hidden" name="claimId" value="@claim.Id" />
+                                <input class="form-control form-control-sm" name="note" maxlength="400" placeholder="Why (optional)" aria-label="Why" />
+                                <button type="submit" class="btn btn-sm btn-outline-danger">Revoke</button>
+                            </form>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}

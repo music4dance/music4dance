@@ -5,6 +5,7 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.EntityFrameworkCore;
 
 using System.Text.Json;
 
@@ -14,13 +15,16 @@ public class DownloadPersonalDataModel : PageModel
 {
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly ILogger<DownloadPersonalDataModel> _logger;
+    private readonly DanceMusicContext _context;
 
     public DownloadPersonalDataModel(
         UserManager<ApplicationUser> userManager,
-        ILogger<DownloadPersonalDataModel> logger)
+        ILogger<DownloadPersonalDataModel> logger,
+        DanceMusicContext context)
     {
         _userManager = userManager;
         _logger = logger;
+        _context = context;
     }
 
     public IActionResult OnGet()
@@ -54,6 +58,19 @@ public class DownloadPersonalDataModel : PageModel
         }
 
         personalData.Add($"Authenticator Key", await _userManager.GetAuthenticatorKeyAsync(user));
+
+        // Codes claimed from offers (architecture/users-admin/offers-and-codes.md)
+        var claims = await _context.OfferClaims.AsNoTracking()
+            .Include(c => c.Offer).Include(c => c.Code)
+            .Where(c => c.UserId == user.Id)
+            .OrderBy(c => c.ClaimedAt)
+            .ToListAsync();
+        foreach (var claim in claims)
+        {
+            personalData.Add($"Offer claim {claim.Id}",
+                $"{claim.Offer?.Name}: code {claim.Code?.Code ?? "(none)"}, claimed {claim.ClaimedAt:O}" +
+                (claim.RevokedAt == null ? "" : $", revoked {claim.RevokedAt:O}"));
+        }
 
         Response.Headers.Append("Content-Disposition", "attachment; filename=PersonalData.json");
         return new FileContentResult(JsonSerializer.SerializeToUtf8Bytes(personalData), "application/json");

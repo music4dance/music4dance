@@ -1,0 +1,166 @@
+@using m4d.ViewModels
+@model OfferEditModel
+
+@{
+    var offer = Model.Offer;
+    ViewBag.Title = Model.Create ? "Add an Offer" : $"Edit {offer.Name}";
+    ViewBag.BreadCrumbs = BreadCrumbItem.BuildAdminTrail(ViewBag.Title, AdminSection.Users, "Offers", "/Offers");
+
+    string Date(DateOnly? date) => date?.ToString("yyyy-MM-dd");
+    string Selected(bool selected) => selected ? "selected" : null;
+}
+
+<h1>@ViewBag.Title</h1>
+
+@if (!string.IsNullOrEmpty(Model.Error))
+{
+    <div class="alert alert-danger">@Model.Error</div>
+}
+
+<form asp-action="Save" asp-controller="Offers" method="post" class="col-lg-8">
+    <input type="hidden" name="create" value="@(Model.Create ? "true" : "false")" />
+
+    <div class="mb-3">
+        <label class="form-label" for="Id">Id</label>
+        @if (Model.Create)
+        {
+            <input class="form-control" id="Id" name="Id" value="@offer.Id" maxlength="64" required pattern="[a-z0-9-]+" placeholder="danzq-3-month" />
+            <div class="form-text">Lowercase letters, digits and hyphens. It can't change later.</div>
+        }
+        else
+        {
+            <input type="hidden" name="Id" value="@offer.Id" />
+            <div><code>@offer.Id</code></div>
+        }
+    </div>
+
+    <div class="mb-3">
+        <label class="form-label" for="Name">Name</label>
+        <input class="form-control" id="Name" name="Name" value="@offer.Name" maxlength="100" required placeholder="Three months of DanzQ" />
+        <div class="form-text">What users see as the offer's title.</div>
+    </div>
+
+    <div class="mb-3">
+        <label class="form-label" for="Description">Description</label>
+        <textarea class="form-control" id="Description" name="Description" rows="4" maxlength="4000">@offer.Description</textarea>
+        <div class="form-text">
+            What it is and why the user is getting it. Plain text; line breaks are kept. Non-subscribers
+            see this too when the teaser is on.
+        </div>
+    </div>
+
+    <div class="mb-3">
+        <label class="form-label" for="Instructions">How to redeem</label>
+        <textarea class="form-control" id="Instructions" name="Instructions" rows="4" maxlength="4000">@offer.Instructions</textarea>
+        <div class="form-text">Shown with the code once it's claimed. Plain text; line breaks are kept.</div>
+    </div>
+
+    <div class="mb-3">
+        <label class="form-label" for="RedeemUrl">Redeem link</label>
+        <input class="form-control" id="RedeemUrl" name="RedeemUrl" value="@offer.RedeemUrl" maxlength="1024"
+               placeholder="https://apps.apple.com/redeem?ctx=offercodes&amp;id=APP_ID&amp;code={code}" />
+        <div class="form-text">
+            Optional. <code>{code}</code> is replaced with the user's code. For App Store offer codes,
+            <code>https://apps.apple.com/redeem?ctx=offercodes&amp;id=&lt;app id&gt;&amp;code={code}</code>
+            redeems with one tap on an iPhone or iPad.
+        </div>
+    </div>
+
+    <div class="mb-3">
+        <label class="form-label" for="PartnerClientId">Partner</label>
+        <select class="form-select" id="PartnerClientId" name="PartnerClientId">
+            <option value="">(none)</option>
+            @foreach (var partner in Model.Partners)
+            {
+                <option value="@partner.Id" selected="@Selected(partner.Id == offer.PartnerClientId)">@partner.Name (@partner.Id)</option>
+            }
+        </select>
+        <div class="form-text">The partner's Partner API client, if they have one. For reporting only.</div>
+    </div>
+
+    <div class="mb-3">
+        <span class="form-label d-block">Codes</span>
+        <div class="form-text mt-0">
+            Codes uploaded from the partner and redeemed at the partner. (Shared codes, generated codes
+            and codes redeemed on music4dance come in later stages.)
+        </div>
+    </div>
+
+    <div class="row g-3 mb-3">
+        <div class="col-md-6">
+            <label class="form-label" for="Eligibility">Who can claim</label>
+            <select class="form-select" id="Eligibility" name="Eligibility">
+                <option value="PaidSubscriber" selected="@Selected(offer.Eligibility == OfferEligibilityRule.PaidSubscriber)">Paid subscribers (Basic or higher, not expired)</option>
+                <option value="SubscribedBetween" selected="@Selected(offer.Eligibility == OfferEligibilityRule.SubscribedBetween)">Paid subscribers who subscribed between the dates below</option>
+                <option value="SignedIn" selected="@Selected(offer.Eligibility is OfferEligibilityRule.SignedIn or OfferEligibilityRule.Anyone)">Anyone signed in</option>
+            </select>
+        </div>
+        <div class="col-md-6">
+            <label class="form-label" for="MinLevel">Minimum level</label>
+            <select class="form-select" id="MinLevel" name="MinLevel">
+                <option value="">(any)</option>
+                @foreach (var level in new[] { SubscriptionLevel.Bronze, SubscriptionLevel.Silver, SubscriptionLevel.Gold })
+                {
+                    <option value="@level" selected="@Selected(offer.MinLevel == level)">@level and up</option>
+                }
+            </select>
+        </div>
+        <div class="col-md-6">
+            <label class="form-label" for="SubscribedFrom">Subscribed from</label>
+            <input class="form-control" type="date" id="SubscribedFrom" name="SubscribedFrom" value="@Date(offer.SubscribedFrom)" />
+        </div>
+        <div class="col-md-6">
+            <label class="form-label" for="SubscribedTo">Subscribed to</label>
+            <input class="form-control" type="date" id="SubscribedTo" name="SubscribedTo" value="@Date(offer.SubscribedTo)" />
+        </div>
+    </div>
+
+    <div class="mb-3">
+        <label class="form-label" for="ClaimLimit">Codes per person</label>
+        <select class="form-select" id="ClaimLimit" name="ClaimLimit">
+            <option value="OncePerUser" selected="@Selected(offer.ClaimLimit == OfferClaimLimit.OncePerUser)">One per person</option>
+            <option value="OncePerUserPerBatch" selected="@Selected(offer.ClaimLimit == OfferClaimLimit.OncePerUserPerBatch)">One per person from each batch</option>
+            <option value="Unlimited" selected="@Selected(offer.ClaimLimit == OfferClaimLimit.Unlimited)">No limit</option>
+        </select>
+    </div>
+
+    <div class="row g-3 mb-3">
+        <div class="col-md-4">
+            <label class="form-label" for="Status">Status</label>
+            <select class="form-select" id="Status" name="Status">
+                @foreach (var status in Enum.GetValues<OfferStatus>())
+                {
+                    <option value="@status" selected="@Selected(offer.Status == status)">@status</option>
+                }
+            </select>
+        </div>
+        <div class="col-md-4">
+            <label class="form-label" for="StartsAt">Shows from</label>
+            <input class="form-control" type="date" id="StartsAt" name="StartsAt" value="@Date(offer.StartsAt)" />
+        </div>
+        <div class="col-md-4">
+            <label class="form-label" for="EndsAt">Shows until</label>
+            <input class="form-control" type="date" id="EndsAt" name="EndsAt" value="@Date(offer.EndsAt)" />
+        </div>
+        <div class="form-text mt-1">Only Active offers show to users, and only within these dates (UTC, inclusive) when they're set.</div>
+    </div>
+
+    <div class="row g-3 mb-3 align-items-end">
+        <div class="col-md-4">
+            <label class="form-label" for="LowStockThreshold">Low-stock email at</label>
+            <input class="form-control" type="number" min="0" id="LowStockThreshold" name="LowStockThreshold" value="@offer.LowStockThreshold" placeholder="(no email)" />
+        </div>
+        <div class="col-md-8 form-text">
+            The admins get an email when a claim leaves this many unclaimed codes, and again when none are left.
+        </div>
+    </div>
+
+    <div class="form-check mb-3">
+        <input class="form-check-input" type="checkbox" id="ShowTeaser" name="ShowTeaser" value="true" @(offer.ShowTeaser ? "checked" : "") />
+        <input type="hidden" name="ShowTeaser" value="false" />
+        <label class="form-check-label" for="ShowTeaser">Show it to people who don't qualify, as a reason to subscribe</label>
+    </div>
+
+    <button type="submit" class="btn btn-primary">Save</button>
+    @Html.ActionLink("Cancel", Model.Create ? "Index" : "Details", "Offers", Model.Create ? null : new { id = offer.Id }, new { @class = "btn btn-link" })
+</form>
