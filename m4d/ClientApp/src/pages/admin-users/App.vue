@@ -4,8 +4,10 @@ import { TypedJSON } from "typedjson";
 import type { TableFieldRaw, BTableSortBy } from "bootstrap-vue-next";
 import { AdminUsersModel, AdminUserSummary } from "./AdminUsersModel";
 import { adminTrail } from "@/config/adminNav";
+import { getMenuContext } from "@/helpers/GetMenuContext";
 
 const breadcrumbs = adminTrail("users", "Users");
+const context = getMenuContext();
 
 declare const model_: string;
 
@@ -281,11 +283,10 @@ function mergeUrl(userName: string): string {
             >New Pseudo User</a
           >
         </p>
-        <p class="mb-2">
-          <a href="/ApplicationUsers/ClearCache" class="btn btn-secondary" role="button"
-            >Clear Cache</a
-          >
-        </p>
+        <form class="mb-2" action="/ApplicationUsers/ClearCache" method="post">
+          <input type="hidden" name="__RequestVerificationToken" :value="context.xsrfToken" />
+          <BButton type="submit" variant="secondary">Clear Cache</BButton>
+        </form>
         <p class="mb-2">
           <a href="/ApplicationUsers/VotingResults" class="btn btn-primary" role="button"
             >Voting Results</a

@@ -153,4 +153,16 @@ public class AuthenticationTrackerTests
         Assert.IsTrue(stats.TotalAttempts >= 1);
         Assert.IsTrue(stats.FailedAttempts >= 1);
     }
+
+    [TestMethod]
+    public void FailedLastHour_CountsOnlyFailures_AndMatchesGetStats()
+    {
+        var tracker = new AuthenticationTracker();
+        tracker.RecordAttempt("alice", "10.0.0.1", success: false, failureReason: "InvalidPassword");
+        tracker.RecordAttempt("bob", "10.0.0.2", success: false, failureReason: "InvalidPassword");
+        tracker.RecordAttempt("carol", "10.0.0.3", success: true);
+
+        Assert.AreEqual(2, tracker.FailedLastHour());
+        Assert.AreEqual(tracker.GetStats().FailedAttempts, tracker.FailedLastHour());
+    }
 }

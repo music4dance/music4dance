@@ -89,7 +89,7 @@ public class CrawlerThrottleOptions
 public record CrawlerThrottleStats(string UserAgent, long ThrottledCount, DateTime LastThrottled);
 
 /// <summary>
-/// In-memory count of throttled requests per crawler user agent, for /Admin/Diagnostics.
+/// In-memory count of throttled requests per crawler user agent, for /Admin/Traffic.
 /// Resets on restart, like the other trackers. Holds at most <see cref="MaxAgents"/> agents,
 /// so a client rotating user agents can't grow it without bound.
 /// </summary>

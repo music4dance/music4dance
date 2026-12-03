@@ -7,18 +7,19 @@
 ## When to use
 
 You see bursts of `429`s or failed logins, users report being rate-limited or shown CAPTCHAs, or
-`/Admin/Diagnostics` shows a spike on `/identity/*`. How the defenses work is described in
+Admin > Diagnostics > Traffic & Security (`/Admin/Traffic`) shows a spike on `/identity/*`. How the defenses work is described in
 [bot-and-abuse-defense](../security/bot-and-abuse-defense.md).
 
 ## Prerequisites / access
 
-- An admin account (for `/Admin/Diagnostics`).
+- An admin account (for `/Admin/Traffic`).
 - Log access, for deeper forensics: Kudu, `/home/LogFiles/Application/`.
 - Rights to change App Configuration or app settings, if limits need tuning.
 
 ## Steps
 
-1. **Look:** open `/Admin/Diagnostics`.
+1. **Look:** open `/Admin/Traffic`. The Diagnostics Overview (`/Admin/Diagnostics`) shows the
+   last hour's rate-limited requests and failed sign-ins at a glance.
    - *Rate limiting*: Is it global-limit or per-IP-limit hits? How many unique IPs? Click an IP
      for `RateLimitIpDetail`.
    - *Authentication security*: Are failures spread across many usernames from few IPs

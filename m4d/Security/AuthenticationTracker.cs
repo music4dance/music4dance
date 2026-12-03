@@ -108,6 +108,19 @@ public class AuthenticationTracker
         // but not currently stored to keep memory footprint low
     }
 
+    /// <summary>
+    /// Failed sign-ins in the last hour: one pass over the recent attempts, for the Diagnostics
+    /// Overview, instead of GetStats's hourly buckets and breakdowns.
+    /// </summary>
+    public int FailedLastHour()
+    {
+        var cutoff = DateTime.UtcNow.AddHours(-1);
+        lock (_lock)
+        {
+            return _recentAttempts.Count(a => !a.Success && a.Timestamp >= cutoff);
+        }
+    }
+
     public AuthenticationStats GetStats()
     {
         lock (_lock)

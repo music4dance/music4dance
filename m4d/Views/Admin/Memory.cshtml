@@ -1,0 +1,183 @@
+@using m4d.Services.Diagnostics
+@using m4d.ViewModels
+@model GcSnapshot
+
+@{
+    ViewBag.Title = "Memory";
+    ViewBag.BreadCrumbs = BreadCrumbItem.BuildAdminTrail(ViewBag.Title, AdminSection.Diagnostics);
+    var recentDumps = ViewBag.RecentDumps as IReadOnlyList<DumpFileInfo>;
+}
+
+<h1>@ViewBag.Title</h1>
+
+<partial name="_TempDataMessages" />
+
+<p>
+    <small>Snapshot taken as this page loaded, at @Model.CapturedAt.ToString("yyyy-MM-dd HH:mm:ss.fff").
+    The <a href="https://github.com/music4dance/music4dance/blob/main/architecture/runbooks/capture-memory-diagnostics.md">capture-memory-diagnostics</a>
+    runbook says what to look for.</small>
+</p>
+
+<table class="table table-sm table-bordered" style="max-width: 600px;">
+    <thead class="table-light">
+        <tr><th colspan="2">Memory Overview</th></tr>
+    </thead>
+    <tbody>
+        <tr>
+            <td><b>Total Managed Memory</b></td>
+            <td>@Model.TotalMemoryMB.ToString("F2") MB</td>
+        </tr>
+        <tr>
+            <td><b>Heap Size</b></td>
+            <td>@Model.HeapSizeMB.ToString("F2") MB</td>
+        </tr>
+        <tr>
+            <td><b>Working Set</b></td>
+            <td>@Model.WorkingSetMB.ToString("F2") MB</td>
+        </tr>
+        <tr>
+            <td><b>Memory Load</b></td>
+            <td>@Model.MemoryLoadPercent.ToString("F1")%</td>
+        </tr>
+    </tbody>
+    <thead class="table-light">
+        <tr><th colspan="2">Fragmentation</th></tr>
+    </thead>
+    <tbody>
+        <tr>
+            <td><b>Fragmented Memory</b></td>
+            <td>@Model.FragmentedMB.ToString("F2") MB (@Model.FragmentationPercent.ToString("F1")%)</td>
+        </tr>
+        <tr>
+            <td><b>Large Object Heap (LOH)</b></td>
+            <td>@Model.LargeObjectHeapSizeMB.ToString("F2") MB</td>
+        </tr>
+        <tr>
+            <td><b>Pinned Object Heap (POH)</b></td>
+            <td>@Model.PinnedObjectHeapSizeMB.ToString("F2") MB</td>
+        </tr>
+    </tbody>
+    <thead class="table-light">
+        <tr><th colspan="2">GC Collection Counts</th></tr>
+    </thead>
+    <tbody>
+        <tr>
+            <td><b>Gen 0 Collections</b></td>
+            <td>@Model.Gen0Collections</td>
+        </tr>
+        <tr>
+            <td><b>Gen 1 Collections</b></td>
+            <td>@Model.Gen1Collections</td>
+        </tr>
+        <tr>
+            <td><b>Gen 2 Collections</b></td>
+            <td>@Model.Gen2Collections</td>
+        </tr>
+    </tbody>
+    <thead class="table-light">
+        <tr><th colspan="2">System Info</th></tr>
+    </thead>
+    <tbody>
+        <tr>
+            <td><b>Process ID</b></td>
+            <td>@GcDiagnostics.GetProcessId()</td>
+        </tr>
+        <tr>
+            <td><b>Total Available Memory</b></td>
+            <td>@((Model.TotalAvailableMemoryBytes / (1024.0 * 1024.0 * 1024.0)).ToString("F2")) GB</td>
+        </tr>
+    </tbody>
+</table>
+
+<p>
+    @using (Html.BeginForm("CaptureGcSnapshot", "Admin", FormMethod.Post, new { @class = "d-inline" }))
+    {
+        @Html.AntiForgeryToken()
+        <button type="submit" class="btn btn-outline-primary btn-sm">Log a GC snapshot</button>
+    }
+    <span class="text-muted ms-2">Writes the current memory state to the log at Information</span>
+</p>
+
+@using (Html.BeginForm("ForceGarbageCollection", "Admin", FormMethod.Post, new { style = "display:inline;" }))
+{
+    @Html.AntiForgeryToken()
+    <button type="submit" class="btn btn-warning btn-sm"
+            onclick="return confirm('This will force a full garbage collection. Continue?');">
+        Force GC
+    </button>
+    <span class="text-muted ms-2">Triggers Gen2 collection with compaction</span>
+}
+
+<h2 class="h4 mt-4">Memory dumps</h2>
+@using (Html.BeginForm("CreateMemoryDump", "Admin", FormMethod.Post, new { @class = "mb-3" }))
+{
+    @Html.AntiForgeryToken()
+    <div class="row g-2 align-items-center" style="max-width: 600px;">
+        <div class="col-auto">
+            <label class="col-form-label">Dump Type:</label>
+        </div>
+        <div class="col-auto">
+            <select name="dumpType" class="form-select form-select-sm">
+                <option value="Mini">Mini (smallest)</option>
+                <option value="Heap" selected>Heap (recommended)</option>
+                <option value="Full">Full (largest)</option>
+            </select>
+        </div>
+        <div class="col-auto">
+            <div class="form-check">
+                <input type="checkbox" name="download" value="true" class="form-check-input" id="downloadCheck">
+                <label class="form-check-label" for="downloadCheck">Download</label>
+            </div>
+        </div>
+        <div class="col-auto">
+            <button type="submit" class="btn btn-danger btn-sm"
+                    onclick="return confirm('This will create a memory dump which may be large and take time. Continue?');">
+                Create Dump
+            </button>
+        </div>
+    </div>
+    <small class="text-muted">Requires dotnet-dump tool: <code>dotnet tool install -g dotnet-dump</code></small>
+}
+
+@if (recentDumps != null && recentDumps.Count > 0)
+{
+    <h3 class="h5 mt-3">Recent dumps</h3>
+    <table class="table table-sm table-bordered" style="max-width: 700px;">
+        <thead class="table-light">
+            <tr>
+                <th>File</th>
+                <th>Size</th>
+                <th>Created</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var dump in recentDumps)
+            {
+                <tr>
+                    <td><small>@dump.FileName</small></td>
+                    <td>@dump.FileSizeMB.ToString("F1") MB</td>
+                    <td><small>@dump.CreatedAt.ToString("yyyy-MM-dd HH:mm")</small></td>
+                    <td>
+                        <a href="@Url.Action("DownloadDump", "Admin", new { fileName = dump.FileName })"
+                           class="btn btn-sm btn-outline-primary">Download</a>
+                        @using (Html.BeginForm("DeleteDump", "Admin", new { fileName = dump.FileName }, FormMethod.Post, antiforgery: null, new { style = "display:inline;" }))
+                        {
+                            @Html.AntiForgeryToken()
+                            <button type="submit" class="btn btn-sm btn-outline-danger"
+                                    onclick="return confirm('Delete this dump file?');">Delete</button>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    @using (Html.BeginForm("DeleteAllDumps", "Admin", FormMethod.Post, new { style = "display:inline;" }))
+    {
+        @Html.AntiForgeryToken()
+        <button type="submit" class="btn btn-sm btn-danger"
+                onclick="return confirm('Delete ALL dump files? This cannot be undone.');">
+            Delete All Dumps (@recentDumps.Count)
+        </button>
+    }
+}

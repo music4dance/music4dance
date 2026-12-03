@@ -174,7 +174,7 @@ The cutover is split so that each step changes one thing and can be undone on it
 5. **Note the App Service certificate expiry dates:** `az webapp config ssl list -g <group>
    --query "[].{name:name, hosts:hostNames, expires:expirationDate}"`. Phase 5 must finish
    before the managed certificates' next renewal.
-6. **Check what the app sees as the client IP today.** On `/Admin/Diagnostics`, look at whether
+6. **Check what the app sees as the client IP today.** On `/Admin/Traffic`, look at whether
    the rate-limit entries show real visitor IPs. If they do, App Service's forwarded-header
    handling is setting `RemoteIpAddress` from its own `X-Forwarded-For`, which the Phase 1
    middleware builds on. Record what you find here.
@@ -190,7 +190,7 @@ into the reference docs.
 `Connection.RemoteIpAddress` becomes a Cloudflare edge address. Everything that keys on it would
 then lump thousands of visitors together: the identity rate limits and lockouts in
 `RateLimitingMiddleware`, the login and register logging, the reCAPTCHA and Stripe remote IP in
-`PaymentController`, and `/Admin/Diagnostics`. A login lockout would then hit everyone who shares
+`PaymentController`, and `/Admin/Traffic`. A login lockout would then hit everyone who shares
 an edge node.
 
 - Add a small middleware, or a `ForwardedHeadersOptions` setup, placed with the existing
@@ -340,7 +340,7 @@ First day (2026-11-06 21:00 to 11-07 18:30 UTC, 137k requests):
   Exa.
 - The Logic Apps ran on the default host, and the daily 08:00 playlist batch logged the same
   Spotify 404s as the days before (playlists deleted on Spotify).
-- `/Admin/Diagnostics` shows no Cloudflare addresses.
+- `/Admin/Traffic` shows no Cloudflare addresses.
 
 The first-day notes, as of 2026-11-06 20:40 UTC:
 `www` proxied at 2026-11-06 20:38 UTC. Within two minutes about 95% of `www`
@@ -358,7 +358,7 @@ TTL to set on them. The DNS-only records keep their own TTLs.
    - `curl -sI https://www.music4dance.net/` shows `server: cloudflare` and a `cf-ray` header.
    - The site works signed out and signed in. Check search, a song page, sign-in and sign-out,
      and a Spotify connect if convenient.
-   - `/Admin/Diagnostics` shows real visitor IPs, not `104.x`/`172.64.x`/`162.158.x` Cloudflare
+   - `/Admin/Traffic` shows real visitor IPs, not `104.x`/`172.64.x`/`162.158.x` Cloudflare
      addresses.
    - A Stripe checkout return lands correctly (test mode, or watch the next real purchase).
 2. Switch `@` to **Proxied**. Check that `curl -sI https://music4dance.net/some/path` still
@@ -595,7 +595,7 @@ When the phases ship, fold the as-built result into the reference docs and delet
   - `analyze-traffic` reads either source (`fetch_logs.py requests` or `http`) and keeps the
     platform log as a cross-check and for bytes.
 
-  Until it's turned on, use `/Admin/Diagnostics` and Cloudflare's Security Events for per-IP views. The skill's per-host section (Phase 7 baseline) doesn't
+  Until it's turned on, use `/Admin/Traffic` and Cloudflare's Security Events for per-IP views. The skill's per-host section (Phase 7 baseline) doesn't
   depend on this: it needs only the edge IP, which is what tells proxied and direct requests
   apart.
 - [plans/front-door-caching](front-door-caching.md): mark it superseded, or delete it.

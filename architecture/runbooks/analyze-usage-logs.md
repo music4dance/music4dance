@@ -65,10 +65,11 @@ to keep memory flat. Progress shows in the admin task monitor.
    locally, or `/home/data/m4d/AppData/` on an App Service (see
    [transfer-files-to-app-service](transfer-files-to-app-service.md)). The default file name is
    `usage.tsv`; any plain file name in that folder is accepted.
-2. On the Upload Backup page, set the file name and batch size, and leave **Truncate table first**
+2. On the Backup & Restore page (`/Admin/Backups`), set the file name and batch size, and leave **Truncate table first**
    checked for a full reload (it runs `TRUNCATE TABLE UsageLog`).
 3. Submit and watch the task monitor for the final record count.
-4. Clear the usage report cache (`UsageLog/ClearCache`) so the Index view picks up the new data.
+4. Clear the usage report cache (the **Clear Cache** button on the Usage Log page, a POST to
+   `UsageLog/ClearCache`) so the Index view picks up the new data.
 
 **Caveats:**
 
@@ -89,7 +90,7 @@ to keep memory flat. Progress shows in the admin task monitor.
 3. For a single visitor or account, use **`IdLog(usageId)`** or **`UserLog(user)`**. Use
    **`DayLog(days)`** for recent raw rows.
 4. **`Index`** lists high-use tracking IDs (more than 5 hits). Its default view is cached; use
-   **`ClearCache`** to refresh it.
+   its **Clear Cache** button to refresh it.
 
 ## Local performance indexes
 

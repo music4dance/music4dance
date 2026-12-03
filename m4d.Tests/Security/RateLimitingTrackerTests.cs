@@ -338,4 +338,16 @@ public class CircularBufferTests
         Assert.AreEqual("two", items[1]);
         Assert.AreEqual("three", items[2]);
     }
+
+    [TestMethod]
+    public void LimitedLastHour_CountsOnlyLimitedRequests_AndMatchesGetStats()
+    {
+        var tracker = new RateLimitingTracker();
+        tracker.RecordEvent("10.0.0.1", "/Identity/Account/Login", wasLimited: true, requestCount: 11, isGlobal: false);
+        tracker.RecordEvent("10.0.0.2", "/Identity/Account/Login", wasLimited: true, requestCount: 1, isGlobal: true);
+        tracker.RecordEvent("10.0.0.3", "/Identity/Account/Login", wasLimited: false, requestCount: 1, isGlobal: false);
+
+        Assert.AreEqual(2, tracker.LimitedLastHour());
+        Assert.AreEqual(tracker.GetStats().LastHourLimited, tracker.LimitedLastHour());
+    }
 }

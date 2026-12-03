@@ -162,11 +162,12 @@
         Last Refresh = @Model.LastUpdate.ToString()
     </div>
     <div class="col-auto">
-        @Html.ActionLink("Clear Cache", "ClearCache", "UsageLog", null, new
-            {
-                @class = "btn btn-secondary btn-sm",
-                role = "button"
-            })
+        @using (Html.BeginForm("ClearCache", "UsageLog", FormMethod.Post, new { @class = "d-inline" }))
+        {
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="returnUrl" value="@(Context.Request.Path + Context.Request.QueryString)" />
+            <button type="submit" class="btn btn-secondary btn-sm">Clear Cache</button>
+        }
     </div>
 </div>
 

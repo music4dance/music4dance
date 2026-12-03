@@ -69,7 +69,7 @@ Consider exposing via `/metrics` endpoint for external monitoring (Prometheus/Gr
 
 ### 3.2 Memory Dump Trigger (shipped)
 
-Implemented: `CreateMemoryDump`, `DownloadDump`, `DeleteDump` and `DeleteAllDumps` on `/Admin/Diagnostics`. See [logging-and-diagnostics](../observability/logging-and-diagnostics.md).
+Implemented: `CreateMemoryDump`, `DownloadDump`, `DeleteDump` and `DeleteAllDumps` on `/Admin/Memory`. See [logging-and-diagnostics](../observability/logging-and-diagnostics.md).
 
 ### 3.3 Large Object Heap (LOH) Monitoring
 

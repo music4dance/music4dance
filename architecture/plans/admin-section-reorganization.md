@@ -1,13 +1,13 @@
 # Admin Section Reorganization
 
 **Type:** Plan
-**Status:** Partially implemented (phases 1 to 5 are done: role consolidation, navigation, removals, backups, and the Site & Data and Songs & Tags pages)
-**Last verified:** 2026-12-02
+**Status:** Partially implemented (phases 1 to 6 are done: role consolidation, navigation, removals, backups, the Site & Data and Songs & Tags pages, and the Diagnostics pages)
+**Last verified:** 2026-12-03
 **Code:** `m4d/ClientApp/src/config/adminNav.ts`, `m4d/Controllers/AdminController.cs`, `m4d/Views/Admin/Diagnostics.cshtml`, `m4d/Areas/Identity/UserManagerHelpers.cs`
 
-Phases 1 to 5 have shipped; [Done so far](#done-so-far) says what changed from this plan along
-the way. What's left is splitting Diagnostics (6), splitting the controller (7) and deleting the
-retired roles (8). The "What's wrong today" section below describes the admin area before this
+Phases 1 to 6 have shipped; [Done so far](#done-so-far) says what changed from this plan along
+the way. What's left is splitting the controller (7) and deleting the retired roles (8). The
+shipped pages are described in [admin-pages](../users-admin/admin-pages.md). The "What's wrong today" section below describes the admin area before this
 plan started.
 
 The admin area has grown one link at a time. It now has 15 top-level entries, a menu and an index
@@ -266,9 +266,8 @@ memory actions redirect back here instead of re-rendering the whole Diagnostics 
 ## Navigation: one source for the menu and the index
 
 Done in phase 2, and described in [admin-pages § Navigation](../users-admin/admin-pages.md#navigation).
-Phase 2 pointed the tree at the pages of the time; phases 3 to 5 replaced the Site & Data and
-Songs & Tags entries with the pages below. Diagnostics still lists the single Diagnostics page
-until phase 6. The server drift-guard test was built (`AdminNavigationTests`), and its
+Phase 2 pointed the tree at the pages of the time; phases 3 to 6 replaced the Site & Data, Songs &
+Tags and Diagnostics entries with the pages below. The server drift-guard test was built (`AdminNavigationTests`), and its
 `NotAPage` list shrinks as the later phases turn state-changing `GET`s into `POST`s.
 
 Add `m4d/ClientApp/src/config/adminNav.ts`, a typed tree:
@@ -474,8 +473,8 @@ Each phase is one PR that leaves the site working.
    Operations, Search Index and Catalog Jobs; add Song Lookup; move the catalog uploads and Export
    to CSV; trim the presets to generic, Album and DWTS, and add the DWTS season and episode
    fields. Convert the state-changing `GET`s on these pages to `POST`s.
-6. **Diagnostics.** Split into Overview, Traffic & Security, HTTP 4xx, Memory and Logging; move
-   Ranked Search in; make the memory actions redirect to Memory; update `analyze-4xx` and the
+6. **Diagnostics.** Done. Split into Overview, Traffic & Security, HTTP 4xx, Memory and Logging;
+   move Ranked Search in; make the memory actions redirect to Memory; update `analyze-4xx` and the
    runbooks.
 7. **Controller split.** Move `AdminController` into partial-class files. This is a pure move,
    done after the page changes so their diffs stay readable.
@@ -487,11 +486,11 @@ Each phase is one PR that leaves the site working.
    previous build keeps working, so do this once phase 1 has been in production without a
    rollback. It's its own step because phases 1 to 5 shipped within days of each other.
 
-Phases 6, 7 and 8 are independent of one another.
+Phases 7 and 8 are independent of each other.
 
 ## Done so far
 
-What phases 3 to 5 did differently from the plan above, or in addition to it:
+What phases 3 to 6 did differently from the plan above, or in addition to it:
 
 - **Upload Catalog presets.** Four, not three: the generic form is two presets, "Tab-separated
   with a header row" (what the `prepare-*-upload` scripts write) and "Title - Artist lines",
@@ -517,9 +516,23 @@ What phases 3 to 5 did differently from the plan above, or in addition to it:
   `SharedIdMatcher.WithinLengthTolerance` had no other callers, so they went with `MergeManager`.
 - **Serializers.** `SerializeSearches(from:)` had no callers outside its two tests, so its `from`
   went too, with those tests.
-- **Left for phase 6:** `ExpireMySpotifyConnection`, `CaptureGcSnapshot` and `TestLog` are still
-  `GET`s on Diagnostics. `ClearCache` on `UsageLog` and `ApplicationUsers` is still a `GET`; those
-  pages weren't touched.
+- **Diagnostics (phase 6).** Every action on the Diagnostics pages is now a `POST` that redirects
+  back to its own page with a `TempData` message, so nothing re-renders another page:
+  `ExpireMySpotifyConnection` (to the Overview, which hides it in Production), `CaptureGcSnapshot`,
+  `TestLog` and `ThrowException`, as well as the memory actions, `SetLogLevel` and
+  `ToggleRateLimitLogging`. The Force GC before-and-after table became one line in that message.
+  `ClearCache` on `UsageLog` and `ApplicationUsers` became a `POST` too.
+- **No `SetupDiagnostics` filter.** It ran before every `AdminController` action, building the bot
+  report and reading the log level on pages that never showed them. Each Diagnostics page now
+  gathers only what it shows; the Overview's numbers are a `DiagnosticsOverviewModel`, read with
+  one-pass last-hour counts (`RateLimitingTracker.LimitedLastHour`,
+  `AuthenticationTracker.FailedLastHour`) rather than the trackers' full 48-hour `GetStats`.
+- **Old Diagnostics links.** `/Admin/Diagnostics?http4xxFilter=…`, the 4xx table's old filter
+  links, redirects to `/Admin/Http4xx?filter=…`. The Overview kept its URL and the `Enviroment` and
+  `Active Index` labels, so `reload-local-data` didn't change. Rate Limit IP Detail's breadcrumb
+  and back link go to Traffic & Security.
+- **The Status block** went: Show status and Reset are on Site Operations, and the music service
+  call counters moved under Diagnostic Counters.
 - **Runbook fix.** [search-index-breaking-migration](../runbooks/search-index-breaking-migration.md)
   said to roll back by clicking the production index under Diagnostics, but that list never
   showed the active index, and `SetSearchIdx` doesn't change the schema version. It now says a

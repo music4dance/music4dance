@@ -227,8 +227,11 @@ public class UsageLogController : DanceMusicController
             .Take(5000));
     }
 
-    // GET: UsageLogs/ClearCache
-    public IActionResult ClearCache()
+    // POST: UsageLog/ClearCache
+    // Back to returnUrl, the view (and filters) the button was on, if it's a local URL
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public IActionResult ClearCache(string returnUrl = null)
     {
         lock (s_refreshLock)
         {
@@ -236,7 +239,7 @@ public class UsageLogController : DanceMusicController
             s_retryAfterUtc = DateTime.MinValue;
         }
 
-        return RedirectToAction("Index");
+        return Url.IsLocalUrl(returnUrl) ? LocalRedirect(returnUrl) : RedirectToAction("Index");
     }
 
 

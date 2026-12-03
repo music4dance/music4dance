@@ -6,7 +6,7 @@
 
 ## When to use
 
-Periodically (every few weeks), or whenever the "HTTP 4xx Errors" table on `/Admin/Diagnostics`
+Periodically (every few weeks), or whenever the HTTP 4xx Errors page (`/Admin/Http4xx`, under Admin > Diagnostics)
 shows new top URLs. The aim is to separate scanner noise from real music4dance bugs, widen the
 known-attack filter where that's safe, and keep a record so recurring noise isn't re-investigated.
 How the tracker works is described in
@@ -38,7 +38,7 @@ How the tracker works is described in
 
 ## Verification
 
-After deploy, the "Excluding known attacks" view of `/Admin/Diagnostics` should no longer show
+After deploy, the "Excluding Known Attacks" view of `/Admin/Http4xx` should no longer show
 the newly classified scanner patterns, and the fixed internal URLs should stop accruing hits.
 
 ## Rollback
@@ -48,11 +48,11 @@ bad pattern is fixed by removing it in a follow-up PR.
 
 ## Triage log
 
-Started Aug 16, 2026, after a first pass through `/Admin/Diagnostics`'s "HTTP 4xx Errors" table
+Started Aug 16, 2026, after a first pass through the "HTTP 4xx Errors" table (then on `/Admin/Diagnostics`, now `/Admin/Http4xx`)
 (populated by `Http4xxTracker`, see above) now that the worst offender — a broken autocomplete
 endpoint — was fixed. Purpose: build a running record of what's already been triaged so recurring
 noise doesn't get re-investigated from scratch, and so a genuinely new pattern stands out. When
-reviewing `/Admin/Diagnostics` going forward, check new top URLs against this table first; add a
+reviewing `/Admin/Http4xx` going forward, check new top URLs against this table first; add a
 row for anything not already covered.
 
 | URL / Pattern | Category | Explanation | Status |

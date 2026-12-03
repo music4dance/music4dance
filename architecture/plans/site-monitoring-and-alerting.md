@@ -6,7 +6,7 @@ recorded in [service-resilience](../infrastructure/service-resilience.md#site-sl
 the uptime monitor (1b) and phases 2 and 3 not started
 **Last verified:** 2026-11-20
 **Code:** (none yet) touches `m4d/Middleware/RequestLogFieldsMiddleware.cs`,
-`m4d/Services/ServiceHealth/ServiceHealthNotifier.cs`, `m4d/Views/Admin/Diagnostics.cshtml`,
+`m4d/Services/ServiceHealth/ServiceHealthNotifier.cs`, `m4d/Views/Admin/Traffic.cshtml`,
 `m4d/Security/` (`AuthenticationTracker`, `RateLimitingTracker`),
 `.claude/skills/analyze-logs/fetch_logs.py`, `.claude/skills/analyze-traffic/analyze_http_logs.py`
 
@@ -222,7 +222,7 @@ the cooldowns, the emails and the admin panel.
   hour at most. A `Traffic incident ended` email follows after 30 quiet minutes, with how long
   it lasted and the totals. Bursts that come back within the quiet period belong to the same
   incident.
-- **Admin page:** a "Traffic watch" panel on `/Admin/Diagnostics` shows the current window (top
+- **Admin page:** a "Traffic watch" panel on `/Admin/Traffic` shows the current window (top
   user agents with distinct IPs, pages a minute, p95) and the last 10 incidents, kept in memory
   until restart.
 - **Config:** a `TrafficWatch` section (`Enabled`, the thresholds, `CooldownMinutes`,

@@ -120,8 +120,20 @@ exports[`Admin index > Renders the admin index page 1`] = `
           <section id="diagnostics" aria-labelledby="diagnostics-title">
             <h2 id="diagnostics-title" class="h4">Diagnostics</h2>
             <ul class="list-unstyled ms-2">
-              <li class="mb-2"><a href="/Admin/Diagnostics">Diagnostics</a>
-                <div class="text-body-secondary small">Environment, memory, logging, feature flags, traffic, security and 4xx errors</div>
+              <li class="mb-2"><a href="/Admin/Diagnostics">Overview</a>
+                <div class="text-body-secondary small">Environment, the active index, credentials, feature flags, counters, the last hour at a glance</div>
+              </li>
+              <li class="mb-2"><a href="/Admin/Traffic">Traffic &amp; Security</a>
+                <div class="text-body-secondary small">Rate limiting, crawler throttle, sign-in attempts and bot hits</div>
+              </li>
+              <li class="mb-2"><a href="/Admin/Http4xx">HTTP 4xx Errors</a>
+                <div class="text-body-secondary small">The URLs that get 4xx responses, with a CSV export for triage</div>
+              </li>
+              <li class="mb-2"><a href="/Admin/Memory">Memory</a>
+                <div class="text-body-secondary small">GC snapshot, force a collection, memory dumps</div>
+              </li>
+              <li class="mb-2"><a href="/Admin/Logging">Logging</a>
+                <div class="text-body-secondary small">Set the log level until the next restart; emit test logs</div>
               </li>
               <li class="mb-2"><a href="/Admin/RankedSearch">Ranked Search</a>
                 <div class="text-body-secondary small">The ranked-list cache behind custom search pages</div>

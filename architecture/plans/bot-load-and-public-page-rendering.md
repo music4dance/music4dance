@@ -698,7 +698,7 @@ A2 doesn't trim, are now the largest share.
 | A3 | No antiforgery token in anonymous HTML; `GET /api/antiforgery/token` plus `AntiforgeryToken.ts`. The anonymous cache-control branch sends `no-cache`, not `public` (see below). | [frontend-architecture](../pages/frontend-architecture.md#menucontext-per-request-user-and-site-state) |
 | A4 | `robots.txt` disallows search permutations and `/api/`; `/sitemap.xml` (80 site-map pages); the `/song` bot stub is `noindex, follow`. | [bot-and-abuse-defense](../security/bot-and-abuse-defense.md), [blog-help-sitemap](../pages/blog-help-sitemap.md) |
 | A5 | `defer` on cookie consent; `display=swap` and preconnects for Google Fonts. | [frontend-architecture](../pages/frontend-architecture.md) |
-| A6 | `CrawlerThrottleMiddleware`: 20 requests/minute per crawler on catalog paths, search engines exempt, shown on `/Admin/Diagnostics`. `AgentLimits` adds crawlers BotFilter misses and per-agent limits (Reflectionbot 3/minute). | [bot-and-abuse-defense](../security/bot-and-abuse-defense.md) |
+| A6 | `CrawlerThrottleMiddleware`: 20 requests/minute per crawler on catalog paths, search engines exempt, shown on `/Admin/Traffic`. `AgentLimits` adds crawlers BotFilter misses and per-agent limits (Reflectionbot 3/minute). | [bot-and-abuse-defense](../security/bot-and-abuse-defense.md) |
 | A7 | `FindByField` capped at 1,000 results, plus an exact-match album filter. The cause was unbounded SDK paging: `÷ (Deluxe)` matched 4,259 songs. | [artist-pages](../songs/artist-pages.md) |
 
 Learned along the way, and needed before Phase 2:

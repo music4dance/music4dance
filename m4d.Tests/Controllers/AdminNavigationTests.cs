@@ -23,8 +23,7 @@ public partial class AdminNavigationTests
 {
     /// <summary>
     /// siteAdmin GET actions that need no arguments but aren't pages to list: downloads, actions
-    /// that change state and redirect (these become POSTs in later phases of
-    /// architecture/plans/admin-section-reorganization.md), and pages reached from a listed page.
+    /// that change state and redirect, and pages reached from a listed page.
     /// Entries are "/Controller/Action", as they'd appear in an href.
     /// </summary>
     private static readonly HashSet<string> NotAPage = new(StringComparer.OrdinalIgnoreCase)
@@ -58,15 +57,9 @@ public partial class AdminNavigationTests
         "/Admin/ConnectSpotifyServiceAccount",
         "/Admin/SpotifyServiceAccountCallback",
 
-        // Actions that do something and redirect or report (the Diagnostics ones become POSTs
-        // when that page is split)
-        "/Admin/CaptureGcSnapshot",
-        "/Admin/ExpireMySpotifyConnection",
-        "/Admin/ThrowException",
-        "/ApplicationUsers/ClearCache",
+        // Actions that do something and redirect or report
         "/PlayList/RestoreAll",
         "/PlayList/UpdateAll",
-        "/UsageLog/ClearCache",
 
         // Song list admin footer batch jobs, which act on the current search
         "/Song/BatchCleanService",

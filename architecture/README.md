@@ -73,7 +73,7 @@ procedural, to become a runbook.
 | --- | --- | --- |
 | [account-management](users-admin/account-management.md) | Ref | Identity, username/password policy, privacy, deletion, user merge |
 | [user-name-visibility](users-admin/user-name-visibility.md) | Ref | Who sees real names vs pseudonyms vs `UNAVAILABLE` |
-| [admin-pages](users-admin/admin-pages.md) | Ref | Admin navigation (the shared page list, menu, index and breadcrumbs), the Site & Data and Songs & Tags pages, and the Vue-rendered admin list pages |
+| [admin-pages](users-admin/admin-pages.md) | Ref | Admin navigation (the shared page list, menu, index and breadcrumbs), the Site & Data, Songs & Tags and Diagnostics pages, and the Vue-rendered admin list pages |
 | [bulk-operations](users-admin/bulk-operations.md) | Ref | Bulk song changes: filter-driven `BatchAdminEdit` / `BatchAdminModify` + `SongModifier`, and Admin Search modify/refresh by editor and date range, and the seasonal tag cleanup |
 | [payments-and-premium](users-admin/payments-and-premium.md) | Ref | Stripe Checkout purchases and donations, subscription tiers, the `premium`/`trial` roles, expiry, and where premium is gated on server and client |
 
@@ -92,7 +92,7 @@ procedural, to become a runbook.
 
 | Doc | Kind | What it covers |
 | --- | --- | --- |
-| [bot-and-abuse-defense](security/bot-and-abuse-defense.md) | Ref | Catalog bot short-circuit (`SpiderManager`), identity rate limits + CAPTCHA escalation + lockout, crawler short-circuit on login pages, 4xx-by-URL tracking, `/Admin/Diagnostics` |
+| [bot-and-abuse-defense](security/bot-and-abuse-defense.md) | Ref | Catalog bot short-circuit (`SpiderManager`), identity rate limits + CAPTCHA escalation + lockout, crawler short-circuit on login pages, 4xx-by-URL tracking, `/Admin/Traffic` and `/Admin/Http4xx` |
 
 ## Infrastructure and deployment
 
@@ -177,7 +177,7 @@ into `runbooks/` as its area is consolidated.
 | Artist alias fix-up: optionally rewrite credits to the name `ArtistAliases` gives (folding into individual artists, artist pages and song-page links shipped 2026-11-22) | Proposed (optional) | [plans/artist-alias-fixup](plans/artist-alias-fixup.md) |
 | Shared-id ownership: give each shared id to the song it belongs to | Partially implemented: Sort out ids (per card and per page) shipped 2026-11; bulk task, bad-id report and telling a missing track from a failed lookup next | [plans/shared-id-ownership](plans/shared-id-ownership.md) |
 | Dance family voting next steps | Proposed | [plans/dance-family-voting-next](plans/dance-family-voting-next.md) |
-| Admin section reorganization: `showDiagnostics` and `dbAdmin` merged into one `siteAdmin` role, six sections driven by one shared nav list (expandable menu, nested index), Diagnostics split into pages, Initialization and Cleanup and Uploads and Backups split up, legacy tasks, merge candidates and tail/delta backups removed, state-changing GETs made POSTs | Partially implemented: phases 1 to 5 shipped 2026-12; Diagnostics split, controller split and deleting the retired roles next | [plans/admin-section-reorganization](plans/admin-section-reorganization.md) |
+| Admin section reorganization: `showDiagnostics` and `dbAdmin` merged into one `siteAdmin` role, six sections driven by one shared nav list (expandable menu, nested index), Diagnostics split into pages, Initialization and Cleanup and Uploads and Backups split up, legacy tasks, merge candidates and tail/delta backups removed, state-changing GETs made POSTs | Partially implemented: phases 1 to 6 shipped 2026-12; the controller split and deleting the retired roles next | [plans/admin-section-reorganization](plans/admin-section-reorganization.md) |
 | Update message beyond one App Service plan (App Config / Blob) | Partially implemented: persisted, shared file within a plan shipped 2026-10-25 | [plans/persistent-update-message](plans/persistent-update-message.md) |
 
 ## Coverage gaps

@@ -353,6 +353,9 @@ public class ApplicationUsersController(
         return View(applicationUser);
     }
 
+    // POST: ApplicationUsers/ClearCache
+    [HttpPost]
+    [ValidateAntiForgeryToken]
     public ActionResult ClearCache()
     {
         UserMapper.Clear();
