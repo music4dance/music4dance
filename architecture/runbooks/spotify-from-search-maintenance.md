@@ -2,10 +2,12 @@
 
 **Type:** Runbook
 **Status:** Current
-**Last verified:** 2026-10-08 (service account and scheduled refreshes added)
+**Last verified:** 2026-12-03 (batch failure email added)
 
 ## When to use
 
+- The **Action Needed: The scheduled SpotifyFromSearch playlist update had failures** email
+  arrived: see [Steps: a scheduled refresh had failures](#steps-a-scheduled-refresh-had-failures).
 - The **Action Needed: Reconnect the Spotify service account** email arrived, or you're setting
   up the scheduled refreshes for the first time: see
   [Steps: connect the service account](#steps-connect-or-reconnect-the-service-account) and
@@ -55,6 +57,25 @@ Cloudflare's bot challenges:
 All four jobs share the single `AdminMonitor` slot. A run that collides gets `409` and shows as a
 failed run; the next scheduled run tries again. A `424` means the service account needs
 connecting. Poll `GET /playlist/updatebatchstatus` (same header) for a run's outcome.
+
+## Steps: a scheduled refresh had failures
+
+The email lists each playlist that wasn't updated and why. The same list is in the production log
+as a `Playlist batch SpotifyFromSearch` warning.
+
+1. Read the reasons:
+   - `Failed to set playlist`: Spotify refused the write. Usually the playlist isn't owned by the
+     account connected at `/Admin/SpotifyServiceAccount`; compare the owner in Spotify.
+   - `Empty Playlist`: the search found no songs on Spotify, so the playlist kept its old tracks.
+     Check the matching custom search page (`/customsearch?name=holiday&dance=...`).
+   - `Search service unavailable`: transient; the rerun in step 3 usually works.
+   - `Failed=...`: an exception; the message says what.
+   - Skipped (no owner email): the row's `User` has no account with an email. Fix the row's user.
+2. Fix the cause.
+3. Rerun: the Logic App's **Run Trigger**, or `/PlayList` → **Update All** for SpotifyFromSearch
+   (that one writes as your own Spotify login and refreshes the Top 100 lists too). About a
+   minute later, `/Admin/AdminStatus` starts with the count of playlists updated, and the
+   **Updated** column on `/PlayList?type=SpotifyFromSearch` shows today for each one.
 
 
 ## How the pieces fit together

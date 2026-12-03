@@ -2,11 +2,11 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-11-29 (mixes soft deleted; Logic App inventory retaken 2026-11-04)
+**Last verified:** 2026-12-03 (batch failures logged and emailed; Logic App definitions checked)
 **Code:** `m4d/Controllers/PlayListController.cs`, `m4d/Utilities/AdmAuthentication.cs`,
 `m4d/Utilities/ServiceAccountPrincipal.cs`, `m4d/Services/ServiceAccountTokenStore.cs`,
 `m4d/Services/ServiceAccountMonitor.cs`, `m4d/Utilities/MusicServiceManager.cs`,
-`m4d/APIControllers/RecomputeController.cs`
+`m4d/APIControllers/RecomputeController.cs`, `m4dModels/PlaylistBatchPolicy.cs`
 
 How the recurring Spotify playlist jobs run, split by what triggers them and which Spotify
 identity they run as. The manual procedures, including connecting the service account and
@@ -110,7 +110,19 @@ Handling), so reconnecting the service account about twice a year is the remaini
   `{success:true, reason:"Kicked off Update Batch"}` right away. It returns `200` rather than
   `202` because the Logic App's HTTP *polling trigger* only fires a run on `200`.
 - `GET /PlayList/UpdateBatchStatus` (same token) returns `{IsRunning, Succeeded, Status}` from
-  `AdminMonitor`, for polling the outcome.
+  `AdminMonitor`, for polling the outcome. The status starts with a count ("64 of 66 updated, 2
+  failed, 0 skipped (no owner email)") ahead of the per-playlist results. It's replaced by the
+  next admin task (the `songstats` recompute, at the latest), so it doesn't keep.
+- **Failures are reported.** Each playlist update returns a `PlaylistUpdateResult` (message and
+  `Failed`). When a batch has failures, or rows skipped because their owner has no email, it logs
+  one warning listing them, which reaches the production log files. A scheduled run (`UpdateBatch`,
+  not the admin's `UpdateAll`) also sends an **Action Needed** admin email when
+  `PlaylistBatchPolicy.ShouldAlert` says so: for `SpotifyFromSearch`, any failure or skip, since
+  every one is a music4dance playlist left with old tracks; for `SongsFromSpotify`, only a run
+  where nothing worked, since some of the ~800 imports fail on any day. A batch that throws logs an
+  error and emails too, except for a rejected service-account token, which
+  `ServiceAccountMonitor` already emails about. For `SpotifyFromSearch`, a search that finds no
+  songs counts as a failure, because the playlist isn't rewritten.
 
 The Logic App definitions live in Azure (resource group `m4d-Web`), not in this repo. They call
 the App Service's default host, `https://msc4dnc.azurewebsites.net`, rather than `www`, so they
@@ -222,6 +234,9 @@ automation.
 11. ~~**Token responses are logged.**~~ Fixed in #338: `AdmAuthentication` no longer logs the raw
     token response, rotated refresh tokens, or the access token, so the service account's tokens
     stay out of the logs too. Tokens logged before #338 remain in App Service log history.
+12. ~~**Batch failures were silent.**~~ Fixed 2026-12-03: per-playlist failures went only into the
+    `AdminMonitor` status and the Logic App saw a 200, so the seasonal playlists missed two monthly
+    refreshes unnoticed (see History). Now logged and, for scheduled runs, emailed.
 
 ## Future improvements
 
@@ -255,6 +270,14 @@ automation.
 - 2026-11-29: The three Spotify-generated mixes were soft deleted, and imports no longer fetch
   album and artist genres (Spotify deprecated them). See
   [genre-tag-quality](../plans/genre-tag-quality.md).
+- 2026-12-03: The Holiday and Halloween playlists hadn't been rewritten by the 2026-11-01 or
+  2026-12-01 RefreshSeasonalPlaylists runs: their Updated dates were 2026-09-21 or 2026-11-17 (a
+  manual run), while the Top 100 rows updated weekly. Both Logic App runs got a 200, and the
+  Logic App URL, the playlists' owner and the service account all checked out. The per-playlist
+  results were gone, so the cause isn't confirmed; the likely one is the playlists' stored
+  searches, which #457 (deployed 2026-12-02) stopped using for seasonal playlists. A manual
+  Run Trigger then updated every seasonal playlist. Batch failures are now logged and emailed
+  (Known issue 12).
 
 ## Related
 
