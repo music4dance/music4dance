@@ -219,6 +219,50 @@ public class SongControllerTests
         Assert.IsInstanceOfType<BadRequestObjectResult>(result);
     }
 
+    [TestMethod]
+    public async Task Playlist_SpotifyReturns404_ReturnsNotFound()
+    {
+        // Production 2026-12-01: a blog link to a Spotify editorial playlist the Web API no
+        // longer serves; LookupPlaylist threw PlaylistNotFoundException, giving a 500.
+        var controller = await CreateController(artistIndexEnabled: true);
+        var handler = new NotFoundHandler();
+        var manager = new StubTokenManager(new ConfigurationBuilder().Build())
+        {
+            Http = new HttpClient(handler),
+        };
+        typeof(DanceMusicController)
+            .GetField("_musicServiceManager", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(controller, manager);
+
+        var result = await controller.Playlist("37i9dQZF1DZ06evO3sPJls");
+
+        Assert.AreEqual(1, handler.Requests, "The test must reach the Spotify lookup");
+        Assert.AreEqual("HttpError", ((ViewResult)result).ViewName);
+        Assert.AreEqual(
+            (int)HttpStatusCode.NotFound, controller.ControllerContext.HttpContext.Response.StatusCode);
+    }
+
+    private sealed class NotFoundHandler : HttpMessageHandler
+    {
+        public int Requests { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Requests += 1;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound)
+            {
+                Content = new StringContent("{\"error\": {\"status\": 404, \"message\": \"Resource not found\" } }")
+            });
+        }
+    }
+
+    private sealed class StubTokenManager(IConfiguration configuration) : MusicServiceManager(configuration)
+    {
+        protected override Task<string> ServiceAuthorization(MusicService service, IPrincipal principal) =>
+            Task.FromResult("Bearer stub-token");
+    }
+
     private static ServiceHealthManager CreateUnhealthySearch()
     {
         var health = new ServiceHealthManager(NullLogger<ServiceHealthManager>.Instance);
