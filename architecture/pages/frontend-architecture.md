@@ -2,7 +2,7 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-11-13
+**Last verified:** 2026-12-03
 **Code:** `m4d/ClientApp/vite.config.ts`, `m4d/ClientApp/src/pages/`, `m4d/Controllers/DMController.cs` (`Vue3()`),
 `m4d/Views/Shared/Vue3.cshtml`, `m4d/Views/Shared/_vue-Layout.cshtml`, `m4d/Views/Shared/_head.cshtml`,
 `m4d/ClientApp/src/components/PageFrame.vue`, `m4d/ClientApp/src/helpers/GetMenuContext.ts`
@@ -141,6 +141,14 @@ needs one. `src/helpers/AntiforgeryToken.ts` does this:
   has been fetched. A signed-in page's own token clears any kept anonymous one.
 - `MenuContext.axiosXsrf` adds the token in a request interceptor, so every `getAxiosXsrf()`
   caller is covered. That includes the search-suggestion GETs, which the server validates.
+- **A rejected token is replaced once.** The cookie is a session cookie, so the browser can drop
+  it while the page's token, or the kept one, lives on; every request then fails. The server
+  marks an antiforgery `400` with `X-Antiforgery-Failed: 1` (`AntiforgeryFailureHeaderFilter`
+  for `[ValidateAntiForgeryToken]`, and `SuggestionController`'s own check). `axiosXsrf`'s
+  response interceptor sees the header, calls `refreshAntiforgeryToken()` (which fetches a new
+  token and cookie and uses it instead of the page's token for the rest of the page) and sends
+  the request again, once. Unmarked `400`s aren't retried. The usage beacon can't see its
+  response, but picks up the refreshed token through `currentAntiforgeryToken`.
 - `useUsageTracking` can't wait at send time, because `navigator.sendBeacon` runs at unload.
   So an anonymous visitor's tracker prefetches a token the page before sends start. A batch
   that's due before the token arrives is sent once it does. An unload with no token leaves the
@@ -344,6 +352,9 @@ also fills `window.danceDatabaseJson` and `window.tagDatabaseJson` from the chec
   (79, 125, 126). A diff of all 58 fallback dance and group descriptions showed no rendering
   change beyond `&` being written as `&amp;` in one href. The empty-description placeholder no
   longer shows the literal `@Model.DanceName`.
+- 2026-12-03: an antiforgery `400` carries `X-Antiforgery-Failed`, and `axiosXsrf` fetches a new
+  token and retries once. On 2026-12-01 a visitor whose session cookie had gone kept failing on
+  live search for 9 minutes with a kept token that was still under an hour old.
 
 ## Related
 
