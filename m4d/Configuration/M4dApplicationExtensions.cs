@@ -366,7 +366,8 @@ public static class M4dApplicationExtensions
             .AddSignInManager<m4d.Areas.Identity.M4dSignInManager>();
 
         // Add services to the container.
-        services.AddControllersWithViews();
+        // Lets the client tell an antiforgery 400 from any other and retry with a fresh token
+        services.AddControllersWithViews(m4d.Utilities.AntiforgeryFailure.AddHeaderFilter);
 
         // Default antiforgery cookie has no explicit Expiration, so it's a session cookie -
         // cleared when the browser closes. Page HTML that embeds the matching token

@@ -2,7 +2,7 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-11-13
+**Last verified:** 2026-12-03
 **Code:** `m4d/ClientApp/vite.config.ts`, `m4d/ClientApp/src/pages/`, `m4d/Controllers/DMController.cs` (`Vue3()`),
 `m4d/Views/Shared/Vue3.cshtml`, `m4d/Views/Shared/_vue-Layout.cshtml`, `m4d/Views/Shared/_head.cshtml`,
 `m4d/ClientApp/src/components/PageFrame.vue`, `m4d/ClientApp/src/helpers/GetMenuContext.ts`
@@ -141,6 +141,22 @@ needs one. `src/helpers/AntiforgeryToken.ts` does this:
   has been fetched. A signed-in page's own token clears any kept anonymous one.
 - `MenuContext.axiosXsrf` adds the token in a request interceptor, so every `getAxiosXsrf()`
   caller is covered. That includes the search-suggestion GETs, which the server validates.
+- **A rejected token is replaced once.** The cookie is a session cookie, so the browser can drop
+  it while the page's token, or the kept one, lives on; every request then fails. The server
+  marks an antiforgery `400` with `X-Antiforgery-Failed: 1` (`AntiforgeryFailureHeaderFilter`
+  for `[ValidateAntiForgeryToken]`, and `SuggestionController`'s own check). The filter runs at
+  Order -3000, ahead of `[ApiController]`'s `ClientErrorResultFilter` (-2000), which otherwise
+  swaps the antiforgery result for a ProblemDetails one first; it's registered as an instance
+  because `Filters.Add<T>()` would hide that Order. `axiosXsrf`'s response interceptor sees the
+  header, calls `refreshAntiforgeryToken()` (which fetches a new token and cookie and uses it
+  instead of the page's token for the rest of the page) and sends the request again, once. If
+  another request has already replaced the token, it retries with that instead of fetching
+  again. Unmarked `400`s aren't retried.
+- **What a refresh doesn't reach.** The usage beacon can't see its response, so it never
+  triggers a refresh; it picks up a refreshed token through `currentAntiforgeryToken` only when
+  an `axiosXsrf` call on the page has refreshed it. A page that sends only beacons keeps the
+  kept token until it's an hour old. Plain `<form>` posts (next bullet) render
+  `context.xsrfToken` and keep posting the page's token. Both are signed-in or rare paths.
 - `useUsageTracking` can't wait at send time, because `navigator.sendBeacon` runs at unload.
   So an anonymous visitor's tracker prefetches a token the page before sends start. A batch
   that's due before the token arrives is sent once it does. An unload with no token leaves the
@@ -344,6 +360,9 @@ also fills `window.danceDatabaseJson` and `window.tagDatabaseJson` from the chec
   (79, 125, 126). A diff of all 58 fallback dance and group descriptions showed no rendering
   change beyond `&` being written as `&amp;` in one href. The empty-description placeholder no
   longer shows the literal `@Model.DanceName`.
+- 2026-12-03: an antiforgery `400` carries `X-Antiforgery-Failed`, and `axiosXsrf` fetches a new
+  token and retries once. On 2026-12-01 a visitor whose session cookie had gone kept failing on
+  live search for 9 minutes with a kept token that was still under an hour old.
 
 ## Related
 

@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import axios, { type InternalAxiosRequestConfig } from "axios";
+import axios, { AxiosError, type InternalAxiosRequestConfig } from "axios";
 import { MenuContext } from "../MenuContext";
+import { resetAntiforgeryTokenForTests } from "@/helpers/AntiforgeryToken";
 
 function mockLocation(pathname: string, search: string = "") {
   Object.defineProperty(window, "location", {
@@ -91,7 +92,10 @@ describe("MenuContext.getAccountLink", () => {
 });
 
 describe("MenuContext.axiosXsrf", () => {
-  beforeEach(() => sessionStorage.clear());
+  beforeEach(() => {
+    sessionStorage.clear();
+    resetAntiforgeryTokenForTests();
+  });
   afterEach(() => vi.restoreAllMocks());
 
   // Runs a request through the instance's interceptors and returns the headers it would send.
@@ -129,5 +133,87 @@ describe("MenuContext.axiosXsrf", () => {
     const headers = await sentHeaders(new MenuContext({ xsrfToken: "" }));
 
     expect(headers.get("RequestVerificationToken")).toBeUndefined();
+  });
+
+  // An adapter that answers each request with the next status in turn, recording the token sent.
+  function scripted(statuses: number[], marked = true) {
+    const sent: (string | undefined)[] = [];
+    const adapter = async (config: InternalAxiosRequestConfig) => {
+      sent.push(config.headers.get("RequestVerificationToken") as string | undefined);
+      const status = statuses[sent.length - 1] ?? 200;
+      const response = {
+        data: {},
+        status,
+        statusText: "",
+        headers: status === 400 && marked ? { "x-antiforgery-failed": "1" } : {},
+        config,
+      };
+      if (status >= 400) {
+        throw new AxiosError("failed", "ERR_BAD_REQUEST", config, undefined, response);
+      }
+      return response;
+    };
+    return { sent, adapter };
+  }
+
+  it("retries once with a fresh token when the server rejects the token", async () => {
+    const get = vi.spyOn(axios, "get").mockResolvedValue({ data: { token: "fresh" } });
+    const { sent, adapter } = scripted([400, 200]);
+
+    const response = await new MenuContext({ xsrfToken: "page-token" }).axiosXsrf.get(
+      "/api/search?search=waltz",
+      { adapter },
+    );
+
+    expect(response.status).toBe(200);
+    expect(sent).toEqual(["page-token", "fresh"]);
+    expect(get).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives up after one retry", async () => {
+    vi.spyOn(axios, "get").mockResolvedValue({ data: { token: "fresh" } });
+    const { sent, adapter } = scripted([400, 400]);
+
+    await expect(
+      new MenuContext({ xsrfToken: "page-token" }).axiosXsrf.get("/api/song/", { adapter }),
+    ).rejects.toThrow("failed");
+    expect(sent).toHaveLength(2);
+  });
+
+  it("doesn't retry a 400 the server didn't mark as an antiforgery failure", async () => {
+    const get = vi.spyOn(axios, "get");
+    const { sent, adapter } = scripted([400], false);
+
+    await expect(
+      new MenuContext({ xsrfToken: "page-token" }).axiosXsrf.get("/api/song/", { adapter }),
+    ).rejects.toThrow("failed");
+    expect(sent).toHaveLength(1);
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it("reuses a token another request already refreshed instead of fetching again", async () => {
+    const get = vi.spyOn(axios, "get").mockResolvedValue({ data: { token: "fresh" } });
+    const ctx = new MenuContext({ xsrfToken: "page-token" });
+    // The second request goes out with the page's token, but its rejection arrives only after
+    // the first request has already refreshed the token and succeeded.
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const slow = scripted([400, 200]);
+    const slowAdapter = async (config: InternalAxiosRequestConfig) => {
+      if (slow.sent.length === 0) {
+        await held;
+      }
+      return slow.adapter(config);
+    };
+    const fast = scripted([400, 200]);
+
+    const pendingSlow = ctx.axiosXsrf.get("/api/song/", { adapter: slowAdapter });
+    await ctx.axiosXsrf.get("/api/search?search=waltz", { adapter: fast.adapter });
+    release();
+    await pendingSlow;
+
+    expect(fast.sent).toEqual(["page-token", "fresh"]);
+    expect(slow.sent).toEqual(["page-token", "fresh"]);
+    expect(get).toHaveBeenCalledTimes(1);
   });
 });

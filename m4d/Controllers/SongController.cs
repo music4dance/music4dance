@@ -174,8 +174,19 @@ public class SongController : ContentController
         // filter, so only fetch as many playlist/album tracks (in order) as this viewer's
         // subscription tier will actually display, rather than paging through a large
         // playlist just to discard everything past matchLimit.
-        var playlist = await MusicServiceManager.LookupPlaylist(
-                spotify, $"/{kind}/{id}", maxTracks: matchLimit);
+        GenericPlaylist playlist;
+        try
+        {
+            playlist = await MusicServiceManager.LookupPlaylist(
+                    spotify, $"/{kind}/{id}", maxTracks: matchLimit);
+        }
+        catch (PlaylistNotFoundException)
+        {
+            // Spotify answered 404: the playlist was deleted, made private, or is one of the
+            // Spotify-owned editorial playlists the Web API no longer serves. Old links to
+            // these (from the blog, for one) gave a 500.
+            playlist = null;
+        }
 
         if (playlist == null)
         {

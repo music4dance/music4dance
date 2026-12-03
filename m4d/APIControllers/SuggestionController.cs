@@ -112,6 +112,7 @@ public class SuggestionController(
                 lookup?.Length ?? 0, SanitizeForLog(lookup), hasAntiforgeryCookie, hasHeaderToken,
                 User?.Identity?.IsAuthenticated == true);
 
+            AntiforgeryFailure.MarkResponse(Response);
             return BadRequest("Antiforgery validation failed");
         }
     }

@@ -1,10 +1,19 @@
-import type { AxiosInstance } from "axios";
+import type { AxiosInstance, InternalAxiosRequestConfig } from "axios";
 import axios from "axios";
-import { ensureAntiforgeryToken } from "@/helpers/AntiforgeryToken";
+import {
+  currentAntiforgeryToken,
+  ensureAntiforgeryToken,
+  isAntiforgeryFailure,
+  refreshAntiforgeryToken,
+} from "@/helpers/AntiforgeryToken";
 import type { EngagementConfig } from "./EngagementConfig";
 
 /** The site owner's role: the whole admin area (DanceMusicCoreService.SiteAdminRole). */
 export const SITE_ADMIN_ROLE = "siteAdmin";
+
+interface RetriableConfig extends InternalAxiosRequestConfig {
+  antiforgeryRetried?: boolean;
+}
 
 export interface MenuContextInterface {
   helpLink?: string;
@@ -136,7 +145,9 @@ export class MenuContext implements MenuContextInterface {
 
   /**
    * axios with the antiforgery request token on every request. Anonymous pages have no token
-   * in their HTML, so the first request fetches one (see AntiforgeryToken.ts).
+   * in their HTML, so the first request fetches one (see AntiforgeryToken.ts). A request the
+   * server rejects for its token (the browser dropped the session cookie) is sent once more
+   * with a freshly fetched token, which also sets a new cookie.
    */
   public get axiosXsrf(): AxiosInstance {
     if (!this.axiosInstance) {
@@ -147,6 +158,28 @@ export class MenuContext implements MenuContextInterface {
           config.headers.set("RequestVerificationToken", token);
         }
         return config;
+      });
+      instance.interceptors.response.use(undefined, async (error) => {
+        const config = error?.config as RetriableConfig | undefined;
+        if (
+          !config ||
+          config.antiforgeryRetried ||
+          !isAntiforgeryFailure(error.response?.status, error.response?.headers)
+        ) {
+          throw error;
+        }
+        config.antiforgeryRetried = true;
+        // Another request may have replaced the token since this one was sent; use that one
+        // rather than fetching again.
+        const sent = config.headers.get("RequestVerificationToken");
+        const current = currentAntiforgeryToken(this.xsrfToken);
+        const token =
+          current && current !== sent ? current : await refreshAntiforgeryToken().catch(() => "");
+        if (!token) {
+          throw error;
+        }
+        config.headers.set("RequestVerificationToken", token);
+        return instance.request(config);
       });
       this.axiosInstance = instance;
     }
