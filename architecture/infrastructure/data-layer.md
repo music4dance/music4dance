@@ -137,6 +137,7 @@ factory exists; `m4d` is the startup project.
 | `20261104060703_SharedIdCandidates` | `SharedIdCandidates` table ([shared-id-review](../songs/shared-id-review.md)) |
 | `20261105042010_PartnerApiKeys` | `PartnerClients`, `PartnerDevelopers` and `PartnerApiKeys` tables ([partner-api-standalone-host](../plans/partner-api-standalone-host.md#issuing-and-handing-over-keys)) |
 | `20261118155934_PlayListNotFoundSince` | Nullable `PlayLists.NotFoundSince` ([playlist-management § Playlists that disappear from Spotify](../music-services/playlist-management.md#playlists-that-disappear-from-spotify)) |
+| `20261203192331_OffersAndCodes` | `Offers`, `OfferCodes` and `OfferClaims` tables ([offers-and-codes](../users-admin/offers-and-codes.md)) |
 
 **Tooling.** `dotnet-ef` is a local tool pinned in `m4d/.config/dotnet-tools.json`. There's no
 manifest at the repo root, so run it from `m4d/`:

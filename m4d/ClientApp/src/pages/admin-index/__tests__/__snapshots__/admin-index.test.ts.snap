@@ -28,6 +28,9 @@ exports[`Admin index > Renders the admin index page 1`] = `
               <li class="mb-2"><a href="/UsageLog">Usage Log</a>
                 <div class="text-body-secondary small">Page views by user, page and day</div>
               </li>
+              <li class="mb-2"><a href="/Offers">Offers</a>
+                <div class="text-body-secondary small">Partner codes for subscribers: upload codes, see who has which</div>
+              </li>
               <li class="mb-2"><a href="/Searches?user=all&amp;showDetails=true">Saved Searches</a>
                 <div class="text-body-secondary small">Every user's search history</div>
               </li>

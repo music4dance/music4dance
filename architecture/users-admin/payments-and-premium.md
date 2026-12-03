@@ -249,8 +249,10 @@ Admin-only views of this data: the admin users table shows `LifetimePurchased`,
   failure), the charge succeeds but no premium is granted. A `checkout.session.completed` webhook
   would fix this. Gift subscriptions in [offers-and-codes](../plans/offers-and-codes.md) depend on
   it.
-- Partner codes, perks, gift subscriptions and offer codes, and one shared way to grant premium
-  time with a record of each grant: [offers-and-codes](../plans/offers-and-codes.md).
+- Perks, gift subscriptions and offer codes, and one shared way to grant premium time with a
+  record of each grant: [plans/offers-and-codes](../plans/offers-and-codes.md). Partner codes for
+  subscribers are built: [offers-and-codes](offers-and-codes.md), and the payment success page
+  points new subscribers to them.
 - `Success` classifies by amount rather than the `kind` metadata (TODO in code: "Not sure why LineItems don't come through").
 - A signed-in user's donation updates `LifetimePurchased` but nothing calls `UpdateAsync` on that
   path; it appears to be saved only by the `ActivityLogging` `SaveChanges`.

@@ -49,6 +49,11 @@ export const adminNav: AdminNavSection[] = [
         description: "Page views by user, page and day",
       },
       {
+        title: "Offers",
+        href: "/Offers",
+        description: "Partner codes for subscribers: upload codes, see who has which",
+      },
+      {
         title: "Saved Searches",
         href: "/Searches?user=all&showDetails=true",
         publicPage: true,

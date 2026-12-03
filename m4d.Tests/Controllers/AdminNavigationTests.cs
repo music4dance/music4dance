@@ -42,6 +42,7 @@ public partial class AdminNavigationTests
         "/ApplicationUsers/DeleteUnconfirmed",
         "/ApplicationUsers/Merge",
         "/ApplicationUsers/VotingResults",
+        "/Offers/Create",
         "/PlayList/BulkCreate",
         "/PlayList/Create",
         "/SharedIds/Preview",

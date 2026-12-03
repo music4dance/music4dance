@@ -238,6 +238,8 @@ After the user is deleted the GUID is no longer in the user database, so:
 ### What Is Also Deleted
 
 - The user's saved searches (`Context.Searches`) are hard-deleted
+- Offer claims are **kept**, with `UserId` set to null by the database (`ON DELETE SET NULL`), so a
+  partner code the user has seen stays used ([offers-and-codes](offers-and-codes.md#account-lifecycle))
 - The `ApplicationUser` row is hard-deleted
 - `UserMapper.Clear()` is called to invalidate the in-memory user cache
 
@@ -260,7 +262,9 @@ into another:
    `keepUser.UserName` (see [playlist-management](../music-services/playlist-management.md) — `PlayList.User` stores the plain username, not the Id).
 3. **Saved searches and activity log**: rows referencing `mergeUser.Id` are reassigned to `keepUser.Id`.
    This must happen before the user row is removed — `Search.ApplicationUserId` has a `Restrict` delete
-   behavior (and `ActivityLog`'s FK would otherwise block deletion too).
+   behavior (and `ActivityLog`'s FK would otherwise block deletion too). Offer claims move too
+   (`DanceMusicContext.MoveOfferClaims`); a claim that collides with one the kept user already has
+   is re-keyed `merged-<id>` and kept ([offers-and-codes](offers-and-codes.md#account-lifecycle)).
 4. **Song contributions**: `ChangeUserName(mergeUser.DecoratedName, keepUser.DecoratedName)` rewrites every
    `UserField`/`UserProxy` `SongProperty` in the search index from the merged-away user's decorated name to
    the kept user's — the same mechanism used for the anonymize-on-delete flow above, but pointed at another

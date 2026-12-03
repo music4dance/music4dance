@@ -36,6 +36,8 @@ public static class ManageNavPages
 
     public static string ExternalLogins => "ExternalLogins";
 
+    public static string Offers => "Offers";
+
     /// <summary>
     ///     This API supports the ASP.NET Core Identity default UI infrastructure and is not intended to be used
     ///     directly from your code. This API may change or be removed in future releases.
@@ -67,6 +69,8 @@ public static class ManageNavPages
     public static string ChangePasswordNavClass(ViewContext viewContext) => PageNavClass(viewContext, ChangePassword);
 
     public static string ExternalLoginsNavClass(ViewContext viewContext) => PageNavClass(viewContext, ExternalLogins);
+
+    public static string OffersNavClass(ViewContext viewContext) => PageNavClass(viewContext, Offers);
 
     /// <summary>
     ///     This API supports the ASP.NET Core Identity default UI infrastructure and is not intended to be used

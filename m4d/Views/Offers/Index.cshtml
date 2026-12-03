@@ -1,0 +1,72 @@
+@using m4d.ViewModels
+@model OffersIndexModel
+
+@{
+    ViewBag.Title = "Offers";
+    ViewBag.BreadCrumbs = BreadCrumbItem.BuildAdminTrail(ViewBag.Title, AdminSection.Users);
+}
+
+<h1>@ViewBag.Title</h1>
+
+<p>
+    Partner codes and perks that subscribers claim from their account's
+    <a href="/Identity/Account/Manage/Offers">Offers</a> page. Each offer has a pool of codes,
+    uploaded in batches; a code someone has claimed is theirs, and they can come back and see it
+    again. An offer shows to users while it's <strong>Active</strong> and today is within its dates.
+</p>
+
+@if (!string.IsNullOrEmpty(Model.Message))
+{
+    <div class="alert alert-info">@Model.Message</div>
+}
+@if (!string.IsNullOrEmpty(Model.Error))
+{
+    <div class="alert alert-danger">@Model.Error</div>
+}
+
+<p>@Html.ActionLink("Add an offer", "Create", "Offers", null, new { @class = "btn btn-outline-primary" })</p>
+
+@if (Model.Offers.Count == 0)
+{
+    <p>No offers yet.</p>
+}
+else
+{
+    <table class="table table-sm align-middle">
+        <thead>
+            <tr>
+                <th>Offer</th>
+                <th>Status</th>
+                <th>Dates</th>
+                <th class="text-end" title="Available and not expired">Left</th>
+                <th class="text-end">Claimed</th>
+                <th class="text-end" title="Expired before anyone claimed them">Wasted</th>
+                <th class="text-end">Void</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var summary in Model.Offers)
+            {
+                var offer = summary.Offer;
+                var counts = summary.Counts;
+                <tr>
+                    <td>
+                        @Html.ActionLink(offer.Name, "Details", "Offers", new { id = offer.Id })
+                        <div class="text-muted small">@offer.Id@(offer.PartnerClient == null ? "" : $" · {offer.PartnerClient.Name}")</div>
+                    </td>
+                    <td>@offer.Status</td>
+                    <td>@(offer.StartsAt?.ToString("yyyy-MM-dd") ?? "any time") to @(offer.EndsAt?.ToString("yyyy-MM-dd") ?? "open")</td>
+                    <td class="text-end">@counts.Usable</td>
+                    <td class="text-end">@(counts.Claimed + counts.Redeemed)</td>
+                    <td class="text-end">@counts.ExpiredUnclaimed</td>
+                    <td class="text-end">@counts.Void</td>
+                    <td class="text-end">
+                        @Html.ActionLink("Upload codes", "Upload", "Offers", new { id = offer.Id }, new { @class = "btn btn-sm btn-outline-secondary" })
+                        @Html.ActionLink("Edit", "Edit", "Offers", new { id = offer.Id }, new { @class = "btn btn-sm btn-outline-secondary" })
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}

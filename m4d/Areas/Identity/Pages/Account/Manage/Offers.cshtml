@@ -1,0 +1,111 @@
+@page
+@using m4d.Services
+@model OffersModel
+@{
+    ViewData["Title"] = "Offers";
+    ViewData["ActivePage"] = ManageNavPages.Offers;
+}
+
+<h3>@ViewData["Title"]</h3>
+<partial name="_StatusMessage" for="StatusMessage" />
+
+@if (Model.Offers.Count == 0)
+{
+    <p class="big-text">There are no offers right now.</p>
+}
+
+@foreach (var item in Model.Offers)
+{
+    var offer = item.Offer;
+    <div class="card mb-4" id="offer-@offer.Id">
+        <div class="card-body">
+            <h4 class="card-title">@offer.Name</h4>
+
+            @if (item.Claims.Count == 0 || item.CanClaim || item.NoneLeft)
+            {
+                <p style="white-space: pre-line">@offer.Description</p>
+            }
+
+            @foreach (var claim in item.Claims)
+            {
+                <div class="mb-3">
+                    <p class="mb-1">Your code:</p>
+                    <div class="d-flex align-items-center gap-2 mb-2">
+                        <code class="fs-4 user-select-all @(claim.Expired ? "text-decoration-line-through text-muted" : null)" id="code-@claim.Claim.Id">@claim.Code</code>
+                        @if (!claim.Expired)
+                        {
+                            <button type="button" class="btn btn-sm btn-outline-secondary offer-copy" data-code="@claim.Code">Copy</button>
+                        }
+                    </div>
+                    <p class="small text-muted mb-2">
+                        You claimed it on @claim.Claim.ClaimedAt.ToString("d").
+                        @if (claim.Expired)
+                        {
+                            <strong class="text-danger">It expired after @claim.ExpiresAt.Value.ToString("d").</strong>
+                        }
+                        else if (claim.ExpiresAt != null)
+                        {
+                            @:Use it by @claim.ExpiresAt.Value.ToString("d").
+                        }
+                    </p>
+                    @if (!claim.Expired)
+                    {
+                        @if (!string.IsNullOrEmpty(offer.Instructions))
+                        {
+                            <p style="white-space: pre-line">@offer.Instructions</p>
+                        }
+                        @if (claim.RedeemLink != null)
+                        {
+                            <a class="btn btn-primary" href="@claim.RedeemLink" target="_blank" rel="noopener noreferrer">Redeem</a>
+                        }
+                    }
+                </div>
+            }
+
+            @if (item.CanClaim)
+            {
+                <form method="post" asp-page-handler="Claim">
+                    <input type="hidden" name="offerId" value="@offer.Id" />
+                    <button type="submit" class="btn btn-primary">Get my code</button>
+                </form>
+            }
+            else if (item.NoneLeft)
+            {
+                <p class="mb-0">
+                    All of the current codes have been claimed. More arrive with the next batch, so
+                    check back.
+                </p>
+            }
+            else if (item.IsTeaser)
+            {
+                <p class="mb-0">
+                    This offer is for @offer.AudienceDescription().
+                    @if (item.Reason == OfferIneligibility.BelowLevel)
+                    {
+                        <a href="/home/contribute">Upgrade your subscription</a>
+                    }
+                    else
+                    {
+                        <a href="/home/contribute">Become a subscriber</a>
+                    }
+                    to get it.
+                </p>
+            }
+        </div>
+    </div>
+}
+
+@section Scripts {
+    <script>
+        document.querySelectorAll(".offer-copy").forEach((button) => {
+            button.addEventListener("click", async () => {
+                try {
+                    await navigator.clipboard.writeText(button.dataset.code);
+                    button.textContent = "Copied";
+                } catch {
+                    button.textContent = "Select the code to copy it";
+                }
+            });
+        });
+    </script>
+}

@@ -565,6 +565,226 @@ namespace m4dModels.Migrations
                     b.ToTable("DanceLink", (string)null);
                 });
 
+            modelBuilder.Entity("m4dModels.Offer", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<int>("ClaimLimit")
+                        .HasColumnType("int");
+
+                    b.Property<int>("CodeSource")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("Created")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("CreatedBy")
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
+                    b.Property<int>("Effect")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Eligibility")
+                        .HasColumnType("int");
+
+                    b.Property<DateOnly?>("EndsAt")
+                        .HasColumnType("date");
+
+                    b.Property<int?>("GrantLevel")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("GrantMonths")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Instructions")
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
+                    b.Property<int?>("LowStockEmailed")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("LowStockThreshold")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("MinLevel")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("PartnerClientId")
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<string>("RedeemUrl")
+                        .HasMaxLength(1024)
+                        .HasColumnType("nvarchar(1024)");
+
+                    b.Property<int>("Redemption")
+                        .HasColumnType("int");
+
+                    b.Property<string>("SharedCode")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("SharedLink")
+                        .HasMaxLength(1024)
+                        .HasColumnType("nvarchar(1024)");
+
+                    b.Property<bool>("ShowTeaser")
+                        .HasColumnType("bit");
+
+                    b.Property<DateOnly?>("StartsAt")
+                        .HasColumnType("date");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<DateOnly?>("SubscribedFrom")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("SubscribedTo")
+                        .HasColumnType("date");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PartnerClientId");
+
+                    b.ToTable("Offers", (string)null);
+                });
+
+            modelBuilder.Entity("m4dModels.OfferClaim", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTimeOffset>("ClaimedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Email")
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<DateTimeOffset?>("LastViewedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("LimitKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<int?>("OfferCodeId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("OfferId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<DateTimeOffset?>("RevokedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("RevokedBy")
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<int>("Source")
+                        .HasColumnType("int");
+
+                    b.Property<string>("UserId")
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<DateTimeOffset?>("UserMarkedUsed")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("ViewCount")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OfferCodeId");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("OfferId", "UserId", "LimitKey")
+                        .IsUnique()
+                        .HasFilter("[UserId] IS NOT NULL");
+
+                    b.ToTable("OfferClaims", (string)null);
+                });
+
+            modelBuilder.Entity("m4dModels.OfferCode", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Batch")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateOnly?>("ExpiresAt")
+                        .HasColumnType("date");
+
+                    b.Property<DateTimeOffset>("ImportedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("ImportedBy")
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<string>("OfferId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("PurchaseSessionId")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<DateTimeOffset?>("RedeemedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("RedeemedByUserId")
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<int>("Status")
+                        .IsConcurrencyToken()
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RedeemedByUserId");
+
+                    b.HasIndex("OfferId", "Code")
+                        .IsUnique();
+
+                    b.HasIndex("OfferId", "Status");
+
+                    b.ToTable("OfferCodes", (string)null);
+                });
+
             modelBuilder.Entity("m4dModels.PartnerApiKey", b =>
                 {
                     b.Property<string>("KeyId")
@@ -1058,6 +1278,57 @@ namespace m4dModels.Migrations
                         .HasForeignKey("DanceId");
                 });
 
+            modelBuilder.Entity("m4dModels.Offer", b =>
+                {
+                    b.HasOne("m4dModels.PartnerClient", "PartnerClient")
+                        .WithMany()
+                        .HasForeignKey("PartnerClientId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("PartnerClient");
+                });
+
+            modelBuilder.Entity("m4dModels.OfferClaim", b =>
+                {
+                    b.HasOne("m4dModels.OfferCode", "Code")
+                        .WithMany("Claims")
+                        .HasForeignKey("OfferCodeId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("m4dModels.Offer", "Offer")
+                        .WithMany("Claims")
+                        .HasForeignKey("OfferId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("m4dModels.ApplicationUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Code");
+
+                    b.Navigation("Offer");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("m4dModels.OfferCode", b =>
+                {
+                    b.HasOne("m4dModels.Offer", "Offer")
+                        .WithMany("Codes")
+                        .HasForeignKey("OfferId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("m4dModels.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("RedeemedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Offer");
+                });
+
             modelBuilder.Entity("m4dModels.PartnerApiKey", b =>
                 {
                     b.HasOne("m4dModels.PartnerClient", "Client")
@@ -1128,6 +1399,18 @@ namespace m4dModels.Migrations
             modelBuilder.Entity("m4dModels.Dance", b =>
                 {
                     b.Navigation("DanceLinks");
+                });
+
+            modelBuilder.Entity("m4dModels.Offer", b =>
+                {
+                    b.Navigation("Claims");
+
+                    b.Navigation("Codes");
+                });
+
+            modelBuilder.Entity("m4dModels.OfferCode", b =>
+                {
+                    b.Navigation("Claims");
                 });
 
             modelBuilder.Entity("m4dModels.PartnerClient", b =>

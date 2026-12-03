@@ -46,7 +46,7 @@ every flag the feature manager knows and its current value.
 
 | Flag | What it gates | Checked in | `appsettings.json` | `appsettings.Development.json` | Sandbox |
 | --- | --- | --- | --- | --- | --- |
-| `ActivityLogging` | Writing `ActivityLog` rows for Spotify exports, payments and profile changes | `SongController`, `PaymentController`, `SpotifyPlaylistController`, `Manage/Index.cshtml.cs` | (unset: off) | `true` | (unset) |
+| `ActivityLogging` | Writing `ActivityLog` rows for Spotify exports, payments and profile changes (offer claims and revocations are logged whether it is on or not) | `SongController`, `PaymentController`, `SpotifyPlaylistController`, `Manage/Index.cshtml.cs` | (unset: off) | `true` | (unset) |
 | `ArtistIndex` | Artist page and artist suggestions; `artistIndex` in the client `menuContext` | `SongController`, `SuggestionController`, `AdminController`, `_head.cshtml` | `false` | `true` | `true` |
 | `Captcha` | reCAPTCHA on login (once escalated by failures or rate limiting), register and anonymous contribute/checkout | `Login.cshtml.cs`, `Register.cshtml.cs`, `PaymentController`, `Contribute.cshtml` | (unset: off) | `true` | `false` |
 | `ClientSideUsageLogging` | Switches page-view logging from server-side (`DMController`) to the client batch endpoint | `DMController`, `_head.cshtml` | (unset: off) | `true` | (unset) |
