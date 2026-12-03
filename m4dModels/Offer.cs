@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace m4dModels;
 
 // Offers: partner codes, perks, gifts and offer codes on one model. Stage 1 (the DanzQ codes)
@@ -137,6 +139,10 @@ public class Offer
     // Email the admins when a claim leaves this many usable codes or fewer
     public int? LowStockThreshold { get; set; }
 
+    // The usable count at the last low-stock email; null until the stock is low again. Cleared
+    // when codes are added or their expiry changes, so the next low point sends a new email.
+    public int? LowStockEmailed { get; set; }
+
     // Show the offer to people who don't qualify, as a reason to subscribe
     public bool ShowTeaser { get; set; }
 
@@ -153,13 +159,38 @@ public class Offer
         && (StartsAt == null || StartsAt <= today)
         && (EndsAt == null || EndsAt >= today);
 
-    /// <summary>Who the offer is for, for a teaser: "music4dance Silver subscribers and above".</summary>
-    public string AudienceDescription() =>
-        MinLevel is null or <= SubscriptionLevel.Basic
+    /// <summary>
+    /// Who the offer is for, for a teaser: "music4dance Silver subscribers and above", with the
+    /// window for a SubscribedBetween offer.
+    /// </summary>
+    public string AudienceDescription()
+    {
+        var who = MinLevel is null or <= SubscriptionLevel.Basic
             ? "music4dance premium subscribers"
             : MinLevel == SubscriptionLevel.Gold
                 ? "music4dance Gold subscribers"
                 : $"music4dance {MinLevel} subscribers and above";
+        if (Eligibility != OfferEligibilityRule.SubscribedBetween)
+        {
+            return who;
+        }
+
+        static string Date(DateOnly date) => date.ToString("MMMM d, yyyy", CultureInfo.InvariantCulture);
+        return (SubscribedFrom, SubscribedTo) switch
+        {
+            ({ } from, { } to) => $"{who} who subscribed between {Date(from)} and {Date(to)}",
+            ({ } from, null) => $"{who} who subscribed on or after {Date(from)}",
+            (null, { } to) => $"{who} who subscribed by {Date(to)}",
+            _ => who
+        };
+    }
+
+    /// <summary>Whether a subscription that started on this date falls in the offer's window.</summary>
+    public bool InSubscribedWindow(DateTime start)
+    {
+        var date = DateOnly.FromDateTime(start);
+        return (SubscribedFrom == null || date >= SubscribedFrom) && (SubscribedTo == null || date <= SubscribedTo);
+    }
 
     /// <summary>The redeem link for a code, or null when the offer has none.</summary>
     public string RedeemLink(string code) =>

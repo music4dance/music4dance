@@ -1,10 +1,7 @@
 using System.Globalization;
 using System.Text;
 
-using m4d.Utilities;
-
 using Microsoft.EntityFrameworkCore;
-using Microsoft.FeatureManagement;
 
 namespace m4d.Services;
 
@@ -29,31 +26,67 @@ public static class OfferEligibility
         && user.SubscriptionLevel >= SubscriptionLevel.Basic
         && user.SubscriptionEnd != null && user.SubscriptionEnd > now;
 
-    public static bool IsEligible(Offer offer, ApplicationUser user, DateTime now)
+    public static bool IsEligible(Offer offer, ApplicationUser user, DateTime now) =>
+        Check(offer, user, now) == OfferIneligibility.None;
+
+    /// <summary>
+    /// Why the user doesn't qualify, or None when they do. A minimum level needs a current paid
+    /// subscription whatever the rule: SubscriptionLevel isn't reset when a subscription lapses.
+    /// </summary>
+    public static OfferIneligibility Check(Offer offer, ApplicationUser user, DateTime now)
     {
         if (user == null)
         {
-            return false;
+            return OfferIneligibility.NotSignedIn;
         }
 
-        if (offer.MinLevel != null && user.SubscriptionLevel < offer.MinLevel)
+        var needsSubscription = offer.MinLevel != null
+            || offer.Eligibility is not (OfferEligibilityRule.Anyone or OfferEligibilityRule.SignedIn);
+        if (needsSubscription && !IsPaidSubscriber(user, now))
         {
-            return false;
+            return OfferIneligibility.NotSubscriber;
         }
 
-        return offer.Eligibility switch
+        if (offer.Eligibility == OfferEligibilityRule.SubscribedBetween
+            && (user.SubscriptionStart == null || !offer.InSubscribedWindow(user.SubscriptionStart.Value)))
         {
-            OfferEligibilityRule.Anyone or OfferEligibilityRule.SignedIn => true,
-            OfferEligibilityRule.PaidSubscriber => IsPaidSubscriber(user, now),
-            OfferEligibilityRule.SubscribedBetween => IsPaidSubscriber(user, now)
-                && user.SubscriptionStart != null
-                && (offer.SubscribedFrom == null
-                    || DateOnly.FromDateTime(user.SubscriptionStart.Value) >= offer.SubscribedFrom)
-                && (offer.SubscribedTo == null
-                    || DateOnly.FromDateTime(user.SubscriptionStart.Value) <= offer.SubscribedTo),
+            return OfferIneligibility.OutsideWindow;
+        }
+
+        return offer.MinLevel != null && user.SubscriptionLevel < offer.MinLevel
+            ? OfferIneligibility.BelowLevel
+            : OfferIneligibility.None;
+    }
+
+    /// <summary>
+    /// Whether subscribing or upgrading could make the user eligible, so a teaser is worth
+    /// showing. SubscriptionStart is set once, at the first subscription, so someone outside a
+    /// SubscribedBetween window stays outside it.
+    /// </summary>
+    public static bool CanBecomeEligible(Offer offer, ApplicationUser user, OfferIneligibility reason, DateTime now) =>
+        reason switch
+        {
+            OfferIneligibility.BelowLevel => true,
+            OfferIneligibility.NotSubscriber => offer.Eligibility != OfferEligibilityRule.SubscribedBetween
+                || offer.InSubscribedWindow(user.SubscriptionStart ?? now),
             _ => false
         };
-    }
+}
+
+/// <summary>Why a user doesn't qualify for an offer.</summary>
+public enum OfferIneligibility
+{
+    None,
+    NotSignedIn,
+
+    // No current paid subscription
+    NotSubscriber,
+
+    // Subscribed, but outside a SubscribedBetween offer's window
+    OutsideWindow,
+
+    // Subscribed below the offer's minimum level
+    BelowLevel
 }
 
 public enum ClaimOutcome
@@ -77,10 +110,11 @@ public sealed record ClaimView(OfferClaim Claim, string Code, DateOnly? ExpiresA
 public sealed class UserOffer
 {
     public Offer Offer { get; init; }
-    public bool Eligible { get; init; }
+    public bool Eligible => Reason == OfferIneligibility.None;
 
-    // A paid subscriber, so a teaser asks them to upgrade rather than subscribe
-    public bool IsSubscriber { get; init; }
+    // Why they don't qualify: a teaser asks a subscriber below the level to upgrade, anyone
+    // else to subscribe
+    public OfferIneligibility Reason { get; init; }
 
     // Eligible, the claim limit allows another, and a code is left
     public bool CanClaim { get; init; }
@@ -119,8 +153,7 @@ public sealed record UploadPreview(
 /// DanzQ codes). See architecture/users-admin/offers-and-codes.md.
 /// </summary>
 public class OfferService(
-    DanceMusicContext context, TimeProvider time, IOfferNotifier notifier, IFeatureManager featureManager,
-    ILogger<OfferService> logger)
+    DanceMusicContext context, TimeProvider time, IOfferNotifier notifier, ILogger<OfferService> logger)
 {
     // How many times to pick another code when someone else took the one picked
     private const int ClaimAttempts = 5;
@@ -170,8 +203,10 @@ public class OfferService(
         foreach (var offer in offers)
         {
             var mine = claims.Where(c => c.OfferId == offer.Id).ToList();
-            var eligible = OfferEligibility.IsEligible(offer, user, LocalNow);
-            if (!eligible && mine.Count == 0 && !offer.ShowTeaser)
+            var reason = OfferEligibility.Check(offer, user, LocalNow);
+            var eligible = reason == OfferIneligibility.None;
+            if (!eligible && mine.Count == 0
+                && !(offer.ShowTeaser && OfferEligibility.CanBecomeEligible(offer, user, reason, LocalNow)))
             {
                 continue;
             }
@@ -181,8 +216,7 @@ public class OfferService(
             result.Add(new UserOffer
             {
                 Offer = offer,
-                Eligible = eligible,
-                IsSubscriber = OfferEligibility.IsPaidSubscriber(user, LocalNow),
+                Reason = reason,
                 CanClaim = mayClaimAnother && codesLeft,
                 NoneLeft = mayClaimAnother && !codesLeft,
                 Claims = [.. mine.Select(c => View(offer, c, today))]
@@ -303,6 +337,13 @@ public class OfferService(
             };
             _ = context.OfferClaims.Add(claim);
 
+            // Saved with the claim, so every claim has its activity-log row. The code's id, never
+            // the code: codes stay out of logs.
+            var activity = Activity("OfferClaim", user.Id, new
+            {
+                offer = offer.Id, codeId = code.Id, source = claim.Source.ToString(), givenBy
+            });
+
             try
             {
                 _ = await context.SaveChangesAsync();
@@ -310,25 +351,29 @@ public class OfferService(
             catch (DbUpdateConcurrencyException)
             {
                 // Someone else took this code first: pick another
-                await Undo(code, claim);
+                await Undo(code, claim, activity);
                 continue;
             }
             catch (DbUpdateException ex)
             {
                 // The unique claim index: the same user claimed at the same moment (a double
-                // click, a second tab). The next pass finds that claim and returns it.
-                await Undo(code, claim);
-                if (!await context.OfferClaims.AnyAsync(c =>
-                        c.OfferId == offer.Id && c.UserId == user.Id && c.LimitKey == key))
+                // click, a second tab). Return the claim that won, rather than look for another
+                // code: under a per-batch limit that would take a second one.
+                await Undo(code, claim, activity);
+                var winner = await context.OfferClaims.FirstOrDefaultAsync(c =>
+                    c.OfferId == offer.Id && c.UserId == user.Id && c.LimitKey == key);
+                if (winner == null)
                 {
                     throw;
                 }
 
                 logger.LogInformation(ex, "Offer {Offer}: a second claim by the same user lost the race", offer.Id);
-                continue;
+                return new ClaimResult(ClaimOutcome.AlreadyClaimed, winner);
             }
 
-            await AfterClaim(offer, claim, user);
+            logger.LogInformation("Offer {Offer}: claim {Claim} by {User} ({Source})",
+                offer.Id, claim.Id, user.UserName, claim.Source);
+            await CheckStock(offer);
             return new ClaimResult(ClaimOutcome.Claimed, claim);
         }
 
@@ -336,10 +381,23 @@ public class OfferService(
         return new ClaimResult(ClaimOutcome.NoneLeft);
     }
 
-    private async Task Undo(OfferCode code, OfferClaim claim)
+    private async Task Undo(OfferCode code, OfferClaim claim, ActivityLog activity)
     {
         context.Entry(claim).State = EntityState.Detached;
+        context.Entry(activity).State = EntityState.Detached;
         await context.Entry(code).ReloadAsync();
+    }
+
+    /// <summary>
+    /// Adds an activity-log row, saved with the change it records. Offer claims and revocations
+    /// are logged whatever the ActivityLogging flag says: they hand out or take back something a
+    /// partner gave us.
+    /// </summary>
+    private ActivityLog Activity(string action, string userId, object details)
+    {
+        var entry = new ActivityLog(action, null, details) { ApplicationUserId = userId, Date = time.GetUtcNow() };
+        _ = context.ActivityLog.Add(entry);
+        return entry;
     }
 
     private static OfferClaim Existing(Offer offer, List<OfferClaim> mine) =>
@@ -381,38 +439,38 @@ public class OfferService(
         return query;
     }
 
-    private async Task AfterClaim(Offer offer, OfferClaim claim, ApplicationUser user)
+    /// <summary>
+    /// Emails the admins the first time a claim finds the usable codes at or below the offer's
+    /// threshold, and again when they run out. Expiry, a retired batch or two claims at once can
+    /// skip past the threshold, so this checks "at or below", and LowStockEmailed keeps it to
+    /// one email per low point.
+    /// </summary>
+    private async Task CheckStock(Offer offer)
     {
-        // The claim id, never the code: codes stay out of logs
-        logger.LogInformation("Offer {Offer}: claim {Claim} by {User} ({Source})",
-            offer.Id, claim.Id, user.UserName, claim.Source);
-
-        if (await featureManager.IsEnabledAsync(FeatureFlags.ActivityLogging))
+        if (offer.LowStockThreshold is not { } threshold)
         {
-            var entry = new ActivityLog("OfferClaim", null,
-                new { offer = offer.Id, claim = claim.Id, source = claim.Source.ToString() })
-            {
-                ApplicationUserId = user.Id
-            };
-            _ = context.ActivityLog.Add(entry);
-            _ = await context.SaveChangesAsync();
+            return;
         }
 
-        if (offer.LowStockThreshold is { } threshold)
+        try
         {
             var usable = await UsableCodes(offer, []).CountAsync();
-            // Once at the threshold and once at zero, not on every claim in between
-            if (usable == threshold || (usable == 0 && threshold > 0))
+            if (usable > threshold)
             {
-                try
-                {
-                    await notifier.LowStock(offer, usable);
-                }
-                catch (Exception ex)
-                {
-                    logger.LogError(ex, "Offer {Offer}: couldn't send the low-stock email", offer.Id);
-                }
+                return;
             }
+
+            if (offer.LowStockEmailed == null || (usable == 0 && offer.LowStockEmailed > 0))
+            {
+                offer.LowStockEmailed = usable;
+                _ = await context.SaveChangesAsync();
+                await notifier.LowStock(offer, usable);
+            }
+        }
+        catch (Exception ex)
+        {
+            // The claim is saved: a failed email mustn't turn it into an error for the user
+            logger.LogError(ex, "Offer {Offer}: couldn't send the low-stock email", offer.Id);
         }
     }
 
@@ -451,6 +509,19 @@ public class OfferService(
         if (input.StartsAt != null && input.EndsAt != null && input.EndsAt < input.StartsAt)
         {
             throw new OfferException("The offer ends before it starts.");
+        }
+
+        if (input.Eligibility == OfferEligibilityRule.SubscribedBetween)
+        {
+            if (input.SubscribedFrom == null && input.SubscribedTo == null)
+            {
+                throw new OfferException("Give the subscription window a start date, an end date or both.");
+            }
+
+            if (input.SubscribedFrom != null && input.SubscribedTo != null && input.SubscribedTo < input.SubscribedFrom)
+            {
+                throw new OfferException("The subscription window ends before it starts.");
+            }
         }
 
         if (input.LowStockThreshold < 0)
@@ -500,6 +571,11 @@ public class OfferService(
         offer.StartsAt = input.StartsAt;
         offer.EndsAt = input.EndsAt;
         offer.Status = input.Status;
+        if (offer.LowStockThreshold != input.LowStockThreshold)
+        {
+            offer.LowStockEmailed = null;
+        }
+
         offer.LowStockThreshold = input.LowStockThreshold;
         offer.ShowTeaser = input.ShowTeaser;
 
@@ -550,11 +626,14 @@ public class OfferService(
             .OrderBy(b => b.Imported)];
     }
 
-    /// <summary>Checks pasted codes without saving them.</summary>
+    /// <summary>
+    /// Checks pasted codes without saving them. Codes that differ only by case are duplicates:
+    /// the database's unique index ignores case.
+    /// </summary>
     public async Task<UploadPreview> PreviewUpload(string offerId, string text, DateOnly? defaultExpiry)
     {
         var existing = (await context.OfferCodes.Where(c => c.OfferId == offerId).Select(c => c.Code).ToListAsync())
-            .ToHashSet(StringComparer.Ordinal);
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var added = new List<UploadLine>();
         var duplicates = new List<UploadLine>();
         var invalid = new List<UploadLine>();
@@ -614,10 +693,8 @@ public class OfferService(
         string userName)
     {
         batch = Trim(batch, 50) ?? throw new OfferException("Give the batch a name, such as 2027-Q1.");
-        if (await context.Offers.FindAsync(offerId) == null)
-        {
-            throw new OfferException($"There's no offer {offerId}.");
-        }
+        var offer = await context.Offers.FindAsync(offerId) ?? throw new OfferException($"There's no offer {offerId}.");
+        offer.LowStockEmailed = null;
 
         var preview = await PreviewUpload(offerId, text, defaultExpiry);
         var now = time.GetUtcNow();
@@ -644,6 +721,11 @@ public class OfferService(
         foreach (var code in codes)
         {
             code.ExpiresAt = expiresAt;
+        }
+
+        if (await context.Offers.FindAsync(offerId) is { } offer)
+        {
+            offer.LowStockEmailed = null;
         }
 
         _ = await context.SaveChangesAsync();
@@ -700,6 +782,11 @@ public class OfferService(
             claim.Code.Status = claim.ViewCount == 0 ? OfferCodeStatus.Available : OfferCodeStatus.Void;
         }
 
+        _ = Activity("OfferRevoke", claim.UserId, new
+        {
+            offer = claim.OfferId, claim = claim.Id, codeId = claim.OfferCodeId, revokedBy,
+            codeStatus = claim.Code?.Status.ToString()
+        });
         _ = await context.SaveChangesAsync();
         return claim;
     }

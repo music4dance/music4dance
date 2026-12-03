@@ -60,8 +60,15 @@ on it, so live partner codes never reach a development machine through
 
 The DanzQ offer uses `PaidSubscriber` with no minimum level, so every paid subscriber
 qualifies. An offer for higher tiers sets **Minimum level** on the edit page (Bronze, Silver or
-Gold and up); it applies to claiming, the teaser and the admin's eligible-subscribers list. An
-admin can give a code to anyone by hand.
+Gold and up); it applies to claiming, the teaser and the admin's eligible-subscribers list. A
+minimum level always needs a **current** paid subscription, whatever the rule, because
+`SubscriptionLevel` isn't reset when a subscription lapses. An admin can give a code to anyone
+by hand.
+
+`OfferEligibility.Check` says why someone doesn't qualify (`OfferIneligibility`): not signed in,
+no current subscription, a subscription that started outside a `SubscribedBetween` window, or a
+level below the minimum. The teaser uses it (below). The save refuses a `SubscribedBetween` offer
+with no dates or with the end before the start.
 
 An offer shows to users only while its status is `Active` and today (UTC) is within `StartsAt`
 and `EndsAt` when they're set. Stage 1 shows only offers with `CodeSource = Imported` and
@@ -87,15 +94,22 @@ and `EndsAt` when they're set. Stage 1 shows only offers with `CodeSource = Impo
      service picks another code (up to 5 tries, then `NoneLeft`).
    - **The unique index on `(OfferId, UserId, LimitKey)`** (filtered to non-null users) rejects a
      second claim by the same user at the same moment: a double click or a second tab. The
-     service then finds the winning claim and returns it.
+     service returns the winning claim (`AlreadyClaimed`) rather than look for another code,
+     which under a per-batch limit would take one from the next batch.
 
    Checked against LocalDB when this was built: 10 users claiming 3 codes at once got exactly 3
    codes, and 8 simultaneous claims by one user produced one claim.
-5. It writes an `OfferClaim` row to the activity log (when the `ActivityLogging` flag is on),
-   with the offer and claim ids. **The code itself never goes into a log.**
+5. The same save writes an `OfferClaim` row to the **activity log**, with the offer, the code's
+   id, the source and, for an admin's gift, who gave it. Offer claims are logged **whatever the
+   `ActivityLogging` flag says**, and the row commits with the claim, so every claim has one.
+   **The code itself never goes into a log.** They show on the admin activity log and the user's
+   admin details page.
 6. If the offer has a `LowStockThreshold`, it counts the usable codes left and emails the admins
-   (the `ActionNeeded` service-health notification) when the count reaches the threshold and
-   again when it reaches zero.
+   (the `ActionNeeded` service-health notification) the first time a claim finds the count **at
+   or below** the threshold, and again when it reaches zero. "At or below", not "equal to":
+   expiry, a retired batch or two claims at once can skip past the threshold. `Offer.LowStockEmailed`
+   (the count at the last email) keeps it to one email per low point; uploading codes, setting a
+   batch's expiry or changing the threshold clears it.
 
 **Claim limits** (`LimitKey`):
 
@@ -121,7 +135,8 @@ unique index.
 | Eligible, can claim, none left | The description and "All of the current codes have been claimed. More arrive with the next batch, so check back." |
 | Claimed | The code, a **Copy** button, the claim date, "Use it by" the expiry, the instructions, and a **Redeem** button when the offer has a redeem link. The user can come back for it any time; this is how a lost code is found again. |
 | Claimed and expired | The code struck through and "It expired after …". No replacement is offered; an admin can give one. |
-| Not eligible, `ShowTeaser` on | The description and "This offer is for music4dance premium subscribers. Become a subscriber to get it," linking to `/home/contribute`. With a minimum level the line names it ("music4dance Silver subscribers and above"), and a subscriber below that level is asked to **upgrade** instead. |
+| Not eligible, `ShowTeaser` on, could qualify | The description and "This offer is for music4dance premium subscribers. Become a subscriber to get it," linking to `/home/contribute`. With a minimum level the line names it ("music4dance Silver subscribers and above"), and a subscriber below that level is asked to **upgrade** instead. A `SubscribedBetween` offer names its window ("… who subscribed between December 1, 2026 and January 31, 2027"). |
+| Not eligible, and subscribing or upgrading can't change that | Not shown, teaser or not. `SubscriptionStart` is set once, at the first subscription, so someone whose subscription started outside a `SubscribedBetween` window (or a non-subscriber after the window has closed) can never qualify. |
 | Not eligible, no teaser | Not shown. |
 
 A claim stays visible after the subscription lapses. Revoked claims are hidden. Showing a code
@@ -136,7 +151,10 @@ never got it, and decides what revoking does (below). The page is sent `Cache-Co
   the Offers page when the user has codes.
 - The **payment success page** says "You can also get … : see your offers" after a subscription
   purchase, when the new subscriber can claim one.
-- **Download personal data** (`Manage/DownloadPersonalData`) includes the user's claims and codes.
+- **Download personal data** (`Manage/DownloadPersonalData`) includes the user's claims and
+  codes, and **counts as a view** of each code it shows, so a revoked code that was downloaded is
+  voided rather than returned to the pool. A revoked claim is listed without its code, which may
+  since have gone to someone else.
 
 ---
 
@@ -150,7 +168,8 @@ admin nav. Every change is a POST with antiforgery; the destructive ones ask for
 | `/Offers` | Every offer with its status, dates, and codes left, claimed, wasted (expired before anyone claimed them) and void. |
 | `/Offers/Create`, `/Offers/Edit/<id>` | The offer form. Codes are fixed to "uploaded from the partner, redeemed at the partner" in stage 1. The redeem link must be https; `{code}` is replaced with the URL-escaped code. |
 | `/Offers/Details/<id>` | A preview of what users see; the batches; give a code by hand; the paid subscribers who qualify and haven't claimed, with their emails ready to paste into a BCC line; and every code with its status, expiry and claims (who, when, source, how many times seen, revocations). |
-| `/Offers/Upload/<id>` | Paste codes, one per line, with an optional per-line expiry after a comma or tab (`CODE,2027-03-31`), a batch name and a default expiry. **Check** shows what would be added, which lines are already uploaded and which are invalid; nothing is saved until **Add**. Blank lines and a `code` header row are skipped. |
+| `/Offers/Upload/<id>` | Paste codes, one per line, with an optional per-line expiry after a comma or tab (`CODE,2027-03-31`), a batch name and a default expiry. **Check** shows what would be added, which lines are already uploaded (ignoring case, as the
+database's unique index does) and which are invalid; nothing is saved until **Add**. Blank lines and a `code` header row are skipped. |
 | `/Offers/Export/<id>[?batch=…]` | CSV of code, batch, expiry, status and claim date. **Nothing about who claimed a code**, so it can go to the partner. |
 
 **Actions on the details page:**
@@ -162,7 +181,8 @@ admin nav. Every change is a POST with antiforgery; the destructive ones ask for
 - **Revoke** (per claim): the claim is marked revoked and its key freed, so the user can claim
   again. The code goes back into the pool only if the user was never shown it (`ViewCount` 0, so
   only for a code an admin gave that the user hasn't opened); otherwise it's voided, since the
-  user may still use it.
+  user may still use it. It writes an `OfferRevoke` activity-log row (who revoked it and what
+  became of the code), also whatever the `ActivityLogging` flag says.
 - **Give a code by hand**: by user name or email, whatever the account's eligibility or the
   offer's status. An account that already has a code gets another, keyed `admin-<code id>`.
 

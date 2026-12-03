@@ -37,6 +37,7 @@ namespace m4dModels.Migrations
                     EndsAt = table.Column<DateOnly>(type: "date", nullable: true),
                     Status = table.Column<int>(type: "int", nullable: false),
                     LowStockThreshold = table.Column<int>(type: "int", nullable: true),
+                    LowStockEmailed = table.Column<int>(type: "int", nullable: true),
                     ShowTeaser = table.Column<bool>(type: "bit", nullable: false),
                     Created = table.Column<DateTimeOffset>(type: "datetimeoffset", nullable: false),
                     CreatedBy = table.Column<string>(type: "nvarchar(256)", maxLength: 256, nullable: true)

@@ -92,13 +92,15 @@ public class OffersController(
             return NotFound();
         }
 
+        // The stored id from here on: the lookup ignores case, the comparisons below don't
+        id = offer.Id;
         var batches = await offers.Batches(id);
-        var summary = (await offers.Summaries()).First(s => s.Offer.Id == id);
+        var summary = (await offers.Summaries()).FirstOrDefault(s => s.Offer.Id == id);
         Response.Headers.CacheControl = "no-store";
         return View(new OfferDetailsModel
         {
             Offer = offer,
-            Counts = summary.Counts,
+            Counts = summary?.Counts ?? new OfferCounts(0, 0, 0, 0, 0, 0, 0),
             Batches = batches,
             Codes = await offers.Codes(id),
             EligibleUnclaimed = await offers.EligibleUnclaimed(id),

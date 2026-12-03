@@ -124,6 +124,11 @@ what this plan proposed:
 - **Telling subscribers.** The details page lists the paid subscribers who qualify and haven't
   claimed, with their emails ready for a BCC line. The menu banner and the Contribute page
   teaser aren't built.
+- **Activity log always on for offers.** Claims (including an admin's gift) and revocations write
+  their activity-log row in the same save as the change, whatever the `ActivityLogging` flag
+  says. The row carries the code's id, not the claim id (the claim has no id until the save).
+- **Low-stock state.** `Offer.LowStockEmailed` was added so the email fires when the count is at
+  or below the threshold, once per low point, instead of only when it lands exactly on it.
 
 Stage 1 defined every enum value the later stages need (`Shared`, `Generated`, `Music4dance`,
 `Stripe`, `GrantPremium`, the `Purchase` and `PurchaseSuccess` claim sources), and the fields
@@ -240,7 +245,8 @@ Stripe do the rest. Building discounting into the price tiers by hand isn't wort
 ## Security and privacy
 
 - **Codes are only shown to their owner and to admins.** They never go into logs, URLs other than
-  the user's own redeem link, the activity log (store the claim id, not the code), or analytics.
+  the user's own redeem link, the activity log (store the claim or code id, not the code), or
+  analytics.
 - **Store codes as is, or hashed?** Partner codes must be stored as is: the user has to be able to
   see theirs again. Each is worth one free trial of someone else's app, and Azure SQL encrypts
   data at rest, so that's acceptable. Generated codes that grant premium are worth money to anyone

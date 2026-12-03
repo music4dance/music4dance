@@ -607,6 +607,9 @@ namespace m4dModels.Migrations
                         .HasMaxLength(4000)
                         .HasColumnType("nvarchar(4000)");
 
+                    b.Property<int?>("LowStockEmailed")
+                        .HasColumnType("int");
+
                     b.Property<int?>("LowStockThreshold")
                         .HasColumnType("int");
 

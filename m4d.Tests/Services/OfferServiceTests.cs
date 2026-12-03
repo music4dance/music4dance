@@ -9,9 +9,6 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
-using Microsoft.FeatureManagement;
-
-using Moq;
 
 namespace m4d.Tests.Services;
 
@@ -60,9 +57,7 @@ public class OfferServiceTests
         {
             Context = NewContext(interceptor);
             Time = new FakeTimeProvider(Now);
-            var features = new Mock<IFeatureManager>();
-            _ = features.Setup(f => f.IsEnabledAsync(It.IsAny<string>())).ReturnsAsync(true);
-            Service = new OfferService(Context, Time, Notifier, features.Object, NullLogger<OfferService>.Instance);
+            Service = new OfferService(Context, Time, Notifier, NullLogger<OfferService>.Instance);
         }
 
         public DanceMusicContext Context { get; }
@@ -176,6 +171,66 @@ public class OfferServiceTests
         var free = new ApplicationUser("f");
         Assert.IsTrue(OfferEligibility.IsEligible(new Offer { Eligibility = OfferEligibilityRule.SignedIn }, free, now));
         Assert.IsFalse(OfferEligibility.IsEligible(new Offer { Eligibility = OfferEligibilityRule.PaidSubscriber }, free, now));
+    }
+
+    [TestMethod]
+    public void Check_AMinimumLevelNeedsACurrentSubscriptionWhateverTheRule()
+    {
+        var now = Now.UtcDateTime;
+        // SubscriptionLevel isn't reset when a subscription lapses
+        var lapsedSilver = new ApplicationUser("l")
+        {
+            SubscriptionLevel = SubscriptionLevel.Silver, SubscriptionEnd = now.AddYears(-2)
+        };
+        var signedInSilver = new Offer { Eligibility = OfferEligibilityRule.SignedIn, MinLevel = SubscriptionLevel.Silver };
+
+        Assert.AreEqual(OfferIneligibility.NotSubscriber, OfferEligibility.Check(signedInSilver, lapsedSilver, now));
+        lapsedSilver.SubscriptionEnd = now.AddDays(1);
+        Assert.AreEqual(OfferIneligibility.None, OfferEligibility.Check(signedInSilver, lapsedSilver, now));
+        Assert.AreEqual(OfferIneligibility.NotSignedIn, OfferEligibility.Check(signedInSilver, null, now));
+    }
+
+    [TestMethod]
+    public void Check_SaysWhyAndWhetherSubscribingOrUpgradingWouldHelp()
+    {
+        var now = Now.UtcDateTime;
+        var window = new Offer
+        {
+            Eligibility = OfferEligibilityRule.SubscribedBetween,
+            MinLevel = SubscriptionLevel.Silver,
+            SubscribedFrom = new DateOnly(2027, 1, 1),
+            SubscribedTo = new DateOnly(2027, 1, 31)
+        };
+        var longTimeGold = new ApplicationUser("g")
+        {
+            SubscriptionLevel = SubscriptionLevel.Gold, SubscriptionEnd = now.AddDays(30),
+            SubscriptionStart = new DateTime(2020, 5, 1)
+        };
+        var newBasic = new ApplicationUser("b")
+        {
+            SubscriptionLevel = SubscriptionLevel.Basic, SubscriptionEnd = now.AddDays(30),
+            SubscriptionStart = new DateTime(2027, 1, 10)
+        };
+        var neverSubscribed = new ApplicationUser("n");
+
+        var outside = OfferEligibility.Check(window, longTimeGold, now);
+        Assert.AreEqual(OfferIneligibility.OutsideWindow, outside);
+        Assert.IsFalse(OfferEligibility.CanBecomeEligible(window, longTimeGold, outside, now), "upgrading can't help");
+
+        var below = OfferEligibility.Check(window, newBasic, now);
+        Assert.AreEqual(OfferIneligibility.BelowLevel, below);
+        Assert.IsTrue(OfferEligibility.CanBecomeEligible(window, newBasic, below, now));
+
+        var none = OfferEligibility.Check(window, neverSubscribed, now);
+        Assert.AreEqual(OfferIneligibility.NotSubscriber, none);
+        Assert.IsTrue(OfferEligibility.CanBecomeEligible(window, neverSubscribed, none, now), "subscribing today is in the window");
+        Assert.IsFalse(OfferEligibility.CanBecomeEligible(window, neverSubscribed, none, now.AddMonths(1)), "the window has closed");
+
+        Assert.AreEqual("music4dance Silver subscribers and above who subscribed between January 1, 2027 and January 31, 2027",
+            window.AudienceDescription());
+        window.SubscribedTo = null;
+        Assert.AreEqual("music4dance Silver subscribers and above who subscribed on or after January 1, 2027",
+            window.AudienceDescription());
     }
 
     #endregion
@@ -308,6 +363,7 @@ public class OfferServiceTests
         Assert.AreEqual(ClaimOutcome.Claimed, result.Outcome);
         Assert.AreEqual((await h.Code("LATER")).Id, result.Claim.OfferCodeId);
         Assert.AreEqual(1, await h.NewContext().OfferClaims.CountAsync());
+        Assert.AreEqual(1, await h.NewContext().ActivityLog.CountAsync(), "the failed attempt logged nothing");
     }
 
     [TestMethod]
@@ -351,6 +407,36 @@ public class OfferServiceTests
     }
 
     [TestMethod]
+    public async Task Claim_OncePerBatch_WhenTheSameUserClaimsAtTheSameMoment_DoesntTakeASecondBatch()
+    {
+        Harness h = null;
+        h = new Harness(new BeforeFirstClaim(async () =>
+        {
+            // A second tab's request claims from batch a first; the unique index rejects this one
+            await using var other = h.NewContext();
+            var code = await other.OfferCodes.SingleAsync(c => c.Code == "A2");
+            code.Status = OfferCodeStatus.Claimed;
+            var user = await other.Users.SingleAsync();
+            _ = other.OfferClaims.Add(new OfferClaim
+            {
+                OfferId = OfferId, OfferCodeId = code.Id, UserId = user.Id, LimitKey = "a", ClaimedAt = Now
+            });
+            _ = await other.SaveChangesAsync();
+            throw new DbUpdateException("Cannot insert duplicate key row in object 'dbo.OfferClaims'");
+        }));
+        _ = await h.AddOffer(o => o.ClaimLimit = OfferClaimLimit.OncePerUserPerBatch);
+        await h.AddCodes("a", Today.AddDays(1), "A1", "A2");
+        await h.AddCodes("b", Today.AddDays(30), "B1");
+        var alice = await h.AddUser("alice");
+
+        var result = await h.Service.Claim(alice, OfferId);
+
+        Assert.AreEqual(ClaimOutcome.AlreadyClaimed, result.Outcome);
+        Assert.AreEqual((await h.Code("A2")).Id, result.Claim.OfferCodeId);
+        Assert.AreEqual(OfferCodeStatus.Available, (await h.Code("B1")).Status, "batch b is still there for later");
+    }
+
+    [TestMethod]
     public async Task Claim_OncePerBatch_GivesOneCodeFromEachBatch()
     {
         var h = new Harness();
@@ -382,6 +468,29 @@ public class OfferServiceTests
         }
 
         CollectionAssert.AreEqual(new[] { 2, 0 }, h.Notifier.Calls);
+    }
+
+    [TestMethod]
+    public async Task Claim_EmailsTheAdminsWhenExpiryTakesTheStockPastTheThreshold_AndAgainAfterARestock()
+    {
+        var h = new Harness();
+        _ = await h.AddOffer(o => o.LowStockThreshold = 2);
+        await h.AddCodes("forever", null, "A", "B");
+        await h.AddCodes("soon", Today.AddDays(1), "C", "D", "E");
+
+        _ = await h.Service.Claim(await h.AddUser("a"), OfferId);
+        Assert.AreEqual(0, h.Notifier.Calls.Count, "four left");
+
+        // The other two soon codes expire: the next claim leaves 1, never having landed on 2
+        h.Time.Advance(TimeSpan.FromDays(2));
+        _ = await h.Service.Claim(await h.AddUser("b"), OfferId);
+        _ = await h.Service.Claim(await h.AddUser("c"), OfferId);
+        CollectionAssert.AreEqual(new[] { 1, 0 }, h.Notifier.Calls);
+
+        _ = await h.Service.Upload(OfferId, "F\nG\nH", "restock", null, "admin");
+        _ = await h.Service.Claim(await h.AddUser("d"), OfferId);
+        _ = await h.Service.Claim(await h.AddUser("e"), OfferId);
+        CollectionAssert.AreEqual(new[] { 1, 0, 2 }, h.Notifier.Calls, "a restock arms the email again, once");
     }
 
     #endregion
@@ -439,10 +548,34 @@ public class OfferServiceTests
 
         var teaser = (await h.Service.OffersForUser(basic)).Single();
         Assert.IsTrue(teaser.IsTeaser);
-        Assert.IsTrue(teaser.IsSubscriber, "a Basic subscriber is asked to upgrade, not to subscribe");
+        Assert.AreEqual(OfferIneligibility.BelowLevel, teaser.Reason, "a Basic subscriber is asked to upgrade, not to subscribe");
         Assert.AreEqual("music4dance Silver subscribers and above", teaser.Offer.AudienceDescription());
         Assert.AreEqual("music4dance premium subscribers", new Offer().AudienceDescription());
         Assert.AreEqual("music4dance Gold subscribers", new Offer { MinLevel = SubscriptionLevel.Gold }.AudienceDescription());
+    }
+
+    [TestMethod]
+    public async Task OffersForUser_TeasesOnlyPeopleWhoCouldStillQualify()
+    {
+        var h = new Harness();
+        _ = await h.AddOffer(o =>
+        {
+            o.Eligibility = OfferEligibilityRule.SubscribedBetween;
+            o.SubscribedFrom = Today.AddDays(-7);
+            o.ShowTeaser = true;
+        });
+        await h.AddCodes("launch", null, "A");
+        var longTime = await h.AddUser("longtime", SubscriptionLevel.Gold, started: Now.UtcDateTime.AddYears(-3));
+        var newcomer = await h.AddUser("newcomer", started: Now.UtcDateTime.AddDays(-1));
+        var free = new ApplicationUser("free", "free@example.com");
+        _ = h.Context.Users.Add(free);
+        _ = await h.Context.SaveChangesAsync();
+
+        Assert.AreEqual(0, (await h.Service.OffersForUser(longTime)).Count, "subscribing again can't move their start date");
+        Assert.IsTrue((await h.Service.OffersForUser(newcomer)).Single().CanClaim);
+        var teaser = (await h.Service.OffersForUser(free)).Single();
+        Assert.IsTrue(teaser.IsTeaser);
+        Assert.AreEqual(OfferIneligibility.NotSubscriber, teaser.Reason);
     }
 
     [TestMethod]
@@ -511,13 +644,14 @@ public class OfferServiceTests
         await h.AddCodes("launch", null, "OLD");
 
         var preview = await h.Service.PreviewUpload(OfferId,
-            "code,expires\r\nNEW1\n\nNEW2,2027-03-31\nOLD\nNEW1\nNEW3,not-a-date\nhas space\n",
+            "code,expires\r\nNEW1\n\nNEW2,2027-03-31\nOLD\nNEW1\nNEW3,not-a-date\nhas space\nold\nnew2\n",
             Today.AddDays(30));
 
         CollectionAssert.AreEqual(new[] { "NEW1", "NEW2" }, preview.Added.Select(l => l.Code).ToList());
         Assert.AreEqual(Today.AddDays(30), preview.Added[0].ExpiresAt);
         Assert.AreEqual(new DateOnly(2027, 3, 31), preview.Added[1].ExpiresAt);
-        CollectionAssert.AreEqual(new[] { "OLD", "NEW1" }, preview.Duplicates.Select(l => l.Code).ToList());
+        CollectionAssert.AreEqual(new[] { "OLD", "NEW1", "old", "new2" }, preview.Duplicates.Select(l => l.Code).ToList(),
+            "the database's unique index ignores case");
         Assert.AreEqual(2, preview.Invalid.Count);
         Assert.AreEqual(2, preview.Blank);
         Assert.AreEqual(1, await h.Context.OfferCodes.CountAsync(), "a preview saves nothing");
@@ -585,6 +719,10 @@ public class OfferServiceTests
         var unseen = (await h.Service.Claim(alice, OfferId)).Claim;
         _ = await h.Service.RevokeClaim(unseen.Id, "admin", "wrong account");
         Assert.AreEqual(OfferCodeStatus.Available, (await h.Code("FIRST")).Status);
+        var revoked = await h.Context.ActivityLog.AsNoTracking().SingleAsync(a => a.Action == "OfferRevoke");
+        Assert.AreEqual(alice.Id, revoked.ApplicationUserId);
+        StringAssert.Contains(revoked.Details, "\"revokedBy\":\"admin\"");
+        Assert.IsFalse(revoked.Details.Contains("FIRST"), "the code stays out of the log");
 
         var seen = (await h.Service.Claim(alice, OfferId)).Claim;
         Assert.AreEqual((await h.Code("FIRST")).Id, seen.OfferCodeId);
@@ -619,6 +757,7 @@ public class OfferServiceTests
         Assert.AreEqual(ClaimOutcome.Claimed, gift.Outcome);
         Assert.AreEqual(OfferClaim.OncePerUserKey, gift.Claim.LimitKey);
         Assert.AreEqual(2, (await h.Service.OffersForUser(alice)).Single().Claims.Count);
+        Assert.AreEqual(2, await h.Context.ActivityLog.CountAsync(a => a.Action == "OfferClaim" && a.Details.Contains("\"givenBy\":\"admin\"")));
     }
 
     [TestMethod]
@@ -660,6 +799,17 @@ public class OfferServiceTests
             h.Service.SaveOffer(new Offer { Id = "x", Name = "Bad link", RedeemUrl = "javascript:alert(1)" }, create: true, "admin"));
         _ = await Assert.ThrowsExactlyAsync<OfferException>(() =>
             h.Service.SaveOffer(new Offer { Id = "bad id!", Name = "Bad id" }, create: true, "admin"));
+        _ = await Assert.ThrowsExactlyAsync<OfferException>(() =>
+            h.Service.SaveOffer(new Offer
+            {
+                Id = "window", Name = "No window", Eligibility = OfferEligibilityRule.SubscribedBetween
+            }, create: true, "admin"));
+        _ = await Assert.ThrowsExactlyAsync<OfferException>(() =>
+            h.Service.SaveOffer(new Offer
+            {
+                Id = "window", Name = "Backwards window", Eligibility = OfferEligibilityRule.SubscribedBetween,
+                SubscribedFrom = new DateOnly(2027, 1, 31), SubscribedTo = new DateOnly(2026, 12, 1)
+            }, create: true, "admin"));
     }
 
     [TestMethod]

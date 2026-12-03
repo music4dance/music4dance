@@ -129,7 +129,7 @@ else
                         @if (batch.Counts.Available > 0)
                         {
                             <form asp-action="RetireBatch" asp-controller="Offers" method="post" class="d-inline"
-                                  onsubmit="return confirm('Void the @batch.Counts.Available unclaimed codes in @batch.Batch? Claimed codes are unchanged.');">
+                                  data-confirm="Void the @batch.Counts.Available unclaimed codes in @batch.Batch? Claimed codes are unchanged.">
                                 <input type="hidden" name="id" value="@offer.Id" />
                                 <input type="hidden" name="batch" value="@batch.Batch" />
                                 <button type="submit" class="btn btn-sm btn-outline-danger">Retire</button>
@@ -237,7 +237,7 @@ else
                         @if (code.Status == OfferCodeStatus.Available)
                         {
                             <form asp-action="VoidCode" asp-controller="Offers" method="post" class="d-inline"
-                                  onsubmit="return confirm('Void this code? It won\'t be handed out.');">
+                                  data-confirm="Void this code? It won't be handed out.">
                                 <input type="hidden" name="id" value="@offer.Id" />
                                 <input type="hidden" name="codeId" value="@code.Id" />
                                 <button type="submit" class="btn btn-sm btn-outline-danger">Void</button>
@@ -246,7 +246,7 @@ else
                         @foreach (var claim in code.Claims.Where(c => !c.IsRevoked))
                         {
                             <form asp-action="RevokeClaim" asp-controller="Offers" method="post" class="d-inline-flex gap-1"
-                                  onsubmit="return confirm('Revoke this claim?');">
+                                  data-confirm="Revoke this claim?">
                                 <input type="hidden" name="id" value="@offer.Id" />
                                 <input type="hidden" name="claimId" value="@claim.Id" />
                                 <input class="form-control form-control-sm" name="note" maxlength="400" placeholder="Why (optional)" aria-label="Why" />
@@ -258,4 +258,18 @@ else
             }
         </tbody>
     </table>
+}
+
+@section scripts {
+    <script>
+        // The prompt is in an attribute, not in script, so a batch name with a quote in it can't
+        // break it and let the form post unconfirmed
+        document.querySelectorAll("form[data-confirm]").forEach((form) => {
+            form.addEventListener("submit", (event) => {
+                if (!confirm(form.dataset.confirm)) {
+                    event.preventDefault();
+                }
+            });
+        });
+    </script>
 }

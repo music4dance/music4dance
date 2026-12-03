@@ -12,7 +12,7 @@ using m4dModels;
 namespace m4dModels.Migrations
 {
     [DbContext(typeof(DanceMusicContext))]
-    [Migration("20261203192331_OffersAndCodes")]
+    [Migration("20261203201143_OffersAndCodes")]
     partial class OffersAndCodes
     {
         /// <inheritdoc />
@@ -609,6 +609,9 @@ namespace m4dModels.Migrations
                     b.Property<string>("Instructions")
                         .HasMaxLength(4000)
                         .HasColumnType("nvarchar(4000)");
+
+                    b.Property<int?>("LowStockEmailed")
+                        .HasColumnType("int");
 
                     b.Property<int?>("LowStockThreshold")
                         .HasColumnType("int");
