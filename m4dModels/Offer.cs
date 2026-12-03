@@ -153,6 +153,14 @@ public class Offer
         && (StartsAt == null || StartsAt <= today)
         && (EndsAt == null || EndsAt >= today);
 
+    /// <summary>Who the offer is for, for a teaser: "music4dance Silver subscribers and above".</summary>
+    public string AudienceDescription() =>
+        MinLevel is null or <= SubscriptionLevel.Basic
+            ? "music4dance premium subscribers"
+            : MinLevel == SubscriptionLevel.Gold
+                ? "music4dance Gold subscribers"
+                : $"music4dance {MinLevel} subscribers and above";
+
     /// <summary>The redeem link for a code, or null when the offer has none.</summary>
     public string RedeemLink(string code) =>
         string.IsNullOrWhiteSpace(RedeemUrl) || string.IsNullOrEmpty(code)

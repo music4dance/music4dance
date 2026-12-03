@@ -58,7 +58,10 @@ on it, so live partner codes never reach a development machine through
 | `SubscribedBetween` | A paid subscriber whose `SubscriptionStart` is within `SubscribedFrom`–`SubscribedTo`. |
 | `SignedIn`, `Anyone` | Any account. (Claims always need an account in stage 1.) |
 
-The DanzQ offer uses `PaidSubscriber`. An admin can give a code to anyone by hand.
+The DanzQ offer uses `PaidSubscriber` with no minimum level, so every paid subscriber
+qualifies. An offer for higher tiers sets **Minimum level** on the edit page (Bronze, Silver or
+Gold and up); it applies to claiming, the teaser and the admin's eligible-subscribers list. An
+admin can give a code to anyone by hand.
 
 An offer shows to users only while its status is `Active` and today (UTC) is within `StartsAt`
 and `EndsAt` when they're set. Stage 1 shows only offers with `CodeSource = Imported` and
@@ -118,7 +121,7 @@ unique index.
 | Eligible, can claim, none left | The description and "All of the current codes have been claimed. More arrive with the next batch, so check back." |
 | Claimed | The code, a **Copy** button, the claim date, "Use it by" the expiry, the instructions, and a **Redeem** button when the offer has a redeem link. The user can come back for it any time; this is how a lost code is found again. |
 | Claimed and expired | The code struck through and "It expired after …". No replacement is offered; an admin can give one. |
-| Not eligible, `ShowTeaser` on | The description and "This offer is for music4dance premium subscribers. Become a subscriber to get it," linking to `/home/contribute`. |
+| Not eligible, `ShowTeaser` on | The description and "This offer is for music4dance premium subscribers. Become a subscriber to get it," linking to `/home/contribute`. With a minimum level the line names it ("music4dance Silver subscribers and above"), and a subscriber below that level is asked to **upgrade** instead. |
 | Not eligible, no teaser | Not shown. |
 
 A claim stays visible after the subscription lapses. Revoked claims are hidden. Showing a code

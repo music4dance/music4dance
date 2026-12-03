@@ -418,6 +418,34 @@ public class OfferServiceTests
     }
 
     [TestMethod]
+    public async Task MinLevel_LimitsClaimsAndTheEligibleListAndTeasesLowerLevels()
+    {
+        var h = new Harness();
+        _ = await h.AddOffer(o =>
+        {
+            o.MinLevel = SubscriptionLevel.Silver;
+            o.ShowTeaser = true;
+        });
+        await h.AddCodes("launch", null, "A", "B");
+        var basic = await h.AddUser("basic");
+        var silver = await h.AddUser("silver", SubscriptionLevel.Silver);
+        var gold = await h.AddUser("gold", SubscriptionLevel.Gold);
+
+        Assert.AreEqual(ClaimOutcome.NotEligible, (await h.Service.Claim(basic, OfferId)).Outcome);
+        CollectionAssert.AreEqual(new[] { "gold", "silver" },
+            (await h.Service.EligibleUnclaimed(OfferId)).Select(u => u.UserName).ToList());
+        Assert.AreEqual(ClaimOutcome.Claimed, (await h.Service.Claim(silver, OfferId)).Outcome);
+        Assert.AreEqual(ClaimOutcome.Claimed, (await h.Service.Claim(gold, OfferId)).Outcome);
+
+        var teaser = (await h.Service.OffersForUser(basic)).Single();
+        Assert.IsTrue(teaser.IsTeaser);
+        Assert.IsTrue(teaser.IsSubscriber, "a Basic subscriber is asked to upgrade, not to subscribe");
+        Assert.AreEqual("music4dance Silver subscribers and above", teaser.Offer.AudienceDescription());
+        Assert.AreEqual("music4dance premium subscribers", new Offer().AudienceDescription());
+        Assert.AreEqual("music4dance Gold subscribers", new Offer { MinLevel = SubscriptionLevel.Gold }.AudienceDescription());
+    }
+
+    [TestMethod]
     public async Task OffersForUser_HidesOffersFromNonSubscribersWithoutATeaser()
     {
         var h = new Harness();

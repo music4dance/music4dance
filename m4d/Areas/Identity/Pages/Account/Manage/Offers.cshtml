@@ -78,8 +78,16 @@
             else if (item.IsTeaser)
             {
                 <p class="mb-0">
-                    This offer is for music4dance premium subscribers.
-                    <a href="/home/contribute">Become a subscriber</a> to get it.
+                    This offer is for @offer.AudienceDescription().
+                    @if (item.IsSubscriber)
+                    {
+                        <a href="/home/contribute">Upgrade your subscription</a>
+                    }
+                    else
+                    {
+                        <a href="/home/contribute">Become a subscriber</a>
+                    }
+                    to get it.
                 </p>
             }
         </div>

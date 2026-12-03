@@ -79,6 +79,9 @@ public sealed class UserOffer
     public Offer Offer { get; init; }
     public bool Eligible { get; init; }
 
+    // A paid subscriber, so a teaser asks them to upgrade rather than subscribe
+    public bool IsSubscriber { get; init; }
+
     // Eligible, the claim limit allows another, and a code is left
     public bool CanClaim { get; init; }
 
@@ -179,6 +182,7 @@ public class OfferService(
             {
                 Offer = offer,
                 Eligible = eligible,
+                IsSubscriber = OfferEligibility.IsPaidSubscriber(user, LocalNow),
                 CanClaim = mayClaimAnother && codesLeft,
                 NoneLeft = mayClaimAnother && !codesLeft,
                 Claims = [.. mine.Select(c => View(offer, c, today))]

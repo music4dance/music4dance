@@ -43,12 +43,13 @@ public class OffersModel(UserManager<ApplicationUser> userManager, OfferService 
         }
 
         var result = await offers.Claim(user, offerId);
+        var audience = (await offers.Offer(offerId))?.AudienceDescription() ?? "premium subscribers";
         StatusMessage = result.Outcome switch
         {
             ClaimOutcome.Claimed => "Here's your code. It's saved here, so you can come back for it any time.",
             ClaimOutcome.AlreadyClaimed => "You already have a code for this offer; it's below.",
             ClaimOutcome.NoneLeft => "Error: Sorry, the last code was just claimed. More arrive with the next batch, so check back.",
-            ClaimOutcome.NotEligible => "Error: This offer is for premium subscribers.",
+            ClaimOutcome.NotEligible => $"Error: This offer is for {audience}.",
             _ => "Error: This offer isn't available any more."
         };
         return RedirectToPage();
