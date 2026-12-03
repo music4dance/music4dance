@@ -4603,34 +4603,16 @@ public class Song : TaggableObject
         return changed;
     }
 
-    public static void DumpCleanupCount()
-    {
-        foreach (var pair in s_cleanupCounts)
-        {
-            Trace.WriteLine($"{pair.Key}: {pair.Value}");
-        }
-    }
-
-    private bool HandleCleanupCount(char c, bool f)
+    // Counts each cleanup action that changed a song, by its action letter, on the Diagnostics page
+    private static bool HandleCleanupCount(char c, bool f)
     {
         if (f)
         {
-            if (s_cleanupCounts.TryGetValue(c, out var count))
-            {
-                count += 1;
-            }
-            else
-            {
-                count = 1;
-            }
-            s_cleanupCounts[c] = count;
-            return true;
+            DiagnosticCounters.Increment($"SongCleanup.{c}");
         }
 
-        return false;
+        return f;
     }
-
-    private static readonly Dictionary<char, int> s_cleanupCounts = [];
 
 
     #endregion
@@ -5777,32 +5759,6 @@ public class Song : TaggableObject
     }
     #endregion
 
-    #region Comparison
-
-    //  Two song are equivalent if Titles are equal, artists are similar or empty and all other fields are equal
-    public bool Equivalent(Song song)
-    {
-        return
-            WeakEquivalent(song); // TDKILL - Match any album in this to any album in song....
-    }
-
-
-    public bool WeakEquivalent(Song song)
-    {
-        return TitleArtistEquivalent(song) &&
-            EqNum(Tempo, song.Tempo) && EqNum(Length, song.Length);
-    }
-
-    // Same as equivalent (above) except that album, Tempo and Length aren't compared.
-    public bool TitleArtistEquivalent(Song song)
-    {
-        // No-similar titles != equivalent
-        return CreateTitleHash(Title) == CreateTitleHash(song.Title) && (string.IsNullOrWhiteSpace(Artist) || string.IsNullOrWhiteSpace(song.Artist) ||
-            CreateTitleHash(Artist) == CreateTitleHash(song.Artist));
-    }
-
-    #endregion
-
     #region TitleArtist
 
     public bool TitleArtistMatch(string title, string artist)
@@ -5901,11 +5857,6 @@ public class Song : TaggableObject
     {
         return string.IsNullOrWhiteSpace(s1) || string.IsNullOrWhiteSpace(s2) ||
             string.Equals(s1, s2, StringComparison.InvariantCultureIgnoreCase);
-    }
-
-    protected static bool EqNum<T>(T? t1, T? t2) where T : struct
-    {
-        return !t1.HasValue || !t2.HasValue || t1.Value.Equals(t2.Value);
     }
 
     protected static string BuildSignature(string artist, string title)

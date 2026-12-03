@@ -932,13 +932,4 @@ public class CleanupTests
         Trace.WriteLineIf(General.TraceInfo, $"---------------Postdump for Song {song.SongId}");
         DanceMusicTester.DumpSongProperties(song, General.TraceInfo);
     }
-
-
-    [TestMethod, Ignore]
-    public void DumpCleanupCount()
-    {
-        Song.DumpCleanupCount();
-    }
-
-
 }

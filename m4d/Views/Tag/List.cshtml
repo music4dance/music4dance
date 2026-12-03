@@ -12,8 +12,46 @@ ViewBag.SongFilter = SongFilter.GetDefault(User.Identity.Name);
 
 @if (User.IsInRole(DanceMusicCoreService.SiteAdminRole))
 {
-    <p>Create new tags through consumer UI of adding a tag to a song</p>
-    <p>@Html.ActionLink("Clean up tags", "CleanupTags")</p>
+    <p>
+        Create new tags through consumer UI of adding a tag to a song. The public view of these
+        tags is the @Html.ActionLink("Tag Cloud", "Index", "Tag").
+    </p>
+    @using (Html.BeginForm("CleanupTags", "Tag", FormMethod.Post, new { @class = "mb-3" }))
+    {
+        @Html.AntiForgeryToken()
+        <button type="submit" class="btn btn-sm btn-outline-danger"
+                onclick="return confirm('Delete every tag group that no song uses and that is not connected to another tag?');">
+            Clean up tags
+        </button>
+    }
+
+    <h2 class="h4">Index tag facets</h2>
+    <p>
+        Tag counts from the search index (each one runs a query):
+        @foreach (var set in TagFacetSet.All)
+        {
+            <a href="@Url.Action("Facets", "Tag", new { set = set.Key })" class="btn btn-sm btn-outline-secondary ms-1">@set.Title</a>
+        }
+    </p>
+
+    <h2 class="h4">Tag duplicates</h2>
+    var duplicates = TagManager.Duplicates;
+    if (duplicates.Count == 0)
+    {
+        <p class="text-muted">No duplicate tag keys were found when the tag map was last built.</p>
+    }
+    else
+    {
+        <p>Tag keys that appeared more than once when the tag map was last built:</p>
+        <ul>
+            @foreach (var key in duplicates)
+            {
+                <li>@key</li>
+            }
+        </ul>
+    }
+
+    <h2 class="h4">Tags</h2>
 
     <table class="table table-striped">
         <tr>

@@ -176,7 +176,8 @@ configuration and secrets come from.
 
 `GlobalState.UseTestKeys` is set to `isDevelopment` at startup
 (`M4dApplicationExtensions`) and can be flipped at runtime by `AdminController.ToggleTestKeys`
-(`siteAdmin`, POST with antiforgery, from the Toggle button on `/Admin/InitializationTasks`).
+(`siteAdmin`, POST with antiforgery, from the Toggle button on **Admin → Site Operations**,
+`/Admin/Operations`).
 Because the API key is a process-wide static assigned in the controller's constructor, the toggle
 takes effect on the next payment request.
 

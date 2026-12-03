@@ -165,12 +165,13 @@ songstats job. Both paths call `InitializeDanceLibrary`, which reloads `dances.j
 
 `LoadFromAzure` always writes the result back to the runtime cache. It runs when:
 
-- `ClearCache(dms, fromStore: true)` is called. Callers include `/Admin/ClearSongCache` (which
-  also clears the controllers' JSON caches; see below), `GET api/recompute/songstats` (called by
+- `ClearCache(dms, fromStore: true)` is called. Callers include `/Admin/ClearSongCache` (a POST
+  from **Admin > Site Operations > Reload song stats**, which also clears the controllers' JSON caches; see below), `GET api/recompute/songstats` (called by
   the Logic App every 6 hours; see
   [spotify-playlist-automation](../music-services/spotify-playlist-automation.md)), and several
   admin and bulk-load actions in `AdminController`, `SongController` and `DanceMusicService`.
-- `ClearCache(dms, fromStore: false)` re-reads the file cache instead; `MergeManager` uses it.
+- `ClearCache(dms, fromStore: false)` re-reads the file cache instead; Site Operations' "Reload
+  song stats from the cached file" (`ClearSongCache?reloadFromStore=false`) uses it.
 - `/Admin/ReloadDances` only re-copies descriptions and links from the DB (`ReloadDances`). It
   doesn't re-read the JSON files or pick up new dances.
 

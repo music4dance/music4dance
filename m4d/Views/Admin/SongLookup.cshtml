@@ -1,0 +1,35 @@
+@using m4d.ViewModels
+
+@{
+    ViewBag.Title = "Song Lookup";
+    ViewBag.BreadCrumbs = BreadCrumbItem.BuildAdminTrail(ViewBag.Title, AdminSection.Songs);
+}
+
+<h1>@ViewBag.Title</h1>
+
+<h2 class="h4 mt-4">Recent changes</h2>
+<ul>
+    <li>@Html.ActionLink("Songs, most recently modified first", "Sort", "Song", new { sortOrder = "Modified_desc" }, null)</li>
+    <li>@Html.ActionLink("Songs, most recently created first", "Sort", "Song", new { sortOrder = "Created_desc" }, null)</li>
+</ul>
+
+<h2 class="h4 mt-4">Songs modified by a user</h2>
+@using (Html.BeginForm("FilterUser", "Song", FormMethod.Get, new { @class = "mb-3" }))
+{
+    <label for="user" class="me-1">User name</label>
+    <input type="text" name="user" id="user" class="form-control form-control-sm d-inline-block w-auto" />
+    <button type="submit" class="btn btn-sm btn-primary">Search</button>
+}
+<p class="text-muted">
+    For edits in a date range, or to change or refresh what a user edited, use
+    @Html.ActionLink("Admin Search", "AdminSearch").
+</p>
+
+<h2 class="h4 mt-4">Songs from a list of ids</h2>
+<p>Upload a text file with one song id per line.</p>
+@using (Html.BeginForm("List", "Song", FormMethod.Post, new { enctype = "multipart/form-data", @class = "mb-3" }))
+{
+    @Html.AntiForgeryToken()
+    <input type="file" name="FileUpload" class="form-control form-control-sm d-inline-block w-auto" />
+    <button type="submit" class="btn btn-sm btn-primary">List</button>
+}

@@ -47,14 +47,23 @@ exports[`Admin index > Renders the admin index page 1`] = `
               <li class="mb-2"><a href="/Song/RawSearchForm">Raw Search</a>
                 <div class="text-body-secondary small">Query the search index directly with OData filters</div>
               </li>
+              <li class="mb-2"><a href="/Admin/SongLookup">Song Lookup</a>
+                <div class="text-body-secondary small">Recently changed songs, songs by editor, songs from a list of ids</div>
+              </li>
               <li class="mb-2"><a href="/SharedIds">Shared Song Ids</a>
                 <div class="text-body-secondary small">Review songs that share a music service id</div>
               </li>
-              <li class="mb-2"><a href="/Tag/List">Tags</a>
-                <div class="text-body-secondary small">Edit, merge and clean up tags</div>
+              <li class="mb-2"><a href="/Admin/CatalogJobs">Catalog Jobs</a>
+                <div class="text-body-secondary small">Batch fixes over a whole index: individual artists, seasonal tags</div>
               </li>
-              <li class="mb-2"><a href="/Admin/Tags">Index Tag Facets</a>
-                <div class="text-body-secondary small">Tag counts from the search index</div>
+              <li class="mb-2"><a href="/Admin/UploadCatalog">Upload Catalog</a>
+                <div class="text-body-secondary small">Add songs from a file or a pasted table, with presets</div>
+              </li>
+              <li class="mb-2"><a href="/Admin/ExportCsv">Export Songs to CSV</a>
+                <div class="text-body-secondary small">Download every song with a sample and a dance as CSV</div>
+              </li>
+              <li class="mb-2"><a href="/Tag/List">Tags</a>
+                <div class="text-body-secondary small">Edit, merge and clean up tags; duplicates and index tag counts</div>
               </li>
             </ul>
           </section>
@@ -95,11 +104,14 @@ exports[`Admin index > Renders the admin index page 1`] = `
           <section id="site" aria-labelledby="site-title">
             <h2 id="site-title" class="h4">Site &amp; Data</h2>
             <ul class="list-unstyled ms-2">
-              <li class="mb-2"><a href="/Admin/InitializationTasks">Initialization and Cleanup</a>
-                <div class="text-body-secondary small">Site operations, search index maintenance and catalog batch jobs</div>
+              <li class="mb-2"><a href="/Admin/Operations">Site Operations</a>
+                <div class="text-body-secondary small">Update banner, caches, fallback snapshots, test keys, the admin task</div>
               </li>
-              <li class="mb-2"><a href="/Admin/UploadBackup">Uploads and Backups</a>
-                <div class="text-body-secondary small">Back up and restore the database and index; upload catalogs</div>
+              <li class="mb-2"><a href="/Admin/SearchIndex">Search Index</a>
+                <div class="text-body-secondary small">Each index's status; make active, clone, reset, reload, upgrade</div>
+              </li>
+              <li class="mb-2"><a href="/Admin/Backups">Backup &amp; Restore</a>
+                <div class="text-body-secondary small">Back up and restore the database and the index</div>
               </li>
             </ul>
           </section>

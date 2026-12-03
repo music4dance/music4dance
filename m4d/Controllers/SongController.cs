@@ -1359,8 +1359,6 @@ public class SongController : ContentController
             return View("Info");
         }
 
-        Database.RemoveMergeCandidates([result.Remainder, .. result.Restored]);
-
         // The songs are saved by now, so a failed stats rebuild mustn't turn this into an error page
         try
         {
@@ -1650,54 +1648,6 @@ public class SongController : ContentController
         var isDefault = string.Equals(filter.UserQuery?.UserName, UserName, StringComparison.InvariantCultureIgnoreCase);
         var isDiag = User.IsInRole(DanceMusicCoreService.SiteAdminRole);
         return isUserOnly && (isDefault || isDiag);
-    }
-
-    //
-    // Merge: /Song/MergeCandidates
-    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
-    public async Task<ActionResult> MergeCandidates(int? page, int? level, bool? autoCommit)
-    {
-        Filter.Action = "MergeCandidates";
-
-        if (page.HasValue)
-        {
-            Filter.Page = page;
-        }
-
-        if (level.HasValue)
-        {
-            Filter.Level = level;
-        }
-
-        var allSongs = await Database.MergeManager.GetMergeCandidates(
-            autoCommit == true ? 10000 : 500, Filter.Level ?? 1);
-
-        if (autoCommit.HasValue && autoCommit.Value)
-        {
-            var user = new ApplicationUser("automerge", true);
-            allSongs = await Database.MergeManager.AutoMerge(allSongs, Filter.Level ?? 1, user);
-        }
-
-        // Apply paging
-        var pageNumber = Filter.Page ?? 1;
-        var pageSize = 25;
-        var totalCount = allSongs.Count;
-        var songs = allSongs.Skip((pageNumber - 1) * pageSize).Take(pageSize).ToList();
-
-        return await FormatSongList(songs, totalCount, totalCount, hiddenColumns: ["dances", "echo", "length", "order", "play", "tags", "track"]);
-    }
-
-    //
-    // Merge: /Song/ClearMergeCache
-    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
-    public ActionResult ClearMergeCache()
-    {
-        UseVue = UseVue.No;
-        Database.ClearMergeCandidates();
-        ViewBag.Success = true;
-        ViewBag.Message = "Merge Cache Cleared";
-
-        return View("Results");
     }
 
     //
@@ -2367,9 +2317,6 @@ public class SongController : ContentController
         var user = await Database.FindUser(User.Identity?.Name);
 
         var mergedSong = await SongIndex.SimpleMergeSongs(user, songList);
-
-        // Clear merge candidates cache
-        Database.RemoveMergeCandidates(songList);
 
         // The merge has committed by now, so a failed stats rebuild mustn't turn it into an error
         // page: retrying would try to merge songs that no longer exist.

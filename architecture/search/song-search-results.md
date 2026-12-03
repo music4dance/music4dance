@@ -98,7 +98,7 @@ Azure schema — has to be checked song-by-song after streaming candidates via `
 `SongListModel` (`m4d/ViewModels/SongListModel.cs`) is the payload: `Histories`, a sparse
 `SongFilterSparse` (serializable view of the current filter, used by the client to build follow-up
 requests), `Count` (matched total), `RawCount` (pre-cruft-filter total), and optional
-`HiddenColumns` (used by admin views like `MergeCandidates` to suppress irrelevant columns).
+`HiddenColumns` (lets a caller of `FormatSongList` suppress irrelevant columns; no current caller sets it).
 
 **Anonymous lists get trimmed histories.** For anonymous viewers, crawlers included,
 `DanceMusicController.ForListViewer` passes each history through
@@ -146,12 +146,12 @@ know how to re-encode a `SongFilter`; it just appends `&page=n`/`?page=n` to wha
 current filter reports as its own (`filter.url` — `/song/{targetAction}?filter=...`). That means
 **every** action reachable via this pagination widget must declare its own `int? page` parameter
 and copy it onto the ambient `Filter` (`if (page.HasValue) { Filter.Page = page; }`), exactly as
-`Index`, `AzureSearch`, `NewMusic`, `MergeCandidates`, and `FilterSearch` do — the query-string
+`Index`, `AzureSearch`, `NewMusic`, and `FilterSearch` do — the query-string
 `page` is otherwise silently dropped, since `GetFilterFromContext` only ever reads the `filter`
 param. Any new filter-driven action that can be reached via `SongFooter` needs this same
 boilerplate, or paging on it will silently no-op.
 
-`BulkEdit`'s default `switch` arm and `MergeCandidates` also produce song lists but **don't** go
+`BulkEdit`'s default `switch` arm also produces a song list but **doesn't** go
 through `DoAzureSearch`/`SongSearch` — see below.
 
 ---
@@ -239,13 +239,6 @@ POST-only. Parses an uploaded file of song IDs (`UploadFile`), calls `SongIndex.
 dedicated Azure `search.in(SongId, ...)` lookup, `Size = 1000`, no `SongFilter` involved), then
 `FormatResults` → same `SongListModel`/`song-index` rendering as the main pipeline.
 
-### `MergeCandidates(...)` — [SongController.cs:1330](../../m4d/Controllers/SongController.cs#L1330), admin-only
-
-Doesn't query Azure Search at all — calls `Database.MergeManager.GetMergeCandidates(...)`, an
-in-memory/SQL duplicate-detection scan, optionally runs `AutoMerge`, then pages the result list
-in-process (`Skip`/`Take` on the in-memory `List<Song>`) before `FormatSongList`. See
-[song-merge-algorithm](../songs/song-merge-algorithm.md) for the candidate-detection logic.
-
 ### `BulkEdit` default arm — [SongController.cs:1418](../../m4d/Controllers/SongController.cs#L1418), admin-only
 
 Looks up an explicit set of `Guid[] selectedSongs` via `SongIndex.FindSongs`, and if `action` isn't
@@ -268,8 +261,8 @@ admin/batch jobs. Listed here as placeholders only:
 - **Song detail**: `Details`, `Album`, `Artist`, `Augment`, `UpdateSongAndServices`,
   `UpdateRatings`, `CleanupAlbums`, `CleanMusicServices`.
 - **Editing/deletion**: `Delete`/`DeleteConfirmed`, `UndoUserChanges`.
-- **Merge workflow**: `BulkEdit` (`action=Merge`) → `Merge`, `MergeCandidates`,
-  `ClearMergeCache`. See [song-merge-algorithm](../songs/song-merge-algorithm.md).
+- **Merge workflow**: `BulkEdit` (`action=Merge`) → `Merge`, and `Unmerge`. See
+  [song-merge-algorithm](../songs/song-merge-algorithm.md).
 - **Spotify playlist creation** (distinct again from both `Playlist` above and
   [playlist-management](../music-services/playlist-management.md)): `CreateSpotify` (GET form + POST handler) builds a *new* Spotify
   playlist from the current search filter, pushing tracks page-by-page via

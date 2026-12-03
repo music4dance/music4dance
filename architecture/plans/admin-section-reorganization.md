@@ -1,9 +1,14 @@
 # Admin Section Reorganization
 
 **Type:** Plan
-**Status:** Partially implemented (phases 1, role consolidation, and 2, navigation, are done)
+**Status:** Partially implemented (phases 1 to 5 are done: role consolidation, navigation, removals, backups, and the Site & Data and Songs & Tags pages)
 **Last verified:** 2026-12-02
-**Code:** `m4d/Views/Admin/Index.cshtml`, `m4d/ClientApp/src/components/MainMenu.vue`, `m4d/Controllers/AdminController.cs`, `m4d/Views/Admin/Diagnostics.cshtml`, `m4d/Views/Admin/InitializationTasks.cshtml`, `m4d/Views/Admin/UploadBackup.cshtml`
+**Code:** `m4d/ClientApp/src/config/adminNav.ts`, `m4d/Controllers/AdminController.cs`, `m4d/Views/Admin/Diagnostics.cshtml`, `m4d/Areas/Identity/UserManagerHelpers.cs`
+
+Phases 1 to 5 have shipped; [Done so far](#done-so-far) says what changed from this plan along
+the way. What's left is splitting Diagnostics (6), splitting the controller (7) and deleting the
+retired roles (8). The "What's wrong today" section below describes the admin area before this
+plan started.
 
 The admin area has grown one link at a time. It now has 15 top-level entries, a menu and an index
 that list different things, a 925-line Diagnostics page, and two grab-bag pages ("Initialization
@@ -261,10 +266,9 @@ memory actions redirect back here instead of re-rendering the whole Diagnostics 
 ## Navigation: one source for the menu and the index
 
 Done in phase 2, and described in [admin-pages § Navigation](../users-admin/admin-pages.md#navigation).
-The tree points at today's pages: Site & Data lists Initialization and Cleanup and Uploads and
-Backups, Diagnostics lists the single Diagnostics page, and Songs & Tags carries an "Index Tag
-Facets" entry for `/Admin/Tags` until phase 3 removes it. Later phases update the entries as they
-split and rename pages. The server drift-guard test was built (`AdminNavigationTests`), and its
+Phase 2 pointed the tree at the pages of the time; phases 3 to 5 replaced the Site & Data and
+Songs & Tags entries with the pages below. Diagnostics still lists the single Diagnostics page
+until phase 6. The server drift-guard test was built (`AdminNavigationTests`), and its
 `NotAPage` list shrinks as the later phases turn state-changing `GET`s into `POST`s.
 
 Add `m4d/ClientApp/src/config/adminNav.ts`, a typed tree:
@@ -395,7 +399,7 @@ links in the view.
 | `DumpCleanupCount` | Action, `Song.DumpCleanupCount` | Fold `s_cleanupCounts` into `DiagnosticCounters`, so the counts appear on the Overview |
 | Stale `CaptchaEnabled` line on Diagnostics | View only | |
 | Backup leftovers | See [Backups](#backups) | |
-| The retired `dbAdmin` and `showDiagnostics` roles | Remove their members and delete the roles (Identity rows only); drop the retired names from `UserManagerHelpers.ConsolidateAdminRoles`. Keep `CurrentRoleName`'s mapping, so older backups still load. | Phase 1 left them in place so a rollback to the previous build keeps working. Do this once phase 1 has been in production without a rollback. |
+| The retired `dbAdmin` and `showDiagnostics` roles | See phase 8 | |
 
 ## Roles and verbs
 
@@ -458,28 +462,68 @@ Each phase is one PR that leaves the site working.
 2. **Navigation.** Done. Add `adminNav.ts` with the six-section tree pointing at today's pages; build
    the expandable menu and the Vue admin index; add the section breadcrumbs and the drift-guard
    tests. This alone fixes the missing menu entries and the flat lists.
-3. **Removals.** Old Tasks, Merging and the legacy merge-candidate code, the scratch merge form,
-   the dead Cleanup Properties link, `FlushTelemetry`, `DumpCleanupCount` (into
+3. **Removals.** Done. Old Tasks, Merging and the legacy merge-candidate code, the scratch merge
+   form, the dead Cleanup Properties link, `FlushTelemetry`, `DumpCleanupCount` (into
    `DiagnosticCounters`), the stale Captcha line, and `/Admin/Tags` with `AzureFacets` (replaced
-   by the index facets on the Tags page, plus tag duplicates moved there), and the retired admin
-   roles if phase 1 has been in production long enough. This is the biggest
-   code deletion, and it's independent of the page splits.
-4. **Backups.** Simplify Backup & Restore (named partial backups, the `tables` parameter, the
-   index picker, the reset checkbox), remove tail, delta and Fixup User and the serializer
+   by the index facets on the Tags page, plus tag duplicates moved there).
+4. **Backups.** Done. Simplify Backup & Restore (named partial backups, the `tables` parameter,
+   the index picker, the reset checkbox), remove tail, delta and Fixup User and the serializer
    overloads they used, move Clone out, rename to `/Admin/Backups`, and update
    `reload-local-data`.
-5. **Site & Data and Songs & Tags pages.** Split Initialization and Cleanup into Operations,
-   Search Index and Catalog Jobs; add Song Lookup; move the catalog uploads and Export to CSV;
-   trim the presets to generic, Album and DWTS, and add the DWTS season and episode fields.
-   Convert the state-changing `GET`s on these pages to `POST`s.
+5. **Site & Data and Songs & Tags pages.** Done. Split Initialization and Cleanup into
+   Operations, Search Index and Catalog Jobs; add Song Lookup; move the catalog uploads and Export
+   to CSV; trim the presets to generic, Album and DWTS, and add the DWTS season and episode
+   fields. Convert the state-changing `GET`s on these pages to `POST`s.
 6. **Diagnostics.** Split into Overview, Traffic & Security, HTTP 4xx, Memory and Logging; move
    Ranked Search in; make the memory actions redirect to Memory; update `analyze-4xx` and the
    runbooks.
 7. **Controller split.** Move `AdminController` into partial-class files. This is a pure move,
-   done last so the earlier diffs stay readable.
+   done after the page changes so their diffs stay readable.
+8. **Retire the old roles.** Remove the members of `dbAdmin` and `showDiagnostics` and delete the
+   two roles (Identity rows only), and stop `UserManagerHelpers.ConsolidateAdminRoles` from
+   converting their members at startup. Keep `CurrentRoleName`'s mapping (and
+   `DanceMusicCoreService.RetiredAdminRoles`, which it reads), so older backups still load, and
+   the `NoAuthorizeNamesARetiredRole` test. Phase 1 left the roles in place so a rollback to the
+   previous build keeps working, so do this once phase 1 has been in production without a
+   rollback. It's its own step because phases 1 to 5 shipped within days of each other.
 
-Phases 3 and 4 can go in either order. Phases 5 and 6 depend on phase 2, which provides the
-section structure the new pages are linked from.
+Phases 6, 7 and 8 are independent of one another.
+
+## Done so far
+
+What phases 3 to 5 did differently from the plan above, or in addition to it:
+
+- **Upload Catalog presets.** Four, not three: the generic form is two presets, "Tab-separated
+  with a header row" (what the `prepare-*-upload` scripts write) and "Title - Artist lines",
+  beside Album and DWTS. They're `UploadCatalogPreset.All`, opened with
+  `/Admin/UploadCatalog?preset=<key>`; any query field still overrides the preset. The DWTS preset
+  shows required Season and Episode fields, which become `Season N:Other` and `Episode N:Other`
+  through `TagList` and `TagGroup.BuildKey`.
+- **Tags page.** The facet sets are `TagFacetSet`, shown by `/Tag/Facets?set=<key>`. `CleanupTags`
+  became a `POST` too, and its redundant `RemoveRange` loop was fixed.
+- **Search Index.** Each row shows the song count and Artists field coverage; Make active and
+  Clone from active are offered only on rows that aren't active. An id with no index at the
+  current schema version (e.g. `SongIndexExperimental` when only the next version is configured)
+  gets a row with no actions instead of failing the page. `SetSearchIdx` now refuses an
+  unknown id. The Diagnostics page keeps the `Enviroment` and `Active Index` lines (the
+  `reload-local-data` script reads them) with a link to Search Index.
+- **Load an index.** The checkbox posts `reset=false` through a hidden field when unchecked; with
+  no `reset` field the action still resets, which is what `reload-local-data` sends. The form
+  asks for confirmation when the target is `SearchServiceManager.ProductionId`.
+- **Site Operations** also shows the current admin task, and `ResetAdmin`, `UpdateWarning` and
+  `ToggleTestKeys` redirect back to it rather than re-rendering another page.
+- **Song cleanup counts** are `DiagnosticCounters` named `SongCleanup.<action letter>`.
+- **Merge code.** `Song.Equivalent`, `WeakEquivalent` and `TitleArtistEquivalent` and
+  `SharedIdMatcher.WithinLengthTolerance` had no other callers, so they went with `MergeManager`.
+- **Serializers.** `SerializeSearches(from:)` had no callers outside its two tests, so its `from`
+  went too, with those tests.
+- **Left for phase 6:** `ExpireMySpotifyConnection`, `CaptureGcSnapshot` and `TestLog` are still
+  `GET`s on Diagnostics. `ClearCache` on `UsageLog` and `ApplicationUsers` is still a `GET`; those
+  pages weren't touched.
+- **Runbook fix.** [search-index-breaking-migration](../runbooks/search-index-breaking-migration.md)
+  said to roll back by clicking the production index under Diagnostics, but that list never
+  showed the active index, and `SetSearchIdx` doesn't change the schema version. It now says a
+  restart is the rollback.
 
 ## Decisions
 
@@ -502,7 +546,7 @@ No open questions remain.
 - [data-layer § Admin backup files](../infrastructure/data-layer.md#admin-backup-files): the
   backup and restore actions and their known bugs
 - [song-merge-algorithm](../songs/song-merge-algorithm.md): the merge-candidate code removed in
-  phase 2
+  phase 3
 - [shared-id-review](../songs/shared-id-review.md): what replaced title-based merge candidates
 - [logging-and-diagnostics](../observability/logging-and-diagnostics.md),
   [bot-and-abuse-defense](../security/bot-and-abuse-defense.md): what the Diagnostics pages show

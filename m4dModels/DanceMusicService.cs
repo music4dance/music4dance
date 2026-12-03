@@ -868,17 +868,12 @@ public class DanceMusicService(DanceMusicContext context,
 
     #region Save
 
-    public IList<string> SerializeUsers(bool withHeader = true, DateTime? from = null)
+    public IList<string> SerializeUsers(bool withHeader = true)
     {
         var users = new List<string>();
 
-        if (!from.HasValue)
-        {
-            from = new DateTime(1, 1, 1);
-        }
-
         // ReSharper disable once LoopCanBeConvertedToQuery
-        foreach (var user in UserManager.Users.Where(u => u.LastActive >= from.Value)
+        foreach (var user in UserManager.Users
             .OrderByDescending(u => u.LastActive > u.StartDate ? u.LastActive : u.StartDate)
             .ToList())
         {
@@ -919,18 +914,12 @@ public class DanceMusicService(DanceMusicContext context,
         return users;
     }
 
-    public IList<string> SerializeTags(bool withHeader = true, DateTime? from = null)
+    public IList<string> SerializeTags(bool withHeader = true)
     {
         var tags = new List<string>();
 
-        if (!from.HasValue)
-        {
-            from = new DateTime(1, 1, 1);
-        }
-
         // ReSharper disable once LoopCanBeConvertedToQuery
-        foreach (var tt in TagGroups.Where(t => t.Modified >= from.Value)
-            .OrderBy(t => t.Modified))
+        foreach (var tt in TagGroups.OrderBy(t => t.Modified))
         {
             tags.Add($"{tt.Category}\t{tt.Value}\t{tt.PrimaryId}\t{tt.Modified:g}");
         }
@@ -943,18 +932,12 @@ public class DanceMusicService(DanceMusicContext context,
         return tags;
     }
 
-    public IList<string> SerializeSearches(bool withHeader = true, DateTime? from = null)
+    public IList<string> SerializeSearches(bool withHeader = true)
     {
         var searches = new List<string>();
 
-        if (!from.HasValue)
-        {
-            from = new DateTime(1, 1, 1);
-        }
-
         // ReSharper disable once LoopCanBeConvertedToQuery
-        foreach (var search in Searches.Include(s => s.ApplicationUser)
-            .Where(s => s.Modified >= from.Value).OrderBy(s => s.Modified))
+        foreach (var search in Searches.Include(s => s.ApplicationUser).OrderBy(s => s.Modified))
         {
             var userName = search.ApplicationUser != null
                 ? search.ApplicationUser.UserName
@@ -1033,47 +1016,9 @@ public class DanceMusicService(DanceMusicContext context,
         return sb.ToString();
     }
 
-    public async Task<IList<string>> SerializeSongs(bool withHeader = true,
-        bool withHistory = true,
-        int max = -1, DateTime? from = null, SongFilter filter = null,
-        HashSet<Guid> exclusions = null)
+    public IList<string> SerializePlaylists(bool withHeader = true)
     {
-        var songs = new List<string>();
-
-        if (withHeader)
-        {
-            songs.Add(SongBreak);
-        }
-
-        // Use streaming backup to avoid 100K limit
-        var count = 0;
-        await foreach (var line in SongIndex.BackupIndexStreamingAsync(filter))
-        {
-            // Skip if max is set and we've reached it
-            if (max != -1 && count >= max)
-            {
-                break;
-            }
-
-            songs.Add(line);
-            count++;
-        }
-
-        return songs;
-    }
-
-    public IList<string> SerializePlaylists(bool withHeader = true, DateTime? from = null)
-    {
-        if (!from.HasValue)
-        {
-            from = new DateTime(1, 1, 1);
-        }
-
-        var playlists = PlayLists
-            .Where(
-                d =>
-                    d.Updated.HasValue && d.Updated >= from.Value || d.Created >= from.Value)
-            .OrderBy(d => d.Updated).ThenBy(d => d.Created);
+        var playlists = PlayLists.OrderBy(d => d.Updated).ThenBy(d => d.Created);
 
         var lines = new List<string>();
         foreach (var p in playlists)
@@ -1090,16 +1035,11 @@ public class DanceMusicService(DanceMusicContext context,
         return lines;
     }
 
-    public IList<string> SerializeDances(bool withHeader = true, DateTime? from = null)
+    public IList<string> SerializeDances(bool withHeader = true)
     {
         var dances = new List<string>();
 
-        if (!from.HasValue)
-        {
-            from = new DateTime(1, 1, 1);
-        }
-
-        var dancelist = Dances.Where(d => d.Modified >= from.Value)
+        var dancelist = Dances
             .Include(dance => dance.DanceLinks).OrderBy(d => d.Modified).ToList();
         // ReSharper disable once LoopCanBeConvertedToQuery
         foreach (var dance in dancelist)

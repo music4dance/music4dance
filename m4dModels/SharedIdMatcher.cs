@@ -11,39 +11,9 @@ public static class SharedIdMatcher
     /// <summary>
     /// Songs whose lengths are further apart than this, in seconds, are almost certainly
     /// different recordings (a live take, an extended mix), so they aren't merged without review.
-    /// The admin merge candidates and the add-time match use the same pairwise rule
-    /// (WithinLengthTolerance, LengthsAgree).
+    /// The add-time match uses the same pairwise rule (LengthsAgree, LengthsApart).
     /// </summary>
     public const int LengthTolerance = 15;
-
-    /// <summary>
-    /// The songs left once no two of them with lengths are LengthsApart: while some pair is, the
-    /// song apart from the most others goes (ties: the one furthest in total from the rest). Songs
-    /// without a length are kept. This is the title-based merge candidates' length filter, the
-    /// same pairwise rule the add-time match uses.
-    /// </summary>
-    public static List<Song> WithinLengthTolerance(IReadOnlyList<Song> songs)
-    {
-        var kept = songs.ToList();
-        while (true)
-        {
-            var withLength = kept.Where(s => s.Length is > 0).ToList();
-            var worst = withLength
-                .Select(s => (Song: s,
-                    Apart: withLength.Count(o => LengthsApart(s, o)),
-                    Spread: withLength.Sum(o => Math.Abs(s.Length.Value - o.Length.Value))))
-                .Where(x => x.Apart > 0)
-                .OrderByDescending(x => x.Apart)
-                .ThenByDescending(x => x.Spread)
-                .FirstOrDefault();
-            if (worst.Song == null)
-            {
-                return kept;
-            }
-
-            _ = kept.RemoveAll(s => ReferenceEquals(s, worst.Song));
-        }
-    }
 
     /// <summary>
     /// Songs whose tempos are all known and no further apart than this, in BPM, are taken to be

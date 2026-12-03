@@ -216,7 +216,6 @@ public class SongFilter
         {
             var action = Action.Equals("Advanced", StringComparison.OrdinalIgnoreCase)
                 || Action.StartsWith("azure+raw", StringComparison.OrdinalIgnoreCase)
-                || Action.Equals("MergeCandidates")
                     ? "index"
                     : Action.ToLowerInvariant();
 
@@ -252,9 +251,7 @@ public class SongFilter
             : DanceQuery?.PrimaryDanceId;
 
     public CruftFilter CruftFilter =>
-        !Action.StartsWith("merge", StringComparison.OrdinalIgnoreCase) && Level.HasValue
-            ? (CruftFilter)Level.Value
-            : CruftFilter.NoCruft;
+        Level.HasValue ? (CruftFilter)Level.Value : CruftFilter.NoCruft;
 
     public virtual IList<string> ODataSort
     {

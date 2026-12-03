@@ -32,7 +32,8 @@ this. The concepts (`CodeVersion` / `ConfigVersion`, `SongIndexNext`, naming) ar
 4. **Add the N+1 index entries** (`SongIndexProd-N+1`, `SongIndexTest-N+1`) to `appsettings.json`.
    **Don't bump `CodeVersion` yet.** Cutover works by setting `ConfigVersion = CodeVersion + 1`.
 5. **Test with the `m4d-next` profile**, with `SEARCHINDEXVERSION` set to N+1. Create and populate
-   `songs-test-N+1` via **Admin → UpdateSearchIdx** on test, or with `CloneIdx` then `SetSearchIdx`.
+   `songs-test-N+1` via **Update … → …** on **Admin → Search Index** on test, or with **Clone
+   from active** then **Make active** on the same page (`CloneIdx`, `SetSearchIdx`).
    Then point the test partner API at it, which also rehearses the production step:
    `./m4d-api/infra/repoint-alias.ps1 -Environment test -Index songs-test-N+1`, and run a lookup
    against `m4d-api-test` (see [add-a-partner](add-a-partner.md)).
@@ -41,9 +42,10 @@ this. The concepts (`CodeVersion` / `ConfigVersion`, `SongIndexNext`, naming) ar
 
 ## Steps: production cutover
 
-1. On `/Admin/Diagnostics`, confirm the current index is active and the next-version index is
-   configured but not live.
-2. Run **`GET /Admin/UpdateSearchIdx`**. This calls `DanceMusicCoreService.UpdateIndex`, which:
+1. On **Admin → Search Index** (`/Admin/SearchIndex`), confirm the current index is active and
+   the next-version index is configured but not live: the page offers **Update
+   SongIndexProd → songs-prod-N+1** only then.
+2. Click that button (`POST /Admin/UpdateSearchIdx`). This calls `DanceMusicCoreService.UpdateIndex`, which:
    1. posts a site-wide "upgrading infrastructure" banner
    2. resets `songs-prod-N+1` (`SongIndexNext.ResetIndex()`)
    3. streams every song from the current index with `BackupIndexStreamingAsync()` and uploads
@@ -80,9 +82,10 @@ keeps it, with no `NextVersion` toggle needed. `https://api.music4dance.net/v1/h
 
 ## Rollback
 
-Before step 5, clicking `SongIndexProd` under **Search Index** on `/Admin/Diagnostics` (a POST to
-`SetSearchIdx`) switches straight back to the previous index with no redeploy, and dance stats
-reload automatically. A restart does the same. Fix the problem, then run `UpdateSearchIdx` again.
+Before step 5, a restart switches straight back to the previous index with no redeploy (the
+switch is in memory; `SEARCHINDEXVERSION` is still N), and dance stats reload on startup. **Make
+active** on **Admin → Search Index** (`SetSearchIdx`) isn't a rollback for this: it changes which
+index id is active, not the schema version, and it isn't offered on the active row. Fix the problem, then run `UpdateSearchIdx` again.
 
 If the partner API was already repointed, point it back too. Its role on the old index is still
 there, so it works at once:

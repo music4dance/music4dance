@@ -38,10 +38,11 @@ Refresh them:
 ## Steps
 
 1. Start `m4d` locally against the production-like data.
-2. Open **Admin → Initialization Tasks** (`/Admin/InitializationTasks`).
-3. Under **Reload Song Stats**, click **From Store** (`ClearSongCache?reloadFromStore=true`).
+2. Open **Admin → Site & Data → Site Operations** (`/Admin/Operations`).
+3. Under **Caches**, click **Reload song stats: from the search index**
+   (`POST /Admin/ClearSongCache`, `reloadFromStore=true`).
    This rebuilds the in-memory dance stats from the database and index.
-4. Click **Export Fallbacks** and confirm. It overwrites both files:
+4. Click **Export fallbacks** and confirm. It overwrites both files:
    - the dance file with `DanceStatsManager.Instance.SaveToJson()`
    - the artist file with an artist index built fresh by one streaming pass over the search index.
      It doesn't reuse the one `ArtistIndexCache` holds, which may have been read back from the old

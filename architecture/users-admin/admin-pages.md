@@ -2,7 +2,7 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-12-02 (Navigation section); 2026-10-02 for the rest (code references checked; behavior not re-traced)
+**Last verified:** 2026-12-02 (Navigation, Site & Data and Songs & Tags pages); 2026-10-02 for the rest (code references checked; behavior not re-traced)
 **Code:** `m4d/ClientApp/src/config/adminNav.ts`, `m4d/ClientApp/src/components/AdminMenu.vue`, `m4d/ClientApp/src/pages/admin-index/`, `m4d/ViewModels/AdminSection.cs`, `m4d/Controllers/ApplicationUsersController.cs`, `m4d/Controllers/PlayListController.cs`, `m4d/Controllers/SearchesController.cs`, `m4d/Controllers/ActivityLogController.cs`
 
 Current-state reference for the `siteAdmin`-only admin index pages. All of these were originally
@@ -47,7 +47,26 @@ the list:
   isn't in the nav fails CI.
 
 The remaining phases of [admin-section-reorganization](../plans/admin-section-reorganization.md)
-split and rename pages within this structure.
+split Diagnostics into pages within this structure.
+
+## Site & Data and Songs & Tags pages
+
+These are Razor pages on `AdminController` (`TagController` for Tags). Every action that changes
+state is a `POST` with an antiforgery token, and the destructive ones ask for confirmation.
+
+| Page | URL | What's on it |
+| --- | --- | --- |
+| Site Operations | `/Admin/Operations` (old `/Admin/InitializationTasks` redirects) | The current admin task, with Show status and Reset; the update warning banner; reload song stats (from the index or the cached file), reload dances, update the sitemap, export the cold-start fallbacks; the test keys toggle |
+| Search Index | `/Admin/SearchIndex` | One row per configured index: Azure name, active or not, song count, Artists field and coverage, schema refresh time. Per row: Make active and Clone from active (not on the active row), Add missing fields, Reload all songs, Reset. The schema upgrade button when a next version is configured, and the `ArtistIndex` flag state |
+| Backup & Restore | `/Admin/Backups` (old `/Admin/UploadBackup` redirects) | Back up the database (all tables, or one), back up an index; reload the database (Reload / Update / Admin), load an index (with "Reset the index first"), load usage data (non-production). See [data-layer § Admin backup files](../infrastructure/data-layer.md#admin-backup-files) |
+| Song Lookup | `/Admin/SongLookup` | Songs by modified or created date, songs modified by a user, songs from an uploaded id list |
+| Catalog Jobs | `/Admin/CatalogJobs` | An index picker with the BatchArtists (Report / Apply / ApplyChanged) and seasonal tag cleanup (Report / Apply) jobs ([bulk-operations](bulk-operations.md)) |
+| Upload Catalog | `/Admin/UploadCatalog[?preset=…]` | The catalog upload form, starting from a preset (`UploadCatalogPreset`): tab-separated with a header row, title - artist lines, album, or DWTS (with Season and Episode fields) |
+| Export Songs to CSV | `/Admin/ExportCsv` | A download: every song with a sample and a dance |
+| Tags | `/Tag/List` | Tag groups with edit links, Clean up tags, the tag duplicates, and links to the index facets (`/Tag/Facets?set=…`) ([tag-system](../songs/tag-system.md)) |
+
+The index pickers are the `_IndexPicker` partial, which lists `GetAvailableIds()` with the active
+index selected.
 
 ## Two paging strategies
 

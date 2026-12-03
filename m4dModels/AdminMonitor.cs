@@ -51,6 +51,7 @@ public static class AdminMonitor
                 return new AdminStatus
                 {
                     IsRunning = IsRunning,
+                    HasRun = IsRunning || _lastTaskName != null,
                     Succeeded = Succeeded,
                     Status = message,
                     Exception = LastException
@@ -109,6 +110,10 @@ public static class AdminMonitor
 public class AdminStatus
 {
     public bool IsRunning { get; set; }
+
+    /// <summary>False until a task has started since the app did (or since the last reset)</summary>
+    public bool HasRun { get; set; }
+
     public bool Succeeded { get; set; }
 
     public string Status { get; set; }

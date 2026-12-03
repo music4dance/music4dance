@@ -22,8 +22,8 @@ as length and the service's own data back them up.
 
 **Implemented in the working tree, not merged:** 1 (artist key), 2 (version notes removed, search
 on the cleaned title), 3 (`LengthTolerance` on every match type, the Length match at 15 seconds)
-and 4 (`NameMergedSong` after a title match). The admin merge candidates' Level 3 filter now uses
-the same pairwise rule (`SharedIdMatcher.WithinLengthTolerance`), replacing the ±20 s median.
+and 4 (`NameMergedSong` after a title match). The admin merge candidates' Level 3 filter used the
+same pairwise rule until the title-based merge candidates were removed (2026-12).
 **Open:** 5 and 6.
 
 **Changed from the proposal below:**
@@ -35,9 +35,8 @@ the same pairwise rule (`SharedIdMatcher.WithinLengthTolerance`), replacing the 
   apart. Most of the 1,046 qualifier-only pairs in the first run were wrong merges (classical
   movements, chant titles, album tracks). Only version notes (remaster, single version) join the
   plain title at add time.
-- **Step 3's constant is one pairwise rule, not a median.** `MergeManager` and `MergeCluster`
-  both call `SharedIdMatcher.WithinLengthTolerance`. The old median rule let two songs 30 seconds
-  apart both stay, so it was replaced rather than kept at 15.
+- **Step 3's constant is one pairwise rule, not a median.** The old median rule let two songs 30
+  seconds apart both stay, so it was replaced rather than kept at 15.
 
 **Snapshot check** (`local/index-2026-11-21.txt`, 102,985 songs, every song parsed; the audit is a
 throwaway test, not kept). Pairs were grouped by `AddTitleKey` and each pair run through the add-time
@@ -102,9 +101,9 @@ Tempo, which can outweigh length in the review (`TemposAgree`), usually isn't kn
 It could be rechecked after `UpdateAudioData` for an add by link, but that's not worth doing
 until 1 to 3 are in.
 
-This is also where `MergeManager.FilterLength` (the admin merge candidates' Level 3, ±20 s of the
-median) and `LengthTolerance` should become one constant. Done: both merge-candidate paths now call
-`SharedIdMatcher.WithinLengthTolerance`, which uses the same pairwise rule as the add-time match.
+This was also where `MergeManager.FilterLength` (the admin merge candidates' Level 3, ±20 s of
+the median) and `LengthTolerance` were to become one constant. Done, and since moot: the
+title-based merge candidates have been removed.
 
 ### 4. Name the merged song the way the review does
 

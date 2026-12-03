@@ -325,7 +325,7 @@ Results are capped at 1,000 songs. The most prolific artist in the corpus has 35
 
 ## 6. Backfill and Admin Operations
 
-`Admin/BatchArtists`, from **Admin → Initialization Tasks**, one set of buttons per index.
+`Admin/BatchArtists`, from **Admin → Songs & Tags → Catalog Jobs**: pick the index, then a mode.
 
 | Mode | Does |
 | ---- | ---- |
@@ -361,7 +361,7 @@ correct, and the full re-save is a known quantity that reuses **Reload All Songs
 
 ### 6.3 Verifying coverage
 
-Initialization Tasks reports, per index, the count of documents matching `Artists/any()` against the
+**Admin → Search Index** reports, per index, the count of documents matching `Artists/any()` against the
 index total (`SongIndex.ArtistsCoverageAsync`), alongside whether the field is present and when this
 instance will re-read the schema.
 
@@ -662,7 +662,7 @@ stale one as stale. It writes compact JSON, so run `yarn format` in `m4d/ClientA
 afterwards - prettier owns the formatting of everything under `src/`, and would otherwise reformat
 it on someone else's next run.
 
-The routine way to refresh the snapshot is **Admin → Initialization Tasks → Export Fallbacks**,
+The routine way to refresh the snapshot is **Admin → Site Operations → Export fallbacks**,
 which builds it from the live index alongside the dance fallback (see
 [runbooks/refresh-fallback-snapshots](../runbooks/refresh-fallback-snapshots.md)). Use this
 harness when you want it built from a backup instead.

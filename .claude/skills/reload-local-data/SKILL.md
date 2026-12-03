@@ -12,7 +12,7 @@ description: >-
 
 Loads the newest `local/backup-*.txt` into the local SQL database, then the newest
 `local/index-*.txt` into the **SongIndexTest** search index. Downloading the files from
-production stays manual (`/Admin/UploadBackup` → "Backup the Database" and "Backup Index" on the
+production stays manual (`/Admin/Backups` → "Back up the database" and "Back up the index" on the
 live site); if either file is missing, or looks older than the user expects, stop and say so.
 
 The driver is [reload-local-data.ps1](reload-local-data.ps1) (PowerShell 7, `pwsh`). Run it from
@@ -46,7 +46,8 @@ The test index and the local DB are the only targets. Don't loosen any of these:
   `/Admin/Diagnostics` and refuses unless `Enviroment` is `SongIndexTest` and `Active Index`
   matches `songs-test-N`.
 - If you ever change the target, the index name, or these checks, ask the user first. Never point
-  `LoadIdx` at `SongIndexProd`: with `reset=true` it empties the live index before loading.
+  `LoadIdx` at `SongIndexProd`: with `reset=true` (the default when the form sends no `reset`) it
+  empties the live index before loading.
 
 If the user's dev server is holding the ports, ask them to stop it; don't kill it.
 

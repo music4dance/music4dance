@@ -246,11 +246,9 @@ the JSON files you must invalidate both caches to pick up the changes without re
 
 **In production / staging — use the Admin panel:**
 
-```
-GET /Admin/ClearSongCache
-```
-
-This endpoint (requires `siteAdmin` role) performs a full reload:
+On **Admin > Site Operations** (`/Admin/Operations`), click **Reload song stats: from the search
+index**. That posts to `/Admin/ClearSongCache` (requires the `siteAdmin` role), which performs a
+full reload:
 
 1. Calls `DanceStatsManager.ClearCache` → `LoadFromAzure` → `InitializeDanceLibrary`, which
    calls `DanceLibrary.Dances.Reset()` to re-read `dances.json` and `dancegroups.json`.
@@ -259,7 +257,7 @@ This endpoint (requires `siteAdmin` role) performs a full reload:
 3. As part of `DanceStatsInstance.FixupStats`, any dance that does not yet have a database
    record is automatically created with a placeholder description and added to the search index.
 
-> ⚠️ **`/Admin/ReloadDances` is NOT sufficient for new dances.** That endpoint only refreshes
+> ⚠️ **Reload dances (`/Admin/ReloadDances`) is NOT sufficient for new dances.** That endpoint only refreshes
 > dance metadata (description, etc.) for dances already in `Instance.Map`. It does not
 > re-read the JSON files and does not create new search-index entries.
 
@@ -286,10 +284,9 @@ To regenerate it:
 1. Run the dev server with the `m4d-prod-db` launch profile (`m4d/Properties/launchSettings.json`)
    instead of the default — it sets `PROD_DB=true` and `SEARCHINDEX=SongIndexProd` so the
    snapshot reflects real song counts, not a sparse local dev dataset.
-2. On the **Admin > Initialization Tasks** page, click **Reload Song Stats > From Store** (or hit
-   `/Admin/ClearSongCache?reloadFromStore=true`) to load a fresh `DanceStatsManager.Instance` from
-   that store.
-3. Click **Export Fallbacks** on the same page (or POST `/Admin/ExportFallbacks`; also
+2. On the **Admin > Site Operations** page, click **Reload song stats: from the search index**
+   (`POST /Admin/ClearSongCache`) to load a fresh `DanceStatsManager.Instance` from that store.
+3. Click **Export fallbacks** on the same page (or POST `/Admin/ExportFallbacks`; also
    requires the `siteAdmin` role). This writes `DanceStatsManager.Instance.SaveToJson()`
    directly over `ClientApp/src/assets/content/dance-environment-fallback.json` (and refreshes
    `artist-index-fallback.json` beside it).
@@ -349,7 +346,8 @@ The following are fully driven by the JSON data and require no manual updates:
 - [ ] _(If new group)_ Added `if` block to `DanceController.Index()` for the group landing page
 - [ ] _(If new group)_ Added menu link to `MainMenu.vue`
 - [ ] _(If writing tests)_ Updated test JSON data files
-- [ ] Ran `/Admin/ClearSongCache` (or restarted the app in dev) to reload the dance library
+- [ ] Reloaded song stats from Admin > Site Operations (or restarted the app in dev) to reload
+      the dance library
 - [ ] Regenerated `dance-environment-fallback.json` via `/Admin/ExportFallbacks` against a
       production-like DB/index and committed the diff
 
@@ -392,5 +390,6 @@ Add `PTN` to the `MSC` group's `danceIds`:
 
 No changes to `DanceController.cs` or `MainMenu.vue` are needed.
 
-After editing both JSON files, run `/Admin/ClearSongCache` to pick up the changes. The dance
+After editing both JSON files, reload song stats from **Admin > Site Operations** to pick up
+the changes. The dance
 will initially show the "empty dance" placeholder page until at least one song is rated for it.

@@ -131,11 +131,12 @@ matches song tags only (see [song-filter](../search/song-filter.md)).
 | Action | Access | What it does |
 | --- | --- | --- |
 | `Index` | anonymous | Tag Cloud page: `Vue3("tag-index", danceEnvironment, tagEnvironment)` |
-| `List` | `siteAdmin` | Razor table of `Database.OrderedTagGroups` (all groups in the cache), with Edit / Details / Delete links and a link to `/song/tags` |
+| `List` | `siteAdmin` | Razor table of `Database.OrderedTagGroups` (all groups in the cache), with Edit / Details / Delete links and a link to `/song/tags`. Above it: a link to the Tag Cloud, the Clean up tags button, links to the three index facet sets, and the tag duplicates (`TagManager.Duplicates`, keys that appeared more than once when the tag map was last built) |
+| `Facets` | `siteAdmin` | `?set=dances`, `song-tags` or `dance-tags` (`TagFacetSet`): runs `SongIndex.GetTagFacets` and shows each facet field as a table of tag and song count (top 100). Loaded on demand because each one is a search query |
 | `Details` | `siteAdmin` | Razor view of one `TagGroup` |
 | `Edit` (GET/POST) | `siteAdmin` | Rename a tag (`newKey`) **or** change its `PrimaryId`, not both at once |
 | `Delete` (GET/POST) | `siteAdmin` | Delete a group. Only allowed for aliases (`PrimaryId` set); otherwise returns 406 |
-| `CleanupTags` | `siteAdmin` | Removes SQL `TagGroups` rows that aren't in the cache or have no ring links (`IsConected`) |
+| `CleanupTags` (POST) | `siteAdmin` | Removes SQL `TagGroups` rows that aren't in the cache or have no ring links (`IsConected`) |
 
 Edit calls `DanceMusicCoreService.RenameTag` (finds or creates the new key and makes it the
 primary) or `SetPrimaryTag` (the primary must already exist). Both go through `UpdateTag`, which:
@@ -147,8 +148,9 @@ primary) or `SetPrimaryTag` (the primary must already exist). Both go through `U
    songs are reloaded from their property logs, so their summaries are rebuilt with the new
    primary. Then it saves changes.
 
-The admin landing page `/Admin/Tags` (`Views/Admin/Tags.cshtml`) links to the cloud, the list, and
-`AzureFacets` dumps of the raw index facets.
+The Tag List is the admin entry point for tags (Admin > Songs & Tags > Tags). Until 2026-12 a
+separate `/Admin/Tags` page linked to the cloud, the list, and `AzureFacets`, which wrote the raw
+index facets to a log level production doesn't keep; `Facets` replaced it.
 
 ### `m4d/APIControllers/TagController.cs` (`GET api/tag`)
 
@@ -212,7 +214,7 @@ save flow are in [song-details-viewing-editing](song-details-viewing-editing.md)
 ## Backup, restore and seed data
 
 `DanceMusicService.SerializeTags` writes `Category\tValue\tPrimaryId\tModified` lines after a
-`+++++TAGSS+++++` header. `BackupDatabase` and `BackupTail` include it. `LoadTags` reads the same
+`+++++TAGSS+++++` header. `BackupDatabase` includes it (alone with `?tables=tags`). `LoadTags` reads the same
 format (from `AdminController.ReloadDatabase` and the sandbox's embedded `test-tags.txt` via
 `SandboxServiceFactory`) and rebuilds `Primary` / `Children` links.
 
@@ -229,10 +231,6 @@ format (from `AdminController.ReloadDatabase` and the sandbox's embedded `test-t
 
 - `GET api/tag` has no callers. Either drop it or switch pages to it instead of embedding
   `tagDatabaseJson`.
-- `AdminController.BackupTail` assigns `playlists = Database.SerializeTags(true, from)`. It looks
-  like it should be `SerializePlaylists`.
-- `TagController.CleanupTags` calls `RemoveRange(delete)` inside a `foreach` over `delete`. That
-  works, but it's redundant.
 - Live `TagGroup.Count` updates drift and zero-count groups are never swept (TODO in
   `TaggableObject.UpdateTagGroups`).
 - `UpdateTagGroups` counts the user's raw tags while the summary stores ring primaries, so an

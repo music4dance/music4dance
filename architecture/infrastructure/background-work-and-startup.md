@@ -215,7 +215,8 @@ The work runs **inside the request**, not on the queue, and the response is `200
 The same token also guards `GET /PlayList/UpdateBatch` and `UpdateBatchStatus`, which compete for
 the same `AdminMonitor` slot.
 
-An admin can do the same stats rebuild interactively with `/Admin/ClearSongCache`, which also
+An admin can do the same stats rebuild interactively with `/Admin/ClearSongCache` (a POST from
+**Admin > Site Operations**), which also
 clears `DanceMusicController`'s JSON cache and `UsersController`'s cache. The recompute endpoint
 does not clear those two.
 
@@ -226,7 +227,7 @@ transient `DanceMusicCoreService` (`Database.GetTransientService()`, which has i
 `DbContext`), and start a `Task.Run` that the request doesn't await:
 
 - `AdminController`: `AdminModifyBySearch`, `AdminRefreshBySearch`, `ReloadAllSongs`,
-  `BatchArtists`
+  `BatchArtists`, `BatchSeasonalCleanup`
 - `SongController`: `BatchAdminModify` and the `BatchProcess` family (`BatchCleanupProperties`,
   `BatchReloadSongs`, `BatchValidateTempo`, …)
 - `PlayListController`: `Update`, `UpdateAll` / `UpdateBatch`, `Restore`, `RestoreAll`
@@ -234,7 +235,8 @@ transient `DanceMusicCoreService` (`Database.GetTransientService()`, which has i
 `AdminMonitor` (`m4dModels/AdminMonitor.cs`) is a static, process-wide, single-slot tracker:
 `StartTask` fails if anything is running, `UpdateTask` sets the phase and iteration,
 `CompleteTask` records success or failure plus the last exception. `/Admin/AdminStatus` shows the
-current state and `/Admin/ResetAdmin` force-clears it. Because it's in memory, a restart mid-job
+current state and `/Admin/ResetAdmin` (a POST from **Admin > Site Operations**, which also
+shows the current task) force-clears it. Because it's in memory, a restart mid-job
 loses both the job and its status, and a job that never calls `CompleteTask` holds the slot until
 someone resets it. The individual jobs are documented in
 [bulk-operations](../users-admin/bulk-operations.md),

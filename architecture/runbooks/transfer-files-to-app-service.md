@@ -92,7 +92,7 @@ machine; use A or B for that.
   against the repo copy).
 - Upload: list or download the file again and confirm the new content. If the app caches the
   file in memory, it also needs the app's reload action. For `blogmap.txt` / `helpmap.txt`, that's
-  **Admin → Initialization Tasks → Update Sitemap** (see
+  **Admin → Site Operations → Update the sitemap** (see
   [link-new-blog-posts](link-new-blog-posts.md)).
 
 ## Rollback

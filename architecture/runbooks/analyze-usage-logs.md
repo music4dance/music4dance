@@ -48,8 +48,8 @@ Whatever tool is used, the output must match the file format below.
 
 ### Loading (import into a local database)
 
-Both loaders live on the admin **Upload Backup** page
-([UploadBackup.cshtml](../../m4d/Views/Admin/UploadBackup.cshtml), "Load Usage Data" section),
+Both loaders live on the admin **Backup & Restore** page
+([Backups.cshtml](../../m4d/Views/Admin/Backups.cshtml), "Load usage data" section),
 require the `siteAdmin` role, and are hidden when the environment is Production. Both insert in
 batches (default 5,000, allowed range 100–50,000), clearing the EF change tracker between batches
 to keep memory flat. Progress shows in the admin task monitor.
