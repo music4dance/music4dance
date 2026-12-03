@@ -1,10 +1,25 @@
 @using m4d.ViewModels
 @{
     ViewBag.Title = "Upload Catalog";
-    ViewBag.BreadCrumbs = BreadCrumbItem.BuildAdminTrail(ViewBag.Title, AdminSection.Site, "Uploads and Backups", "/Admin/UploadBackup");
+    ViewBag.BreadCrumbs = BreadCrumbItem.BuildAdminTrail(ViewBag.Title, AdminSection.Songs);
+    var preset = ViewBag.Preset as UploadCatalogPreset;
 }
 
-<h2>Upload Catalog</h2>
+<h1>Upload Catalog</h1>
+
+<p>
+    Start from a preset:
+    @foreach (var p in UploadCatalogPreset.All)
+    {
+        <a href="@Url.Action("UploadCatalog", "Admin", new { preset = p.Key })"
+           class="btn btn-sm @(p == preset ? "btn-primary" : "btn-outline-secondary") ms-1"
+           title="@p.Description">@p.Title</a>
+    }
+</p>
+@if (preset != null)
+{
+    <p class="text-muted">@preset.Description.</p>
+}
 @using (Html.BeginForm("UploadCatalog", "Admin", FormMethod.Post, new
 {
     @class = "form",
@@ -70,6 +85,16 @@
         <span class="control-label">Tags:</span>
         <input type="text" name="tags" value="@tags"/>
     </div>
+    if (preset?.SeasonAndEpisode == true)
+    {
+        <div class="form-group">
+            <span class="control-label">Season:</span>
+            <input type="number" name="season" min="1" required />
+            <span class="control-label ms-2">Episode:</span>
+            <input type="number" name="episode" min="1" required />
+            <small class="text-muted">added to the tags as Season N and Episode N</small>
+        </div>
+    }
     <div class="form-group">
         <span class="control-label">Separator:</span>
         <input type="text" name="separator" value="@separator"/>

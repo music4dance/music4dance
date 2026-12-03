@@ -501,9 +501,4 @@ public class MergeTests
             },
             actions);
     }
-
-    // NOTE: .NoMerge filtering is implemented in SongController.AutoMerge after full song reload.
-    // Songs with .NoMerge in their history are excluded from AutoMerge execution.
-    // To test manually: Add ".NoMerge=  User=admin  Time=MM/dd/yyyy hh:mm:ss tt" to a song's history,
-    // then verify it doesn't appear in merge results when running AutoMerge on the InitializationTasks page.
 }

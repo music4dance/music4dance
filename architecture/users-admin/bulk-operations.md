@@ -471,8 +471,8 @@ shows in the history, nobody else's tags change, and a person can add the tag ba
 names are resolved through `FindUser`, since tag lookups match the user name as the song stores it
 ("Spotify" on a playlist row is "spotify" in songs).
 
-The admin Initialization Tasks page has **Report** and **Apply** buttons beside each index's
-BatchArtists buttons. It streams every song, like BatchArtists. Report writes nothing. Both modes
+**Admin → Songs & Tags → Catalog Jobs** has **Report** and **Apply** buttons for it below the
+BatchArtists ones, with an index picker. It streams every song, like BatchArtists. Report writes nothing. Both modes
 log each song's removals at Information (up to 2,000 songs), and the status line gives the songs
 changed and the count per reason. In Apply mode both count only the removals that were written;
 one whose user has no account, or whose tags are already gone, is left out and counted as

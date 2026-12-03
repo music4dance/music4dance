@@ -4,7 +4,7 @@
     production backups in local/ (backup-*.txt and index-*.txt).
 
 .DESCRIPTION
-    Drives the same /Admin/ReloadDatabase and /Admin/LoadIdx actions as the UploadBackup page,
+    Drives the same /Admin/ReloadDatabase and /Admin/LoadIdx actions as the Backup & Restore page (/Admin/Backups),
     against a dev server this script starts itself with a pinned, known-safe environment:
     local LocalDB connection string (PROD_DB/TEST_DB forced off) and SEARCHINDEX=SongIndexTest.
     It never talks to a server it didn't start, and refuses to load the index unless the server
@@ -156,9 +156,9 @@ function Connect-Admin {
     }
 
     # Follows redirects: a failed login lands on the login page, which fails the content check.
-    $page = Invoke-WebRequest "$BaseUrl/Admin/UploadBackup" -WebSession $session -SkipCertificateCheck -SkipHttpErrorCheck
+    $page = Invoke-WebRequest "$BaseUrl/Admin/Backups" -WebSession $session -SkipCertificateCheck -SkipHttpErrorCheck
     if ($page.StatusCode -ne 200 -or $page.Content -notmatch 'Reload the Database') {
-        Fail "login as the admin user failed (UploadBackup returned $($page.StatusCode)) - check the M4D_ADMIN_* secrets and that the user has the siteAdmin role"
+        Fail "login as the admin user failed (Backups returned $($page.StatusCode)) - check the M4D_ADMIN_* secrets and that the user has the siteAdmin role"
     }
     @{ Session = $session; Token = (Get-AntiforgeryToken $page.Content) }
 }

@@ -1,0 +1,177 @@
+@using m4d.ViewModels
+@using m4dModels
+@model SearchIndexModel
+@inject ISearchServiceManager SearchService
+
+@{
+    ViewBag.Title = "Search Index";
+    ViewBag.BreadCrumbs = BreadCrumbItem.BuildAdminTrail(ViewBag.Title, AdminSection.Site);
+}
+
+<h1>@ViewBag.Title</h1>
+
+<ul>
+    <li><b>Enviroment:</b> @(SearchService.RawEnvironment ?? "(not set: SongIndexProd)")</li>
+    <li><b>Active Index:</b> @SearchService.CurrentIndexName (@SearchService.DefaultId)</li>
+    <li>Schema version: code @SearchService.CodeVersion, config @SearchService.ConfigVersion</li>
+    <li>Dance stats loaded from @Model.StatsSource at @Model.StatsUpdated.ToString("yyyy-MM-dd HH:mm:ss") (server time)</li>
+    <li>
+        Artist index page (<code>ArtistIndex</code> feature flag):
+        @if (Model.ArtistIndexEnabled)
+        {
+            <strong class="text-success">on</strong>
+        }
+        else
+        {
+            <strong class="text-secondary">off</strong>
+            <text>- artist pages and /song/artists still use the Artist credit</text>
+        }
+    </li>
+</ul>
+
+@if (SearchService.HasNextVersion && !SearchService.NextVersion)
+{
+    @using (Html.BeginForm("UpdateSearchIdx", "Admin", FormMethod.Post, new { @class = "mb-3" }))
+    {
+        @Html.AntiForgeryToken()
+        <button type="submit" class="btn btn-warning"
+                onclick="return confirm('Rebuild @SearchService.DefaultId into @SearchService.NextIndexName? The site shows an update banner until it finishes.');">
+            Update @SearchService.DefaultId &rarr; @SearchService.NextIndexName
+        </button>
+    }
+}
+
+<table class="table table-sm align-middle">
+    <thead>
+        <tr>
+            <th scope="col">Index</th>
+            <th scope="col">Songs</th>
+            <th scope="col">Artists field</th>
+            <th scope="col">Actions</th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var row in Model.Rows)
+        {
+            <tr class="@(row.Active ? "table-primary" : "")">
+                <td>
+                    <strong>@row.Id</strong>
+                    @if (row.Active)
+                    {
+                        <span class="badge bg-primary">active</span>
+                    }
+                    <br /><small class="text-muted">@(row.IndexName ?? "no index at this schema version")</small>
+                </td>
+                <td>
+                    @if (row.Error != null)
+                    {
+                        <span class="text-danger" title="@row.Error">unavailable</span>
+                    }
+                    else
+                    {
+                        @row.Total?.ToString("N0")
+                    }
+                </td>
+                <td>
+                    @if (row.Error == null)
+                    {
+                        if (row.ArtistsField)
+                        {
+                            <strong class="text-success">present</strong>
+                        }
+                        else
+                        {
+                            <strong class="text-warning">absent</strong>
+                            <text>- run Add missing fields</text>
+                        }
+                        if (row.WithArtists is long populated && row.Total is long total)
+                        {
+                            <br />
+                            <small>
+                                @populated.ToString("N0") of @total.ToString("N0") populated
+                                @if (total > populated)
+                                {
+                                    <text>
+                                        (@((total - populated).ToString("N0")) empty: expected for songs with
+                                        no credit at all; a larger gap means the backfill hasn't run or
+                                        didn't finish)
+                                    </text>
+                                }
+                            </small>
+                        }
+                        if (row.SchemaRefreshesAt.HasValue)
+                        {
+                            var wait = row.SchemaRefreshesAt.Value - DateTime.UtcNow;
+                            <br />
+                            <small class="text-muted">
+                                This instance re-reads the schema
+                                @(wait > TimeSpan.Zero ? $"in {wait.TotalMinutes:F0} min" : "on the next call");
+                                others may lag by up to @SearchServiceInfo.SchemaCacheDuration.TotalMinutes min.
+                            </small>
+                        }
+                    }
+                </td>
+                <td>
+                    @if (row.IndexName == null)
+                    {
+                        <small class="text-muted">No index for this id at the current schema version</small>
+                    }
+                    else
+                    {
+                        if (!row.Active)
+                        {
+                            using (Html.BeginForm("SetSearchIdx", "Admin", new { id = row.Id }, FormMethod.Post, true, new { @class = "d-inline" }))
+                            {
+                                @Html.AntiForgeryToken()
+                                <button type="submit" class="btn btn-sm btn-outline-primary"
+                                        onclick="return confirm('Serve the site from @row.Id? This lasts until the next restart.');">
+                                    Make active
+                                </button>
+                            }
+                            using (Html.BeginForm("CloneIdx", "Admin", new { id = row.Id }, FormMethod.Post, true, new { @class = "d-inline" }))
+                            {
+                                @Html.AntiForgeryToken()
+                                <button type="submit" class="btn btn-sm btn-outline-secondary"
+                                        onclick="return confirm('Replace @row.Id with a copy of @SearchService.DefaultId?');">
+                                    Clone from active
+                                </button>
+                            }
+                        }
+                        using (Html.BeginForm("AddIndexFields", "Admin", FormMethod.Post, new { @class = "d-inline" }))
+                        {
+                            @Html.AntiForgeryToken()
+                            @Html.Hidden("idxName", row.Id)
+                            <button type="submit" class="btn btn-sm btn-outline-secondary"
+                                    onclick="return confirm('Add any new fields (e.g. Artists) to @row.Id in place?');">
+                                Add missing fields
+                            </button>
+                        }
+                        using (Html.BeginForm("ReloadAllSongs", "Admin", FormMethod.Post, new { @class = "d-inline" }))
+                        {
+                            @Html.AntiForgeryToken()
+                            @Html.Hidden("idxName", row.Id)
+                            <button type="submit" class="btn btn-sm btn-outline-secondary"
+                                    onclick="return confirm('Reload every song in @row.Id in place? This re-reads and re-saves the whole index.');">
+                                Reload all songs
+                            </button>
+                        }
+                        using (Html.BeginForm("ResetSearchIdx", "Admin", new { id = row.Id }, FormMethod.Post, true, new { @class = "d-inline" }))
+                        {
+                            @Html.AntiForgeryToken()
+                            <button type="submit" class="btn btn-sm btn-outline-danger"
+                                    onclick="return confirm('Delete every song in @row.Id and recreate it empty?@(row.Active ? " This is the index the site is serving from." : "")');">
+                                Reset
+                            </button>
+                        }
+                    }
+                </td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+<p>
+    To load or back up an index, use @Html.ActionLink("Backup & Restore", "Backups").
+    Index-wide song fixes (individual artists, seasonal tags) are on
+    @Html.ActionLink("Catalog Jobs", "CatalogJobs").
+</p>

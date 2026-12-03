@@ -72,9 +72,6 @@
     <li>
         Sentinel: @Configuration["Configuration:Sentinel"]
     </li>
-    <li>
-        CaptcahEnabled: @Configuration["Configuration:Registration:CaptchaEnabled"]
-    </li>
 </ul>
 
 <hr />
@@ -362,40 +359,18 @@ else
 }
 
 <hr />
-<h3>History</h3>
-<ul>
-    <li>
-        @Html.ActionLink("Songs sorted by Modified date", "sort", "song", new
-    {
-        sortOrder = "Modified_desc"
-    }, null)
-    </li>
-    <li>
-        @Html.ActionLink("Songs sorted by Created date", "sort", "song", new
-    {
-        sortOrder = "Created_desc"
-    }, null)
-    </li>
-    <li>
-        @Html.ActionLink("All Songs", "filtersearch", "Song", new
-    {
-        filter = "Advanced----------3"
-    })
-    </li>
-</ul>
-
-<hr />
 <h3>Status</h3>
 <ul>
-    <li>@Html.ActionLink("Show Status", "AdminStatus", "Admin")</li>
-    <li>@Html.ActionLink("Reset Admin", "ResetAdmin", "Admin")</li>
+    <li>
+        @Html.ActionLink("Show Status", "AdminStatus", "Admin")
+        <span class="text-muted">(reset a stuck task from @Html.ActionLink("Site Operations", "Operations", "Admin"))</span>
+    </li>
     <li>
         Skipped iTunes = @MusicServiceManager.Skipped;
         Currently Paused = @MusicServiceManager.Paused
     </li>
     <li>iTunes Calls = @MusicServiceManager.iTunesCalls</li>
     <li>spotify Calls = @MusicServiceManager.spotifyCalls</li>
-    <li>@Html.ActionLink("Dump Cleanup Count", "DumpCleanupCount", "Admin")</li>
     <li>
         @Html.ActionLink("Expire My Spotify Connection", "ExpireMySpotifyConnection", "Admin")
         <span class="text-muted">— corrupts your own Spotify tokens to test the reconnect flow (blocked in Production)</span>
@@ -403,57 +378,14 @@ else
 </ul>
 
 <hr />
+@* reload-local-data.ps1 scrapes the Enviroment and Active Index labels: keep them verbatim *@
 <h3>Search Index: @ViewBag.SearchIdx</h3>
 <p>Source = @ViewBag.StatsUpdateSource, Time=@ViewBag.StatsUpdateTime</p>
-<ul>
-    @foreach (var id in SearchService.GetAvailableIds()){
-        if (SearchService.DefaultId == id)
-        {
-            continue;
-        }
-        <li>
-            @using (Html.BeginForm("SetSearchIdx", "Admin", new { id }, FormMethod.Post, true, new { @class = "d-inline" }))
-            {
-                @Html.AntiForgeryToken()
-                <button type="submit" class="btn btn-link p-0 align-baseline">@id</button>
-            }
-        </li>
-    }
-</ul>
 <p><b>Enviroment:</b> @SearchService.RawEnvironment</p>
-<p><b>DB Code Version:</b> @SearchService.CodeVersion
-<p><b>DB Config Version:</b> @SearchService.ConfigVersion
-<p><b>Active Index:</b> @SearchService.CurrentIndexName
-<p />
-
-<hr />
-<h3>Tag Duplicates</h3>
-<ul>
-    @foreach (var key in TagManager.Duplicates)
-{
-    <li>@key</li>
-}
-</ul>
-
-<hr />
-<h3>Songs Modified By</h3>
-@using (Html.BeginForm("FilterUser", "Song", FormMethod.Get))
-{
-    <input type="text" name="user" />
-    <input type="submit" id="Submit" value="Search" />
-}
-
-<hr />
-<h3>ListSongs</h3>
-@using (Html.BeginForm("List", "Song", FormMethod.Post, new
-{
-    enctype = "multipart/form-data"
-}))
-{
-    @Html.AntiForgeryToken()
-    <input type="file" name="FileUpload" />
-    <input type="submit" name="list" id="List" value="List" />
-}
+<p><b>DB Code Version:</b> @SearchService.CodeVersion</p>
+<p><b>DB Config Version:</b> @SearchService.ConfigVersion</p>
+<p><b>Active Index:</b> @SearchService.CurrentIndexName</p>
+<p>Switch indexes, and see each one's status, on @Html.ActionLink("Search Index", "SearchIndex", "Admin").</p>
 
 <hr />
 <h3>Rate Limiting</h3>

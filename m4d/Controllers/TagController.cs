@@ -46,6 +46,25 @@ public class TagController : DanceMusicController
         return View(model);
     }
 
+    // GET: Tag/Facets?set=dances
+    // The tag counts the search index reports for one set of facet fields (top 100 of each).
+    // Each request is a search query, so the Tag List links here rather than loading them itself.
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
+    public async Task<IActionResult> Facets(string set = null)
+    {
+        var facetSet = TagFacetSet.Find(set);
+        if (facetSet == null)
+        {
+            return NotFound();
+        }
+
+        var facets = await SongIndex.GetTagFacets(facetSet.Fields, TagFacetSet.Count);
+        var model = new TagFacetsModel(facetSet, [.. facets.Select(f => new TagFacetsModel.Category(
+            f.Key,
+            [.. f.Value.Select(v => ((string)v.Value, v.Count ?? 0))]))]);
+        return View(model);
+    }
+
     // GET: Tag/Details/5
     [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public IActionResult Details(string id)
@@ -168,6 +187,10 @@ public class TagController : DanceMusicController
         return RedirectToAction("List");
     }
 
+    // POST: Tag/CleanupTags
+    // Deletes the tag groups that no song uses and that aren't connected to another tag
+    [HttpPost]
+    [ValidateAntiForgeryToken]
     [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> CleanupTags()
     {
@@ -176,10 +199,7 @@ public class TagController : DanceMusicController
             .Where(t => !tagMap.ContainsKey(t.Key) || !tagMap[t.Key].IsConected)
             .ToList();
 
-        foreach (var tag in delete)
-        {
-            Database.Context.RemoveRange(delete);
-        }
+        Database.Context.RemoveRange(delete);
         _ = await Database.SaveChanges();
 
         return RedirectToAction("List");

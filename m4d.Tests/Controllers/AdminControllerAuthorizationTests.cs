@@ -46,13 +46,22 @@ public class AdminControllerAuthorizationTests
     }
 
     /// <summary>
-    /// Actions that flip site-wide state must not be reachable by a GET, or a link or image on
-    /// another site could trigger them in a signed-in admin's browser.
+    /// Actions that change site-wide state or data must not be reachable by a GET, or a link or
+    /// image on another site could trigger them in a signed-in admin's browser.
     /// </summary>
     [TestMethod]
     [DataRow(nameof(AdminController.ToggleTestKeys))]
     [DataRow(nameof(AdminController.SetLogLevel))]
     [DataRow(nameof(AdminController.SetSearchIdx))]
+    [DataRow(nameof(AdminController.ResetSearchIdx))]
+    [DataRow(nameof(AdminController.UpdateSearchIdx))]
+    [DataRow(nameof(AdminController.CloneIdx))]
+    [DataRow(nameof(AdminController.ClearSongCache))]
+    [DataRow(nameof(AdminController.ReloadDances))]
+    [DataRow(nameof(AdminController.UpdateSitemap))]
+    [DataRow(nameof(AdminController.ResetAdmin))]
+    [DataRow(nameof(AdminController.UpdateWarning))]
+    [DataRow(nameof(AdminController.ExportFallbacks))]
     public void GlobalStateActionsArePostWithAntiforgery(string name)
     {
         var action = Actions.Single(m => m.Name == name);

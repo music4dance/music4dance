@@ -2,15 +2,18 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-11-23 (§ Matching new songs by title and § Level 3 rewritten for the working-tree change, not yet merged; the snapshot audit is in the plan; § Matching new songs by title traced 2026-11-21; § Merging and § Unmerging written with the code 2026-11-14; § Settling the fields traced 2026-11-04; § Matching new songs by service id traced 2026-11-03; the rest: code references checked, behavior not re-traced)
-**Code:** `m4dModels/MergeManager.cs`, `m4d/Controllers/SongController.cs` (merge actions, `Unmerge`), `m4dModels/SongIndex.cs` (`SimpleMergeSongs`, `RenumberAlbums`, `UnmergeSong`, `BuildUnmerge`, service id matching), `m4dModels/Song.cs` (`GetAltids`, `GetUnmergeableSources`), `m4d/ClientApp/src/pages/song/components/FieldEditor.vue` (merged-value links), `m4d/ClientApp/src/pages/song/components/UnmergeSection.vue`
+**Last verified:** 2026-12-02 (title-based merge candidates and auto-merge removed); 2026-11-23 (§ Matching new songs by title rewritten; the snapshot audit is in the plan; § Matching new songs by title traced 2026-11-21; § Merging and § Unmerging written with the code 2026-11-14; § Settling the fields traced 2026-11-04; § Matching new songs by service id traced 2026-11-03; the rest: code references checked, behavior not re-traced)
+**Code:** `m4d/Controllers/SongController.cs` (merge actions, `Unmerge`), `m4dModels/SongIndex.cs` (`SimpleMergeSongs`, `RenumberAlbums`, `UnmergeSong`, `BuildUnmerge`, service id matching), `m4dModels/Song.cs` (`GetAltids`, `GetUnmergeableSources`), `m4d/ClientApp/src/pages/song/components/FieldEditor.vue` (merged-value links), `m4d/ClientApp/src/pages/song/components/UnmergeSection.vue`
 
 ## Overview
 
-The music4dance merge system identifies and consolidates duplicate songs in the catalog. Since songs come from multiple sources (user imports, music services like Spotify/iTunes, web scraping), duplicates are inevitable. The merge algorithm uses a multi-level matching strategy combined with conflict resolution to create a single, comprehensive song record.
+The music4dance merge system identifies and consolidates duplicate songs in the catalog. Since songs come from multiple sources (user imports, music services like Spotify/iTunes, web scraping), duplicates are inevitable. A merge combines the songs' histories into one song record.
 
-The title-based levels below clean up duplicates after the fact. The first line of defense is
-refusing to create one: see [Matching new songs by service id](#matching-new-songs-by-service-id).
+The first line of defense is refusing to create a duplicate: see
+[Matching new songs by service id](#matching-new-songs-by-service-id) and
+[by title](#matching-new-songs-by-title-and-how-the-shared-id-review-differs). Duplicates that get
+in anyway are found by the [shared-id review](shared-id-review.md) and merged there or from the
+song list's Multi-Edit menu.
 
 ## Matching New Songs by Service Id
 
@@ -110,81 +113,15 @@ artist. The 2026-11-21 snapshot showed what the new rules change; see
 [plans/add-song-matching-next](../plans/add-song-matching-next.md) for the numbers and what's
 still to bring over.
 
-## Merge Levels
+## Retired: title-based merge candidates
 
-The system uses **four** merge levels implemented in `MergeManager.cs`. **The levels are NOT numbered sequentially by strictness** - this is legacy behavior.
-
-**Actual Strictness Order**: Level 2 (loosest) → Level 1 (medium) → Level 3 (medium-strict) → Level 0 (strictest)
-
-### Level 2: Title Only (LOOSEST)
-
-- **Title Hash Match**: Normalized titles must match exactly
-- **Artist**: Completely ignored
-- **All other fields**: Ignored
-- **Implementation**: Groups by title hash only, returns all songs in clusters with 2+ matches
-
-**Use Case**: Find ALL songs with similar titles regardless of artist (covers, different performers)
-
-### Level 1: Title + Artist (MEDIUM - DEFAULT)
-
-- **Title+Artist Hash Match**: Combined hash of title+artist must match
-- **Artist Hash Match**: Then groups by artist hash within cluster
-- **Tempo**: May differ
-- **Length**: May differ
-- **Implementation**: Two-level grouping: title+artist hash, then artist hash
-
-**Use Case**: Most common merge - same song by same artist with different tempo/length metadata
-
-### Level 3: Title + Artist + Length Filter (MEDIUM-STRICT)
-
-- **Same as Level 1** but adds length validation
-- **Length Filter**: pairwise. Any two songs in the cluster whose lengths are more than
-  `SharedIdMatcher.LengthTolerance` (15 seconds) apart are not both kept
-- **Implementation**: Level 1 logic + `SharedIdMatcher.WithinLengthTolerance()`, the same pairwise
-  rule the add-time match uses (`LengthsApart`). `MergeManager` and `MergeCluster` both call it.
-
-**WithinLengthTolerance Algorithm** (pairwise, drops the song that disagrees most):
-
-1. While some two songs with lengths are apart, find the song apart from the most others. Ties go
-   to the song furthest in total from the rest of the cluster.
-2. Drop that song and repeat.
-3. Songs with no length data are always kept.
-
-The cluster is then checked pair by pair, so no two songs left are apart. This replaces the earlier
-rule, which kept songs within ±20 seconds of the cluster median (and before that the mean). A
-median or mean is anchored to the cluster as a whole, so two songs could both sit within 20 seconds
-of it while being 30 seconds apart, and a cluster of 180s, 190s, 200s, 210s kept all four.
-
-The admin merge candidate list is therefore narrower than it was. A pair 16 to 20 seconds apart
-that the median rule kept as candidates is now separated, so the list can drop a Level 3 lump of
-two songs that the old rule showed. This is intended: at 15 seconds, a pair is held to the same
-tolerance the add-time match uses, and a song that is still a duplicate can be merged by hand.
-
-**Example**:
-
-```
-Cluster: [180s, 195s, 300s]
-Pairs apart (more than 15s): 180–300, 195–300. 300s is apart from two others → dropped.
-Left: [180s, 195s]: 15 apart, not more than 15 → both kept.
-```
-
-**Why pairwise**: the question a merge has to answer is whether two songs are the same recording,
-and that is a question about two lengths, not about the middle of a group.
-
-**Use Case**: Level 1 with length check to avoid merging live vs studio, extended vs radio edit
-
-### Level 0: Full Equivalence (STRICTEST)
-
-- **Title+Artist Hash Match**: Combined hash must match
-- **Song.Equivalent() Required**: ALL fields must match or be empty:
-  - Artist must match (or be empty)
-  - Tempo must match (or be empty)
-  - Length must match (or be empty)
-- **Implementation**: Groups by title+artist hash, then applies `Song.Equivalent()` filter
-
-**Use Case**: Highest confidence - perfect duplicates with identical metadata
-
-**Implementation Note**: The non-sequential numbering (2, 1, 3, 0) is legacy behavior. Consider renumbering to 0→3 for clarity.
+Until 2026-12 an admin page listed duplicate candidates by title hash at four levels (title only;
+title and artist; title, artist and length; title, artist, tempo and length), with an auto-merge
+that merged a level's clusters unreviewed (`MergeManager`, `/Song/MergeCandidates`). The shared-id
+review queue replaced it: songs that share a service id are the same recording far more reliably
+than songs that share a title, which also caught covers, live versions and dance remixes. The
+code is in git history before the admin reorganization's removals
+([plans/admin-section-reorganization](../plans/admin-section-reorganization.md)).
 
 ## Title Normalization & Hashing
 
@@ -262,7 +199,8 @@ Pattern: `\d+\s*BPM`
 
 **Status**: ✅ Implemented
 
-Songs can be explicitly excluded from merge candidates by adding a `.NoMerge` command to their history:
+A `.NoMerge` command in a song's history marks it as one that must not be merged without a
+person deciding:
 
 **Format**:
 
@@ -270,34 +208,12 @@ Songs can be explicitly excluded from merge candidates by adding a `.NoMerge` co
 .NoMerge=    User={admin}    Time=MM/dd/yyyy hh:mm:ss tt
 ```
 
-**Usage**:
+**Where it comes from and who honors it**:
 
-1. Admin identifies songs that should never be merged (e.g., live vs studio versions with same title)
-2. Adds `.NoMerge` command via `BatchAdminEdit` or direct song editing
-3. Song is automatically excluded during AutoMerge execution
-
-**Implementation**: `.NoMerge` check occurs in `MergeManager.AutoMergeSingleCluster()` after full song reload, where SongProperties are available. This design is optimal because:
-
-- **Efficient Light-Song Clustering**: Initial candidate selection uses light-loaded songs (Title, Artist, Tempo, Length) for fast clustering via `MergeManager.GetMergeCandidates()`
-- **Equivalence Checks**: Methods like `Equivalent()`, `WeakEquivalent()`, and `TitleArtistEquivalent()` only need light-song fields, so they remain fast
-- **Strategic Full Reload**: Full songs (with SongProperties) are only loaded once clusters are identified, minimizing expensive database I/O
-- **.NoMerge Filtering**: Check happens after full reload but before `SimpleMergeSongs()` execution, preventing merges of marked songs
-
-**Code Flow**:
-
-```
-1. MergeManager.GetMergeCandidates()
-   → LoadLightSongsStreamingAsync() (Title, Artist, Tempo, Length only)
-
-2. MergeManager.AutoMerge(IReadOnlyCollection<Song>, int, ApplicationUser)
-   → Equivalence checks using light songs (fast)
-   → Groups into merge clusters
-
-3. MergeManager.AutoMergeSingleCluster(List<Song>, ApplicationUser)
-   → FindSongs() - Reload FULL songs with SongProperties
-   → .NoMerge check HERE ← filters before merge
-   → SimpleMergeSongs() - executes merge
-```
+- Unmerge adds it, by default, to the songs it splits out (see [Unmerging](#4-unmerging)).
+- An admin can add it through `BatchAdminEdit` or direct song editing.
+- The shared-id review keeps a cluster holding a `.NoMerge` song out of every Merge all task
+  (`SharedIdMergePlan.NoMerge`), so a person reviews it.
 
 **Example**:
 
@@ -307,7 +223,8 @@ Songs can be explicitly excluded from merge candidates by adding a `.NoMerge` co
 .NoMerge=   User=admin      Time=06/15/2023 02:01:00 PM
 ```
 
-This song will never be merged, even if another "Shape of You" by Ed Sheeran exists. The merge operation will be skipped with a log entry indicating .NoMerge filtering.
+The shared-id review won't merge this song automatically, even if another "Shape of You" by Ed
+Sheeran shares its Spotify id.
 
 ### Artist Normalization
 
@@ -327,26 +244,19 @@ Artist matching uses a breakdown approach:
 
 ## Merge Workflow
 
-### 1. Finding Merge Candidates
+### 1. Finding Duplicates
 
-```csharp
-Database.FindMergeCandidates(count, level)
-```
-
-**Algorithm:**
-
-1. Load songs from database
-2. Group by `TitleHash` (normalized title)
-3. Within each group, apply level-specific equivalence checks
-4. Return clusters of 2+ matching songs
-
-**Optimization**: Candidate clusters are cached to avoid repeated expensive queries
+- When a song is added: [by service id](#matching-new-songs-by-service-id) and
+  [by title](#matching-new-songs-by-title-and-how-the-shared-id-review-differs).
+- Afterwards: the [shared-id review](shared-id-review.md) (`/SharedIds`) lists songs that share a
+  Spotify, iTunes or ISRC id, and merges the exact matches in bulk.
+- By hand: select songs in a search and use Multi-Edit > Merge.
 
 ### 2. Merging
 
 Every merge goes through `SongIndex.SimpleMergeSongs`: the admin bulk edit ("Merge" in the song
-list's Multi-Edit menu, `POST /Song/BulkEdit` with `action=Merge`), auto-merge
-(`MergeManager.AutoMerge`), and the shared-id review queue. Up to 2026-11 there was also a
+list's Multi-Edit menu, `POST /Song/BulkEdit` with `action=Merge`) and the shared-id review
+queue. Up to 2026-11 there was also a
 field-by-field merge (`SongIndex.MergeSongs`, `Views/Song/Merge.cshtml`) that rebuilt the song from
 the chosen title, artist, tempo, length and albums, and a client-side preview (`song-merge` page).
 Both are gone; the editor step below replaces the field choices.
@@ -463,47 +373,9 @@ artist, creator, date and number of edits) and a "Mark unmerged songs NoMerge" c
 on by default. It is disabled while the song is being edited, because the unmerge commits
 immediately. The button needs at least one source checked and one left unchecked. After a
 confirm dialog it posts to `POST /Song/Unmerge` (`siteAdmin`, anti-forgery checked). That action
-clears the merge-candidate cache and rebuilds the dance stats; a failed rebuild is only logged, as
+rebuilds the dance stats; a failed rebuild is only logged, as
 for a merge. It then shows the `Info` page with links to the remainder and each restored song,
 and any ids they still share.
-
-### Auto Merge Behavior
-
-**Current Implementation** (as of latest update):
-
-```csharp
-// Location: m4dModels\MergeManager.cs
-private async Task<Song> AutoMergeSingleCluster(List<Song> songs, ApplicationUser user)
-{
-    // Reload full songs (candidates are light-loaded)
-    songs = [.. (await _songIndex.FindSongs(songs.Select(s => s.SongId)))];
-
-    // Filter out .NoMerge songs now that we have full properties
-    songs = songs.Where(s =>
-        !s.SongProperties.Any(p => p.Name == Song.NoMergeCommand)
-    ).ToList();
-
-    if (songs.Count < 2) return null;
-
-    // Uses Simple Merge for complete history preservation
-    return await _songIndex.SimpleMergeSongs(user, songs);
-}
-```
-
-**Entry point**: `SongController` receives `GET /Song/MergeCandidates?autoCommit=true&level=1` and delegates to `MergeManager.AutoMerge()`.
-
-**Process**:
-
-1. System finds all merge candidates at specified level (2, 1, 3, or 0)
-2. Groups candidates by title hash
-3. For each cluster:
-   - Reloads full songs (light loading → full loading)
-   - Filters `.NoMerge` songs
-   - Calls `SimpleMergeSongs()` to preserve complete history
-   - Removes merged songs from candidates cache
-4. Returns list of merged songs
-
-**Result**: Batch processing of high-confidence duplicates with complete audit trail
 
 ## Database Integration
 
@@ -534,31 +406,11 @@ After merge:
 
 ### Caching
 
-**Merge Candidates Cache**: `Database.MergeCandidates`
-
-- Stores pre-computed candidate clusters
-- Cleared manually via `/Song/ClearMergeCache`
-- Cleared automatically after merge operations
-
 **Dance Names Cache**: `Dances.GetAllDanceWordsUpper()`
 
 - Computed once per Dances instance load
 - Contains all names, synonyms, and word fragments
 - Critical for dance remix detection performance
-
-### Batch Processing
-
-**Recommended Practice:**
-
-1. Run auto-merge first (the admin page's AutoMerge link uses Level 3: title, artist and length)
-2. Review Level 0 candidates manually (identical metadata)
-3. Review Level 2 candidates carefully (title only)
-
-**Typical Volumes** (estimates, not re-measured):
-
-- Level 1: 50-500 candidates
-- Level 0: 10-50 candidates (very high confidence)
-- Level 2: 100-1000 candidates (requires review)
 
 ## Edge Cases & Special Handling
 
@@ -569,7 +421,6 @@ If merge fails:
 1. Transaction rolled back
 2. Original songs preserved
 3. Error logged
-4. Candidate remains in cache
 
 ### Tempo Conflicts
 
@@ -579,7 +430,8 @@ Songs with significantly different tempos (>10 BPM) may indicate:
 - Different versions (extended mix)
 - **Dance remixes** (now detected via BPM markers)
 
-**Resolution**: Level 1 allows tempo differences; review Level 0 failures manually
+The shared-id review treats tempos within 2 BPM as the same recording whatever the lengths
+(`TemposAgree`), and leaves other differences for a person to review.
 
 ### Artist Variations
 
@@ -618,25 +470,7 @@ Common variations handled automatically:
 - `AccentedDanceNamesDetected`: Confirms "Bachata", "Sálsa", etc. properly detected
 - `NonDanceParenthesesStillIgnored`: Confirms "(Remaster)" still ignored
 
-**Length filter tests**: `m4dModels.Tests/WithinLengthToleranceTests.cs` (`SharedIdMatcher.WithinLengthTolerance`, replacing the median-based `FilterLengthTests`)
-
-- `Outlier_IsDropped`: a song 105 seconds from the other two is dropped
-- `ExactlyTheTolerance_IsKept_OneMoreSecondIsNot`: 15 seconds apart stays, 16 goes
-- `EvenCountWithADivergentEnd_KeepsAPairWithinTolerance`: four songs, two kept, no pair apart
-- `Chain_LeavesNoPairApart`: neighbours within tolerance but the ends not; the rule removes until no pair is apart
-- `NoLengths_AreAllKept`, `SongsWithoutLength_AreKeptBesideTheOthers`: songs with no length always stay
-
 **Add-time match tests**: `m4dModels.Tests/AddSongTitleMatchTests.cs` (through `MatchSongs`, with the sandbox index answering the title search)
-
-**MergeManager Tests**: `m4dModels.Tests/MergeManagerTests.cs`
-
-- `GetMergeCandidates_Level1_GroupsByTitleAndArtist`
-- `GetMergeCandidates_Level2_GroupsByTitleOnly`
-- `GetMergeCandidates_Level0_RequiresFullEquivalence`
-- `GetMergeCandidates_Level3_FiltersLengthDivergence`
-- `GetMergeCandidates_EmptyArtist_IncludesAllSongsInCluster` (Level 2)
-- `AutoMerge_MergesCluster_ReturnsMergedSong`
-- Plus 8 additional tests for edge cases and .NoMerge filtering
 
 **Integration Tests**: Merge workflow tests
 
@@ -661,27 +495,6 @@ artist and tempo in the editor, saves, and checks the stored song keeps both alb
 test merges two songs, unmerges one from the song page, and checks each song has its own album
 again
 
-### Validation Commands
-
-**Check Merge Candidates:**
-
-```
-GET /Song/MergeCandidates?level=1&page=1
-```
-
-**Test Auto-Merge (dry run):**
-
-```
-GET /Song/MergeCandidates?level=1&page=1
-(Review candidates without autoCommit)
-```
-
-**Execute Auto-Merge:**
-
-```
-GET /Song/MergeCandidates?level=1&autoCommit=true
-```
-
 ## Future Improvements
 
 ### Potential Enhancements
@@ -700,6 +513,8 @@ GET /Song/MergeCandidates?level=1&autoCommit=true
 
 ## History
 
+- 2026-12-02: the title-based merge candidates (four levels), auto-merge and the candidate cache
+  removed with the admin reorganization; the shared-id review replaces them.
 - 2026-11-14: Unmerge (song page, `POST /Song/Unmerge`, `.Unmerge`); `MergeSource` on blocks a
   merge can't stamp; a block with no time keeps its place in the merge sort.
 
@@ -708,7 +523,7 @@ GET /Song/MergeCandidates?level=1&autoCommit=true
 - **Testing Patterns**: `architecture/dev-testing/testing-patterns.md`
 - **Dance Library**: `DanceLib/Dances.cs`
 - **Song Model**: `m4dModels/Song.cs` (especially `MungeString` method)
-- **Merge Controller**: `m4d/Controllers/SongController.cs` (`MergeCandidates`, with `autoCommit` for auto-merge; `ClearMergeCache`; `BulkEdit` → `Merge`)
+- **Merge Controller**: `m4d/Controllers/SongController.cs` (`BulkEdit` → `Merge`, `Unmerge`)
 - **Song editor**: [song-details-viewing-editing](song-details-viewing-editing.md) (`?edit`, merged-value links, the Unmerge section)
 - **Shared-id review**: [shared-id-review](shared-id-review.md) (pairs an unmerge marks not the same)
 - **Block Parser**: `m4dModels/SongPropertyBlockParser.cs` — shared infrastructure used by both `SimpleMergeSongs` (chronological sorting) and `ChunkedSong` (batch cleanup); keeps the block-layout contract (`[Action, User, Time, content…]`) in one place

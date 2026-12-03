@@ -128,8 +128,8 @@ The answer to "Create first, then Update All?" is yes, with a cache refresh on e
 
 1. **Sign in** to the site with the account linked to the music4dance Spotify account. If
    you've been signed in a long time, sign out and back in to get a fresh Spotify token.
-2. **Refresh the dance stats**: `/Admin/ClearSongCache` (the default `reloadFromStore=true`
-   rebuilds from the search index). Bulk Create reads the cached stats, so a dance added to
+2. **Refresh the dance stats**: **Admin → Site Operations → Reload song stats: from the search
+   index** (`POST /Admin/ClearSongCache`). Bulk Create reads the cached stats, so a dance added to
    `dances.json` isn't seen until the stats know about it and its song count.
 3. **Check that the new dances qualify.** Each needs ≥ 25 songs tagged with it. A dance below
    that is silently skipped. Re-running later, once it has enough songs, is safe.
@@ -148,7 +148,7 @@ The answer to "Create first, then Update All?" is yes, with a cache refresh on e
 6. **Fill them.** Either click **Update** on just the new rows (fast), or run **Update All**
    (refreshes everything, which is worth doing if it's been a while). Otherwise they stay empty
    until the next scheduled refresh: up to a week for TopN, a month for seasonal.
-7. **Link them from the dance pages**: `/Admin/ClearSongCache` again. `FixupStats` runs as part
+7. **Link them from the dance pages**: reload song stats from Site Operations again. `FixupStats` runs as part
    of the stats rebuild and copies each matching row's id into `DanceStats.SpotifyPlaylist` by
    **exact dance name**. Until then, the new dance pages show no Spotify playlist. (The
    UpdateSongStats Logic App rebuilds the stats every 6 hours, so the links also appear on their
@@ -171,4 +171,4 @@ The new dance pages link to a Spotify playlist with the expected track count and
 
 `UpdateAll` replaces tracks idempotently, so re-run it after fixing a problem. To undo a Bulk
 Create, delete the new `PlayList` rows (and, if you want, the empty Spotify playlists on the
-account), then refresh the stats with `ClearSongCache`.
+account), then reload song stats from Site Operations.

@@ -22,19 +22,21 @@ What `BatchArtists`, the save hook and the coverage check do is described in
 
 ## First rollout, per environment
 
-Do the test index first. All steps are on **Admin → Initialization Tasks** unless noted.
+Do the test index first. Index steps are on **Admin → Site & Data → Search Index**
+(`/Admin/SearchIndex`); the BatchArtists steps are on **Admin → Songs & Tags → Catalog Jobs**
+(`/Admin/CatalogJobs`, pick the index first).
 
 1. Deploy with `ArtistIndex` **off**. Nothing changes: the field isn't in the live index, and the
    save hook is dormant until `artist-bot` exists.
-2. **Take an index backup** (`/Admin/IndexBackup`) — the rollback artifact.
-3. **Add Missing Fields.** Read what it reports: it adds *every* missing field, not just `Artists`.
+2. **Take an index backup** (**Backup & Restore → Back up the index**) — the rollback artifact.
+3. **Add missing fields** on the index's row. Read what it reports: it adds *every* missing field, not just `Artists`.
 4. **Wait 10 minutes** (the schema cache) or restart, so every instance includes the field in
-   uploads. The page shows the field state and when this instance last looked — but only for the
+   uploads. The Search Index page shows the field state and when this instance last looked — but only for the
    instance serving the page.
 5. **BatchArtists → Report.** Creates `artist-bot`, which also wakes the save hook. Sanity-check
    `Changed` against the offline analysis.
 6. **BatchArtists → Apply.**
-7. **Verify coverage** on the same page: populated should equal total minus the credit-less songs.
+7. **Verify coverage** on the Search Index page: populated should equal total minus the credit-less songs.
 8. Turn `ArtistIndex` **on**. In production that is an Azure App Configuration flag and propagates
    within 5 minutes without a restart, per instance.
 
@@ -73,5 +75,5 @@ with a fixed splitter — human and service lists are never touched. The unused 
 
 ## Verification
 
-**Admin → Initialization Tasks** shows the `Artists` field present, and populated equals total
+**Admin → Search Index** shows the `Artists` field present, and populated equals total
 minus the credit-less songs. `/song/artists` and the artist pages work with the flag on.

@@ -123,7 +123,7 @@ rather than failing startup; see [service-resilience](service-resilience.md).
 | `Authentication:Spotify:ClientId` / `ClientSecret` | `AddSpotifyWithResilience`; also `CoreAuthentication` (via `SpotAuthentication`, client name `spotify`) for app tokens | Spotify login unavailable; app-token calls fail |
 | `Authentication:AzureCommunicationServices:ConnectionString` | `ServiceCollectionExtensions.AddEmailSenderWithResilience` | `EmailService` unavailable; `NullEmailSender` |
 | `Authentication:reCAPTCHA:SiteKey` / `SecretKey` | `AddReCaptchaWithResilience` | `ReCaptcha` unavailable; `NullReCaptchaSiteVerify` |
-| `Authentication:Stripe:SecretKey`, `Authentication:StripeTest:SecretKey` | `PaymentController` constructor (sets `StripeConfiguration.ApiKey`) | Checkout fails. The `Test` key is used when `GlobalState.UseTestKeys` is true: on in Development, toggled by the Test Keys button on `/Admin/InitializationTasks` (a POST to `ToggleTestKeys`). |
+| `Authentication:Stripe:SecretKey`, `Authentication:StripeTest:SecretKey` | `PaymentController` constructor (sets `StripeConfiguration.ApiKey`) | Checkout fails. The `Test` key is used when `GlobalState.UseTestKeys` is true: on in Development, toggled by the Test Keys button on `/Admin/Operations` (a POST to `ToggleTestKeys`). |
 | `Authentication:RecomputeJob:Key` | `TokenRequirement` (cached in a static on first use) | Token-authenticated recompute/automation endpoints reject every call. See [spotify-playlist-automation](../music-services/spotify-playlist-automation.md). |
 | `Authentication:AutoMapper:Key` | `AddM4dApplication` (`AddAutoMapper` license key, at startup); `LicenseKeyCredential` reads its `exp` claim on each songstats recompute and emails the admins from 30 days before it expires. A one-year key; see [runbooks/renew-automapper-license](../runbooks/renew-automapper-license.md) | AutoMapper runs unlicensed and logs an error at startup; no expiry email |
 
@@ -209,9 +209,9 @@ splitter analyses. These only affect opt-in analysis tests.
 - **Defaults disagree between code and appsettings** for `EngagementOffcanvas:Enabled` (`false`
   vs `true`), `SessionDismissalTimeout` (`60` vs `15`) and `PremiumBenefits:MoreText`
   (`..and more!` vs `...and more!`).
-- **Stale keys.** `/Admin/Diagnostics` still shows `Configuration:Registration:CaptchaEnabled`,
-  which nothing else reads (the `Captcha` flag replaced it), and `appsettings.Development.json`
-  sets `AppConfig:Endpoint`, which Development never uses.
+- **Stale keys.** `appsettings.Development.json` sets `AppConfig:Endpoint`, which Development
+  never uses. (`/Admin/Diagnostics` showed the dead `Configuration:Registration:CaptchaEnabled`
+  key until 2026-12.)
 - **GTM and GA4 IDs are hard-coded** in three views rather than configured.
 
 ## History

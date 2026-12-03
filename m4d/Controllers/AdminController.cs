@@ -104,14 +104,6 @@ public class AdminController(
     }
 
     //
-    // GET: /Admin/Tags
-    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
-    public ActionResult Tags()
-    {
-        return View();
-    }
-
-    //
     // GET: /Admin/ExpireMySpotifyConnection
     // Test hook for the Spotify refresh-token expiration recovery path (see
     // architecture/music-services/music-service-api-calls.md § Spotify Refresh-Token Expiration
@@ -901,14 +893,16 @@ public class AdminController(
     }
 
     //
-    // GET: /Admin/ResetAdmin
+    // POST: /Admin/ResetAdmin
+    // Marks the current admin task failed, so a new one can start after one died without finishing
+    [HttpPost]
+    [ValidateAntiForgeryToken]
     [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult ResetAdmin()
     {
         AdminMonitor.CompleteTask(false, "Force Reset");
-        ViewBag.Message = "Admin task reset.";
-        // GcSnapshot and RecentDumps set by filter
-        return View("Diagnostics");
+        TempData["Message"] = "Admin task reset.";
+        return RedirectToAction(nameof(Operations));
     }
 
     //
@@ -1011,61 +1005,108 @@ public class AdminController(
     }
 
     //
-    // GET: /Admin/DumpCleanupCount
+    // GET: /Admin/Operations
+    // Things that act on the running site: the update banner, the dance stats and sitemap
+    // caches, the cold-start fallback snapshots, test keys, and the current admin task
     [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
-    public ActionResult DumpCleanupCount()
+    public ActionResult Operations()
     {
-        Song.DumpCleanupCount();
-        // GcSnapshot and RecentDumps set by filter
-        return View("Diagnostics");
+        return View(AdminMonitor.Status);
     }
 
     //
-    // GET: /Admin/InitializaitonTasks
+    // GET: /Admin/InitializationTasks, the old name for Operations
     [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
-    public async Task<ActionResult> InitializationTasks()
+    public ActionResult InitializationTasks()
     {
-        // Per-index Artists field state, so the rollout's "add the field, then wait for every
-        // instance to see it" step (individual-artists.md §5.3) is visible on the page that runs it
-        var artistsField = new Dictionary<string, (bool Present, DateTime? RefreshesAt)>();
-        var artistsCoverage = new Dictionary<string, (long Total, long? WithArtists)>();
-        foreach (var id in Database.SearchService.GetAvailableIds())
+        return RedirectToActionPermanent(nameof(Operations));
+    }
+
+    //
+    // GET: /Admin/SearchIndex
+    // One row per configured index (SongIndexProd, SongIndexTest, ...), with the operations that
+    // act on a whole index. Check it before and after every schema rollout
+    // (architecture/runbooks/search-index-breaking-migration.md).
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
+    public async Task<ActionResult> SearchIndex()
+    {
+        var rows = new List<SearchIndexRow>();
+        foreach (var id in SearchService.GetAvailableIds())
         {
-            var index = Database.GetSongIndex(id);
-            artistsField[id] = await index.ArtistsFieldStatusAsync();
+            // An id with no index at the current schema version (e.g. SongIndexExperimental,
+            // configured only for the next version) gets a row with no name and no actions
+            var info = SearchService.GetInfo(id);
+            var row = new SearchIndexRow
+            {
+                Id = id,
+                IndexName = info.HasCurrentVersion ? info.IndexName : null,
+                Active = id == SearchService.DefaultId,
+            };
+            if (row.IndexName == null)
+            {
+                row.Error = "No index at the current schema version";
+                rows.Add(row);
+                continue;
+            }
+
+            // Never let a status cell take down the page that runs the recovery actions
             try
             {
-                artistsCoverage[id] = await index.ArtistsCoverageAsync();
+                var index = Database.GetSongIndex(id);
+                (row.ArtistsField, row.SchemaRefreshesAt) = await index.ArtistsFieldStatusAsync();
+                (row.Total, row.WithArtists) = await index.ArtistsCoverageAsync();
             }
             catch (Exception e)
             {
-                // Never let a status line take down the page that runs the recovery actions
-                Logger.LogWarning(e, "ArtistsCoverage ({Index}) failed", id);
+                Logger.LogWarning(e, "Search index status ({Index}) failed", id);
+                row.Error = e.Message;
             }
+
+            rows.Add(row);
         }
 
-        ViewBag.ArtistsFieldStatus = artistsField;
-        ViewBag.ArtistsCoverage = artistsCoverage;
-        ViewBag.ArtistIndexEnabled = await FeatureManager.IsEnabledAsync(FeatureFlags.ArtistIndex);
+        return View(new SearchIndexModel
+        {
+            Rows = rows,
+            ArtistIndexEnabled = await FeatureManager.IsEnabledAsync(FeatureFlags.ArtistIndex),
+            StatsSource = DanceStatsManager.Source,
+            StatsUpdated = DanceStatsManager.LastUpdate,
+        });
+    }
 
+    //
+    // GET: /Admin/CatalogJobs
+    // Batch jobs that edit every song in an index (individual artists, seasonal tag cleanup)
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
+    public ActionResult CatalogJobs()
+    {
         return View();
     }
 
     //
-    // Get: //UpdateSitemap
+    // GET: /Admin/SongLookup
+    // Ways to find songs that the song search doesn't offer: recently changed, by editor, by id list
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
+    public ActionResult SongLookup()
+    {
+        return View();
+    }
+
+    //
+    // POST: /Admin/UpdateSitemap
+    [HttpPost]
+    [ValidateAntiForgeryToken]
     [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult UpdateSitemap([FromServices] IFileProvider fileProvider,
         [FromServices] AppDataPaths appDataPaths)
     {
-        ViewBag.Name = "Update Sitemap";
-
         SiteMapInfo.ReloadCategories(fileProvider, appDataPaths.AppData, Logger);
 
         return RedirectToAction("SiteMap", "Home");
     }
 
     //
-    // Get: //UpdateWarning
+    // POST: /Admin/UpdateWarning
     [HttpPost]
     [ValidateAntiForgeryToken]
     [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
@@ -1074,10 +1115,10 @@ public class AdminController(
     {
         if (!updateMessage.Set(message?.CleanWhitespace(), persist, User.Identity?.Name))
         {
-            ViewBag.UpdateWarningError =
+            TempData["ErrorMessage"] =
                 "Couldn't save the update message, so it shows on this instance only and won't survive a restart. See the log for details.";
         }
-        return View("InitializationTasks");
+        return RedirectToAction(nameof(Operations));
     }
 
     //
@@ -1177,7 +1218,7 @@ public class AdminController(
     public ActionResult ToggleTestKeys()
     {
         GlobalState.UseTestKeys = !GlobalState.UseTestKeys;
-        return View("InitializationTasks");
+        return RedirectToAction(nameof(Operations));
     }
 
     //
@@ -1208,30 +1249,26 @@ public class AdminController(
     }
 
     //
-    // GET: /Admin/UploadBackup
+    // GET: /Admin/Backups
     [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
-    public ActionResult UploadBackup()
+    public ActionResult Backups()
     {
         return View();
     }
 
     //
-    // Get: //Reseed
+    // GET: /Admin/UploadBackup, the old name for Backups
     [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
-    public async Task<IActionResult> Reseed([FromServices] UserManager<ApplicationUser> userManager,
-        [FromServices] RoleManager<IdentityRole> roleManager)
+    public ActionResult UploadBackup()
     {
-        ViewBag.Name = "Reseed Database";
-        await ReseedDb(userManager, roleManager);
-        ViewBag.Success = true;
-        ViewBag.Message = "Database was successfully reseeded";
-
-        return View("Results");
+        return RedirectToActionPermanent(nameof(Backups));
     }
 
-
     //
-    // Get: //ClearSongCache
+    // POST: /Admin/ClearSongCache
+    // Rebuilds the dance stats from the search index (reloadFromStore) or from the cached file
+    [HttpPost]
+    [ValidateAntiForgeryToken]
     [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> ClearSongCache(bool reloadFromStore = true)
     {
@@ -1248,7 +1285,9 @@ public class AdminController(
     }
 
     //
-    // Get: //ClearSongCache
+    // POST: /Admin/ReloadDances
+    [HttpPost]
+    [ValidateAntiForgeryToken]
     [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> ReloadDances()
     {
@@ -1379,45 +1418,39 @@ public class AdminController(
     [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult SetSearchIdx(string id)
     {
-        Logger.LogInformation($"Set Search Index: '{id}'");
+        var problem = CheckIndexId(id);
+        if (problem != null)
+        {
+            return BadRequest(problem);
+        }
+
+        Logger.LogInformation("Set Search Index: '{Id}'", id);
         SearchService.DefaultId = id;
 
         _ = DanceStatsManager.LoadFromAzure(Database, id);
 
-        return RedirectToAction("Diagnostics");
+        return RedirectToAction(nameof(SearchIndex));
     }
 
-    //
-    //
-    // Get: //AzureFacets
-    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
-    public async Task<ActionResult> AzureFacets(string categories, int count)
+    // Why an id can't be made active or cloned to: null when it can. An id with no index at the
+    // current schema version (SongIndexExperimental, when only the next version is configured)
+    // is configured but has nothing to serve from.
+    private string CheckIndexId(string id)
     {
-        try
+        if (string.IsNullOrEmpty(id) || !SearchService.HasId(id))
         {
-            StartAdminTask("BuildFacets");
-
-            var facets = await SongIndex.GetTagFacets(categories, count);
-
-            foreach (var facet in facets)
-            {
-                Logger.LogInformation($"------------------{facet.Key}----------------");
-                foreach (var value in facet.Value)
-                {
-                    Logger.LogInformation($"{value.Value}: {value.Count}");
-                }
-            }
-
-            return CompleteAdminTask(true, "Finished rebuilding Dance Tags");
+            return $"There's no search index '{id}'.";
         }
-        catch (Exception e)
-        {
-            return FailAdminTask("Dances Tags failed to rebuild", e);
-        }
+
+        return SearchService.GetInfo(id).HasCurrentVersion
+            ? null
+            : $"'{id}' has no index at the current schema version.";
     }
 
     //
-    // Get: //LoadIdx
+    // POST: /Admin/LoadIdx
+    // Loads an index backup into idxName. With reset (the default, which reload-local-data
+    // relies on) the index is emptied first; without it the backup's songs are merged in.
     [HttpPost]
     [ValidateAntiForgeryToken]
     [DisableRequestSizeLimit]
@@ -1460,11 +1493,26 @@ public class AdminController(
     }
 
     //
-    // Get: //CloneIdx
-    [HttpGet]
+    // POST: /Admin/CloneIdx
+    // Copies the active index into the index id
+    [HttpPost]
+    [ValidateAntiForgeryToken]
     [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> CloneIdx(string id)
     {
+        var problem = CheckIndexId(id);
+        if (problem != null)
+        {
+            return BadRequest(problem);
+        }
+
+        // CloneIndex resets the target before it reads the active index, so cloning the active
+        // index onto itself would empty it
+        if (SearchService.GetInfo(id).Id == SearchService.GetInfo("default").Id)
+        {
+            return BadRequest($"'{id}' is the active index; it can't be cloned onto itself.");
+        }
+
         try
         {
             StartAdminTask("CloneIndex");
@@ -1482,7 +1530,10 @@ public class AdminController(
     }
 
     //
-    // Get: //ReloadDatabase
+    // POST: /Admin/ReloadDatabase
+    //  Reload: wipe the database and load the file
+    //  Update: load the file's rows over the existing ones
+    //  Admin:  like Update, but a song section is applied through AdminEditSong
     [HttpPost]
     [ValidateAntiForgeryToken]
     [DisableRequestSizeLimit]
@@ -1584,41 +1635,6 @@ public class AdminController(
         catch (Exception e)
         {
             return FailAdminTask($"{reloadDatabase}: {e.Message}", e);
-        }
-    }
-
-    //
-    // Get: //FixupUser
-    [HttpPost]
-    [ValidateAntiForgeryToken]
-    [DisableRequestSizeLimit]
-    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
-    public async Task<ActionResult> FixupUser(IFormFile fileUpload, string user,
-        string idxName = "default")
-    {
-        try
-        {
-            StartAdminTask("LoadIndex");
-            AdminMonitor.UpdateTask("UploadFile");
-
-            var lines = UploadFile(fileUpload);
-
-            AdminMonitor.UpdateTask("LoadIndex");
-
-            var idx = Database.GetSongIndex(idxName);
-
-            var c = await idx.FixupUser(lines, Database, user);
-
-            if (SearchService.GetInfo(idxName).Id == SearchService.GetInfo("default").Id)
-            {
-                _ = await DanceStatsManager.LoadFromAzure(Database, idxName);
-            }
-
-            return CompleteAdminTask(true, $"Index {idxName} fixed {user} in {c} songs");
-        }
-        catch (Exception e)
-        {
-            return FailAdminTask($"Fix user {user} Index ({idxName}): {e.Message}", e);
         }
     }
 
@@ -1824,20 +1840,6 @@ public class AdminController(
     }
 
     //
-    // Get: //FlushTelemetry
-    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
-    public ActionResult FlushTelemetry()
-    {
-        ViewBag.Name = "Flush Telemetry";
-
-
-        ViewBag.Success = true;
-        ViewBag.Message = "Telemetry has been flushed";
-
-        return View("Results");
-    }
-
-    //
     // Get: //AdminStatus
     [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult AdminStatus()
@@ -1889,14 +1891,26 @@ public class AdminController(
     }
 
 
-    //C
-    // Get: //UploadCatalog
+    //
+    // GET: /Admin/UploadCatalog[?preset=dwts]
+    // The form's fields start from the preset (UploadCatalogPreset), and any field given here
+    // overrides it
     [HttpGet]
     [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
-    public ActionResult UploadCatalog(string separator = null, string headers = null,
-        string dances = null, string artist = null, string album = null, string user = null,
-        string tags = null)
+    public ActionResult UploadCatalog(string preset = null, string separator = null,
+        string headers = null, string dances = null, string artist = null, string album = null,
+        string user = null, string tags = null)
     {
+        var selected = UploadCatalogPreset.Find(preset);
+        ViewBag.Preset = selected;
+        if (selected != null)
+        {
+            separator ??= selected.Separator;
+            headers ??= selected.Headers;
+            user ??= selected.User;
+            tags ??= selected.Tags;
+        }
+
         // TODO:  This is probably a case where creating a viewmodel would be the right things to do...
         if (!string.IsNullOrEmpty(separator))
         {
@@ -1943,9 +1957,13 @@ public class AdminController(
     [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> UploadCatalog(IFormFile file, string songs,
         string separator,
-        string headers, string user, string dances, string artist, string album, string tags)
+        string headers, string user, string dances, string artist, string album, string tags,
+        int? season = null, int? episode = null)
     {
         ViewBag.Name = "Upload Catalog";
+
+        // The DWTS preset's Season and Episode fields become tags of their own
+        tags = UploadCatalogPreset.AddSeasonAndEpisode(tags, season, episode);
 
         IList<string> lines = null;
 
@@ -2281,204 +2299,99 @@ public class AdminController(
     }
 
     //
-    // Get: //BackupDatabase
+    // GET: /Admin/BackupDatabase[?tables=users,playlists]
+    // Writes the SQL tables (users, dances, tags, playlists and searches) to App_Data and
+    // downloads the file. With no tables named it's the full backup, backup-YYYY-MM-DD.txt, that
+    // ReloadDatabase restores; with some, the file name lists them (backup-YYYY-MM-DD-users.txt)
+    // so a partial backup can't be mistaken for a full one. Songs live in the search index:
+    // IndexBackup backs those up.
     [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
-    public ActionResult BackupDatabase([FromServices] AppDataPaths appDataPaths,
-        bool users = true, bool tags = true, bool dances = true, bool playlists = true,
-        bool searches = true, bool songs = true, string useLookupHistory = null)
+    public ActionResult BackupDatabase([FromServices] AppDataPaths appDataPaths, string tables = null)
     {
+        // The old per-table flags (users=false, ...) would otherwise be ignored, and a bookmarked
+        // partial backup would quietly download everything, user accounts included
+        var legacy = LegacyBackupParameters
+            .Where(p => Request?.Query.ContainsKey(p) == true)
+            .ToList();
+        if (legacy.Count > 0)
+        {
+            return BadRequest(
+                $"BackupDatabase no longer takes {string.Join(", ", legacy)}. " +
+                $"Name the tables instead: tables={string.Join(",", BackupTables)}.");
+        }
+
+        var requested = (tables ?? string.Empty)
+            .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .ToList();
+        var unknown = requested
+            .Where(t => !BackupTables.Contains(t, StringComparer.OrdinalIgnoreCase))
+            .ToList();
+        if (unknown.Count > 0)
+        {
+            return BadRequest(
+                $"Unknown backup table(s): {string.Join(", ", unknown)}. " +
+                $"Use any of: {string.Join(", ", BackupTables)}.");
+        }
+
+        // In the order ReloadDatabase reads them, whatever order they were asked for in
+        IReadOnlyList<string> selected = requested.Count == 0
+            ? BackupTables
+            : [.. BackupTables.Where(t => requested.Contains(t, StringComparer.OrdinalIgnoreCase))];
+
         try
         {
             StartAdminTask("Backup");
 
-            var history = !string.IsNullOrWhiteSpace(useLookupHistory);
-
             var dt = DateTime.Now;
-            var h = history ? "-lookup" : string.Empty;
-            var fname = $"backup-{dt.Year:d4}-{dt.Month:d2}-{dt.Day:d2}{h}.txt";
+            var suffix = requested.Count == 0 ? string.Empty : "-" + string.Join("-", selected);
+            var fname = $"backup-{dt.Year:d4}-{dt.Month:d2}-{dt.Day:d2}{suffix}.txt";
             var path = Path.Combine(EnsureAppData(appDataPaths), fname);
 
             Database.Context.Database.SetCommandTimeout(new TimeSpan(0, 5, 0));
 
             using (var file = System.IO.File.CreateText(path))
             {
-                if (users)
+                foreach (var table in selected)
                 {
+                    var lines = table switch
+                    {
+                        "users" => Database.SerializeUsers(),
+                        "dances" => Database.SerializeDances(),
+                        "tags" => Database.SerializeTags(),
+                        "playlists" => Database.SerializePlaylists(),
+                        "searches" => Database.SerializeSearches(),
+                        _ => throw new InvalidOperationException($"No serializer for {table}")
+                    };
+
                     var n = 0;
-                    AdminMonitor.UpdateTask("users");
-                    foreach (var line in Database.SerializeUsers())
+                    AdminMonitor.UpdateTask(table);
+                    foreach (var line in lines)
                     {
                         file.WriteLine(line);
-                        AdminMonitor.UpdateTask("users", ++n);
+                        AdminMonitor.UpdateTask(table, ++n);
                     }
                 }
-
-                if (dances)
-                {
-                    var n = 0;
-                    AdminMonitor.UpdateTask("dances");
-                    foreach (var line in Database.SerializeDances())
-                    {
-                        file.WriteLine(line);
-                        AdminMonitor.UpdateTask("dances", ++n);
-                    }
-                }
-
-                if (tags)
-                {
-                    var n = 0;
-                    AdminMonitor.UpdateTask("tags");
-                    foreach (var line in Database.SerializeTags())
-                    {
-                        file.WriteLine(line);
-                        AdminMonitor.UpdateTask("tags", ++n);
-                    }
-                }
-
-                if (playlists)
-                {
-                    var n = 0;
-                    AdminMonitor.UpdateTask("playlists");
-                    foreach (var line in Database.SerializePlaylists())
-                    {
-                        file.WriteLine(line);
-                        AdminMonitor.UpdateTask("playlists", ++n);
-                    }
-                }
-
-                if (searches)
-                {
-                    var n = 0;
-                    AdminMonitor.UpdateTask("searches");
-                    foreach (var line in Database.SerializeSearches())
-                    {
-                        file.WriteLine(line);
-                        AdminMonitor.UpdateTask("searches", ++n);
-                    }
-                }
-
-                // DBKILL: Should we enable a way to do this dump from the azure search DB?
-                //if (songs)
-                //{
-                //    Context.Configuration.LazyLoadingEnabled = false;
-                //    var n = 0;
-                //    AdminMonitor.UpdateTask("songs");
-                //    var lines = Database.SerializeSongs(true, history);
-                //    AdminMonitor.UpdateTask("writeSongs");
-                //    foreach (var line in lines)
-                //    {
-                //        file.WriteLine(line);
-                //        AdminMonitor.UpdateTask("writeSongs", ++n);
-                //    }
-                //    Context.Configuration.LazyLoadingEnabled = true;
-                //}
             }
 
             AdminMonitor.CompleteTask(true, "Backup complete to: " + path);
             return PhysicalFile(path, MediaTypeNames.Text.Plain, fname);
-            //AdminMonitor.CompleteTask(true, "Backup complete to: " + path);
-            //var res = new FilePathResult("~/content/" + fname,System.Net.Mime.MediaTypeNames.Text.Plain);
-            //res.FileDownloadName = fname;
-            //return res;
         }
         catch (Exception e)
         {
             return FailAdminTask("Failed to backup database", e);
-            //AdminMonitor.CompleteTask(false, "Failed to backup database", e);
-
-            //var bytes = Encoding.UTF8.GetBytes(e.Message);
-            //var stream = new MemoryStream(bytes);
-
-            //var dt = DateTime.Now;
-            //return File(stream, "text/plain", string.Format("backup-error-{0:d4}-{1:d2}-{2:d2}.txt", dt.Year, dt.Month, dt.Day));
         }
     }
 
-    //
-    // Get: //BackupTail
-    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
-    public ActionResult BackupTail(int count = 100, DateTime? from = null, string filter = null)
-    {
-        var users = Database.SerializeUsers(true, from);
-        var dances = Database.SerializeDances(true, from);
-        var tags = Database.SerializeTags(true, from);
-        var playlists = Database.SerializeTags(true, from);
-        var searches = Database.SerializeSearches(true, from);
+    /// <summary>The tables BackupDatabase can write, in the order a backup file holds them</summary>
+    private static readonly string[] LegacyBackupParameters =
+        ["users", "dances", "tags", "playlists", "searches", "songs", "useLookupHistory"];
 
-        SongFilter songFilter = null;
-        if (!string.IsNullOrWhiteSpace(filter))
-        {
-            songFilter = Database.SearchService.GetSongFilter(filter);
-        }
-
-        var songs = Database.SerializeSongs(true, true, count, from, songFilter);
-
-        var s = string.Empty;
-        if (users.Count > 0)
-        {
-            s += string.Join("\r\n", users) + "\r\n";
-        }
-
-        if (dances.Count > 0)
-        {
-            s += string.Join("\r\n", dances) + "\r\n";
-        }
-
-        if (tags.Count > 0)
-        {
-            s += string.Join("\r\n", tags) + "\r\n";
-        }
-
-        if (playlists.Count > 0)
-        {
-            s += string.Join("\r\n", playlists) + "\r\n";
-        }
-
-        if (searches.Count > 0)
-        {
-            s += string.Join("\r\n", searches) + "\r\n";
-        }
-
-        s += string.Join("\r\n", songs);
-
-        var bytes = Encoding.UTF8.GetBytes(s);
-        var stream = new MemoryStream(bytes);
-
-        var dt = DateTime.Now;
-        return File(stream, "text/plain", $"tail-{dt.Year:d4}-{dt.Month:d2}-{dt.Day:d2}.txt");
-    }
+    public static IReadOnlyList<string> BackupTables { get; } =
+        ["users", "dances", "tags", "playlists", "searches"];
 
     //
-    // Get: //BackupDelta
-    [HttpPost]
-    [ValidateAntiForgeryToken]
-    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
-    public ActionResult BackupDelta(IFormFile file)
-    {
-        var lines = UploadFile(file);
-
-        var exclusions = new HashSet<Guid>();
-        foreach (var line in lines)
-        {
-            if (Guid.TryParse(line, out var guid))
-            {
-                _ = exclusions.Add(guid);
-            }
-        }
-
-        var songs = Database.SerializeSongs(true, true, -1, null, null, exclusions);
-
-        var s = string.Join("\r\n", songs);
-        var bytes = Encoding.UTF8.GetBytes(s);
-        var stream = new MemoryStream(bytes);
-
-        var dt = DateTime.Now;
-        return File(stream, "text/plain", $"tail-{dt.Year:d4}-{dt.Month:d2}-{dt.Day:d2}.txt");
-    }
-
-
-    //
-    // Get: //BackupTail
+    // GET: /Admin/ExportCsv
+    // Every song that has a sample and a dance, in the customer CSV format
     [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> ExportCsv()
     {
@@ -2502,27 +2415,15 @@ public class AdminController(
         return File(stream, "text/csv", $"songs-{dt.Year:d4}-{dt.Month:d2}-{dt.Day:d2}.csv");
     }
 
-    //
-    // Get: //RestoreDatabase
-    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
-    public async Task<IActionResult> RestoreDatabase([FromServices] UserManager<ApplicationUser> userManager,
-        [FromServices] RoleManager<IdentityRole> roleManager)
-    {
-        await RestoreDb(userManager, roleManager);
-
-        ViewBag.Name = "Restore Database";
-        ViewBag.Success = true;
-        ViewBag.Message = "Database was successfully restored.";
-
-        return View("Results");
-    }
-
     #endregion
 
     #region Search
 
     //
-    // Get: //ResetSearchIdx
+    // POST: /Admin/ResetSearchIdx
+    // Deletes and recreates the index, empty
+    [HttpPost]
+    [ValidateAntiForgeryToken]
     [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> ResetSearchIdx(string id = "default")
     {
@@ -2546,7 +2447,11 @@ public class AdminController(
     }
 
     //
-    // Get: UpdateSearchIdx
+    // POST: /Admin/UpdateSearchIdx
+    // Moves the active index to the next schema version
+    // (architecture/runbooks/search-index-breaking-migration.md)
+    [HttpPost]
+    [ValidateAntiForgeryToken]
     [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> UpdateSearchIdx([FromServices] UpdateMessageService updateMessage)
     {
@@ -2644,15 +2549,9 @@ public class AdminController(
             await migrator.MigrateAsync(targetMigration);
         }
 
-        await ReseedDb(userManager, roleManager);
+        await UserManagerHelpers.SeedData(userManager, roleManager, Configuration);
 
         Logger.LogInformation("Exiting RestoreDB");
-    }
-
-    private async Task ReseedDb(UserManager<ApplicationUser> userManager,
-        RoleManager<IdentityRole> roleManager)
-    {
-        await UserManagerHelpers.SeedData(userManager, roleManager, Configuration);
     }
 
     #endregion

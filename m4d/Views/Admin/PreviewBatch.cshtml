@@ -1,7 +1,10 @@
+@using m4d.ViewModels
 @model IEnumerable<m4dModels.Song>
 
 @{
     ViewBag.Title = ViewBag.Name ?? "Preview Batch";
+    ViewBag.BreadCrumbs = BreadCrumbItem.BuildAdminTrail(
+        ViewBag.Title, AdminSection.Songs, "Upload Catalog", "/Admin/UploadCatalog");
 }
 
 <h1>@ViewBag.Title</h1>

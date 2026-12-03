@@ -32,9 +32,12 @@ public partial class AdminNavigationTests
         // The admin index itself
         "/Admin",
 
+        // Old names that redirect to the page that replaced them
+        "/Admin/InitializationTasks",
+        "/Admin/UploadBackup",
+
         // Pages reached from a listed page
         "/Admin/AdminStatus",
-        "/Admin/UploadCatalog",
         "/ApplicationUsers/Create",
         "/ApplicationUsers/DeleteUnconfirmed",
         "/ApplicationUsers/Merge",
@@ -42,12 +45,12 @@ public partial class AdminNavigationTests
         "/PlayList/BulkCreate",
         "/PlayList/Create",
         "/SharedIds/Preview",
+        "/Tag/Facets",
         "/UsageLog/DayLog",
         "/UsageLog/Pages",
 
         // Downloads
         "/Admin/BackupDatabase",
-        "/Admin/ExportCsv",
         "/Admin/Http4xxExportCsv",
         "/Admin/IndexBackup",
 
@@ -55,27 +58,15 @@ public partial class AdminNavigationTests
         "/Admin/ConnectSpotifyServiceAccount",
         "/Admin/SpotifyServiceAccountCallback",
 
-        // Actions that do something and redirect or report (to become POSTs, or be removed, in
-        // later phases)
-        "/Admin/BackupTail",
+        // Actions that do something and redirect or report (the Diagnostics ones become POSTs
+        // when that page is split)
         "/Admin/CaptureGcSnapshot",
-        "/Admin/ClearSongCache",
-        "/Admin/DumpCleanupCount",
         "/Admin/ExpireMySpotifyConnection",
-        "/Admin/FlushTelemetry",
-        "/Admin/ReloadDances",
-        "/Admin/Reseed",
-        "/Admin/ResetAdmin",
-        "/Admin/ResetSearchIdx",
-        "/Admin/RestoreDatabase",
         "/Admin/ThrowException",
-        "/Admin/UpdateSearchIdx",
-        "/Admin/UpdateSitemap",
         "/ApplicationUsers/ClearCache",
         "/PlayList/RestoreAll",
         "/PlayList/UpdateAll",
         "/UsageLog/ClearCache",
-        "/Tag/CleanupTags",
 
         // Song list admin footer batch jobs, which act on the current search
         "/Song/BatchCleanService",
@@ -87,7 +78,6 @@ public partial class AdminNavigationTests
         "/Song/BatchSamples",
         "/Song/BatchValidateTempo",
         "/Song/CheckProperties",
-        "/Song/ClearMergeCache",
     };
 
     private static string ReadAdminNav()

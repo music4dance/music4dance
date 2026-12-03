@@ -263,7 +263,7 @@ warnings plus the admin update message.
 
 The admin update message is owned by the singleton `UpdateMessageService`, and
 `/api/health/status` returns it as `updateMessage`. It's set from
-`/Admin/InitializationTasks` (`Admin/UpdateWarning`). `UpdateSearchIdx` also sets it for the
+**Admin > Site Operations** (`/Admin/Operations`, which posts to `Admin/UpdateWarning`). `UpdateSearchIdx` also sets it for the
 length of a rebuild, and doesn't persist it, because nothing would clear it if the rebuild died
 with the process.
 

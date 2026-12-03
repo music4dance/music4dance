@@ -92,36 +92,6 @@ public class SearchesTests
     }
 
     [TestMethod]
-    public async Task SerializeSearches_FromDateFilter_ExcludesOlderRecords()
-    {
-        using var service = await DanceMusicTester.CreatePopulatedService("SearchesTests_FromDate");
-
-        // All test-searches.txt records have Modified dates in January 2016
-        var cutoff = new DateTime(2020, 1, 1);
-        var filtered = service.SerializeSearches(withHeader: false, from: cutoff);
-
-        Assert.AreEqual(0, filtered.Count, "Records older than the cutoff date should be excluded");
-    }
-
-    [TestMethod]
-    public async Task SerializeSearches_WithRecentRecord_IncludesItAfterCutoff()
-    {
-        using var service = await DanceMusicTester.CreateServiceWithUsers("SearchesTests_Recent");
-
-        var recentDate = DateTime.Now.AddDays(-1);
-        var lines = new List<string>
-        {
-            $"dwgray\tRecent Search\t.-CHA-.-.-.-.\tFalse\t1\t{recentDate:g}\t{recentDate:g}"
-        };
-        await service.LoadSearches(lines);
-
-        var cutoff = DateTime.Now.AddDays(-2);
-        var filtered = service.SerializeSearches(withHeader: false, from: cutoff);
-
-        Assert.AreEqual(1, filtered.Count, "A recently-modified record should appear after the cutoff");
-    }
-
-    [TestMethod]
     public async Task LoadSearches_SevenFieldFormat_MostRecentPageIsNull()
     {
         // Backward-compatibility: old 7-field backup files must load without error and

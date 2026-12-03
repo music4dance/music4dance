@@ -1,0 +1,126 @@
+@using m4d.Utilities
+@using m4d.ViewModels
+@model m4dModels.AdminStatus
+@inject m4d.Services.UpdateMessageService UpdateMessage
+
+@{
+    ViewBag.Title = "Site Operations";
+    ViewBag.BreadCrumbs = BreadCrumbItem.BuildAdminTrail(ViewBag.Title, AdminSection.Site);
+}
+
+<h1>@ViewBag.Title</h1>
+
+@if (TempData["Message"] is string message)
+{
+    <div class="alert alert-success">@message</div>
+}
+@if (TempData["ErrorMessage"] is string error)
+{
+    <div class="alert alert-warning">@error</div>
+}
+
+<h2 class="h4 mt-4">Admin task</h2>
+<p>
+    The long-running admin task (backups, reloads, batch jobs) is
+    <strong>@(Model.IsRunning ? "running" : !Model.HasRun ? "idle" : Model.Succeeded ? "finished" : "failed")</strong>:
+    @Model.Status
+</p>
+<p>
+    @Html.ActionLink("Show status", "AdminStatus", "Admin", null, new { @class = "btn btn-sm btn-outline-primary" })
+    @using (Html.BeginForm("ResetAdmin", "Admin", FormMethod.Post, new { @class = "d-inline" }))
+    {
+        @Html.AntiForgeryToken()
+        <button type="submit" class="btn btn-sm btn-outline-danger"
+                onclick="return confirm('Mark the current admin task failed so another can start? Use this only when a task died without finishing.');">
+            Reset admin task
+        </button>
+    }
+</p>
+
+<h2 class="h4 mt-4">Update warning</h2>
+<p>A banner on every page, for example during a search index rebuild.</p>
+@using (Html.BeginForm("UpdateWarning", "Admin", FormMethod.Post))
+{
+    @Html.AntiForgeryToken()
+    var update = UpdateMessage.Current;
+    if (update == null)
+    {
+        <textarea name="message" id="message" rows="4" class="form-control mb-2" style="max-width: 50rem;">
+We are in the process of upgrading the music4dance.net infrastructure. You should still be able to use the site to browse and search but please hold off doing any editing or registering an account until this banner disappears. Thanks!</textarea>
+        <div class="form-check mb-2">
+            <input type="checkbox" name="persist" id="persist" value="true" class="form-check-input" />
+            <label for="persist" class="form-check-label">Persist across restarts</label>
+        </div>
+        <button type="submit" class="btn btn-sm btn-primary">Show the warning</button>
+    }
+    else
+    {
+        <p>Current warning: <strong>@update.Message</strong></p>
+        <p>
+            Set by @(update.SetBy ?? "unknown") at @update.SetAt.ToString("u");
+            @(update.Persist ? "persists across restarts" : "cleared by the next restart")
+        </p>
+        <input type="hidden" name="message" value="" />
+        <button type="submit" class="btn btn-sm btn-outline-danger">Clear the warning</button>
+    }
+}
+
+<h2 class="h4 mt-4">Caches</h2>
+<ul>
+    <li>
+        Reload song stats:
+        @using (Html.BeginForm("ClearSongCache", "Admin", FormMethod.Post, new { @class = "d-inline" }))
+        {
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="reloadFromStore" value="true" />
+            <button type="submit" class="btn btn-link p-0 align-baseline">from the search index</button>
+        }
+        |
+        @using (Html.BeginForm("ClearSongCache", "Admin", FormMethod.Post, new { @class = "d-inline" }))
+        {
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="reloadFromStore" value="false" />
+            <button type="submit" class="btn btn-link p-0 align-baseline">from the cached file</button>
+        }
+    </li>
+    <li>
+        @using (Html.BeginForm("ReloadDances", "Admin", FormMethod.Post, new { @class = "d-inline" }))
+        {
+            @Html.AntiForgeryToken()
+            <button type="submit" class="btn btn-link p-0 align-baseline">Reload dances</button>
+        }
+        <span class="text-muted">from the database</span>
+    </li>
+    <li>
+        @using (Html.BeginForm("UpdateSitemap", "Admin", FormMethod.Post, new { @class = "d-inline" }))
+        {
+            @Html.AntiForgeryToken()
+            <button type="submit" class="btn btn-link p-0 align-baseline">Update the sitemap</button>
+        }
+        <span class="text-muted">re-reads its category files</span>
+    </li>
+    <li>
+        @using (Html.BeginForm("ExportFallbacks", "Admin", FormMethod.Post, new { @class = "d-inline" }))
+        {
+            @Html.AntiForgeryToken()
+            <button type="submit" class="btn btn-link p-0 align-baseline"
+                    onclick="return confirm('Overwrite the checked-in dance-environment-fallback.json and artist-index-fallback.json with the current dance stats and a freshly built artist index?');">
+                Export fallbacks
+            </button>
+        }
+        <span class="text-muted">
+            writes the cold-start snapshots under ClientApp (see
+            <code>architecture/runbooks/refresh-fallback-snapshots.md</code>)
+        </span>
+    </li>
+</ul>
+
+<h2 class="h4 mt-4">Test keys</h2>
+<p>
+    Using test keys: <strong>@GlobalState.UseTestKeys</strong>
+    @using (Html.BeginForm("ToggleTestKeys", "Admin", FormMethod.Post, new { @class = "d-inline ms-2" }))
+    {
+        @Html.AntiForgeryToken()
+        <button type="submit" class="btn btn-sm btn-outline-secondary">Toggle</button>
+    }
+</p>

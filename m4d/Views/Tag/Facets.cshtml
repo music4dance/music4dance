@@ -1,0 +1,46 @@
+@using m4d.ViewModels
+@model TagFacetsModel
+
+@{
+    ViewBag.Title = $"Index Tag Facets: {Model.Set.Title}";
+    ViewBag.BreadCrumbs = BreadCrumbItem.BuildAdminTrail(
+        Model.Set.Title, AdminSection.Songs, "Tag List", "/Tag/List");
+}
+
+<h1>@ViewBag.Title</h1>
+
+<p>
+    The top @TagFacetSet.Count values of each facet field, counted over the whole search index.
+    Other sets:
+    @foreach (var set in TagFacetSet.All.Where(s => s != Model.Set))
+    {
+        <a href="@Url.Action("Facets", "Tag", new { set = set.Key })" class="me-2">@set.Title</a>
+    }
+</p>
+
+@foreach (var category in Model.Categories)
+{
+    <h2 class="h4 mt-4"><code>@category.Field</code></h2>
+    @if (category.Values.Count == 0)
+    {
+        <p class="text-muted">No values.</p>
+        continue;
+    }
+    <table class="table table-sm table-striped" style="max-width: 600px;">
+        <thead>
+            <tr>
+                <th scope="col">Tag</th>
+                <th scope="col" class="text-end">Songs</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var (value, count) in category.Values)
+            {
+                <tr>
+                    <td>@value</td>
+                    <td class="text-end">@count.ToString("N0")</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}

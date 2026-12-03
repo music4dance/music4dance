@@ -1,0 +1,15 @@
+@using m4dModels
+@model string
+@inject ISearchServiceManager SearchService
+@*
+    A <select> of the configured search indexes, the active one selected. The model is the form
+    field's name (idxName, name, id, ...) - each admin action names its index parameter differently.
+*@
+
+<select name="@Model" class="form-select form-select-sm d-inline-block w-auto" aria-label="Search index">
+    @foreach (var id in SearchService.GetAvailableIds())
+    {
+        var active = id == SearchService.DefaultId;
+        <option value="@id" selected="@active">@id@(active ? " (active)" : "")</option>
+    }
+</select>

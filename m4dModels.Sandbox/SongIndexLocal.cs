@@ -109,7 +109,7 @@ public class SongIndexLocal : SongIndex
     }
 
     /// <summary>
-    /// Override LoadLightSongsStreamingAsync to provide in-memory light songs for merge testing.
+    /// Override LoadLightSongsStreamingAsync to provide in-memory light songs for tests.
     /// Loads songs from DanceStats cache which is populated during testing.
     /// </summary>
     public override async IAsyncEnumerable<Song> LoadLightSongsStreamingAsync(

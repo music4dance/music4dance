@@ -61,11 +61,6 @@ public partial class DanceMusicCoreService(DanceMusicContext context, ISearchSer
     public SongIndex SongIndex =>
         _songSearch ??= GetSongIndex("default");
 
-    private MergeManager _mergeManager;
-
-    public MergeManager MergeManager =>
-        _mergeManager ??= new MergeManager(SongIndex, DanceStatsManager);
-
     private SharedIdLog _sharedIds;
 
     public SharedIdLog SharedIds => _sharedIds ??= new SharedIdLog(this);
@@ -445,28 +440,9 @@ public partial class DanceMusicCoreService(DanceMusicContext context, ISearchSer
 
     #region Merging
 
-    public async Task<IReadOnlyCollection<Song>> FindMergeCandidates(int n, int level)
-    {
-        return await MergeManager.GetMergeCandidates(n, level);
-    }
-
-    public void RemoveMergeCandidates(IEnumerable<Song> songs)
-    {
-        foreach (var song in songs)
-        {
-            MergeManager.RemoveMergeCandidate(song);
-        }
-    }
-
-    public void ClearMergeCandidates()
-    {
-        MergeManager.ClearMergeCandidateCache();
-    }
-
     public void ClearCache()
     {
         _ = DanceStatsManager.ClearCache(this, true);
-        MergeManager.ClearMergeCandidateCache();
         _songSearch = null;
     }
 

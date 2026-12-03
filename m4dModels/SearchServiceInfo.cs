@@ -41,6 +41,7 @@ public interface ISearchServiceManager
 public class SearchServiceManager : ISearchServiceManager
 {
     public static readonly string ExperimentalId = "SongIndexExperimental";
+    public static readonly string ProductionId = "SongIndexProd";
 
     /// <summary>
     /// Set by the host's composition root to bridge search-success signals to its own service
@@ -80,7 +81,7 @@ public class SearchServiceManager : ISearchServiceManager
         var env = configuration["SEARCHINDEX"];
         if (string.IsNullOrEmpty(env))
         {
-            DefaultId = "SongIndexProd";
+            DefaultId = ProductionId;
         }
         else
         {
@@ -272,7 +273,7 @@ public class SearchServiceInfo(string id, int version, string name,
 
     /// <summary>
     /// When this instance will next re-read the live index schema, or null if it holds no cached
-    /// view. Surfaced on Admin -> Initialization Tasks so the wait after adding a field (see
+    /// view. Surfaced on Admin -> Search Index so the wait after adding a field (see
     /// architecture/runbooks/artist-index-operations.md) is something to read rather than guess at.
     /// </summary>
     public DateTime? SchemaCacheExpiry(bool isNext) =>
@@ -312,6 +313,10 @@ public class SearchServiceInfo(string id, int version, string name,
             : $"{Id}-{((isNext ?? manager.NextVersion) ? manager.CodeVersion + 1 : manager.ConfigVersion)}";
 
     public bool HasVersion(int version) => _versionedNames.ContainsKey(version);
+
+    /// <summary>Whether this id has an index at the schema version the site is using now</summary>
+    public bool HasCurrentVersion =>
+        HasVersion(manager.NextVersion ? manager.CodeVersion + 1 : manager.ConfigVersion);
 
     private string GetVersionedName(bool? isNext = null)
     {
