@@ -35,7 +35,7 @@ The current key expires **2027-10-14**.
 
 ## Verification
 
-- `/Admin/Diagnostics` → **Expiring Credentials** shows the new date for the AutoMapper license
+- The Diagnostics Overview (`/Admin/Diagnostics`) → **Expiring Credentials** shows the new date for the AutoMapper license
   key.
 - No `LuckyPennySoftware.AutoMapper.License` errors in the next log pull (see
   [read-production-logs](read-production-logs.md)).

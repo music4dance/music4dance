@@ -183,10 +183,30 @@ export const adminNav: AdminNavSection[] = [
     title: "Diagnostics",
     items: [
       {
-        title: "Diagnostics",
+        title: "Overview",
         href: "/Admin/Diagnostics",
         description:
-          "Environment, memory, logging, feature flags, traffic, security and 4xx errors",
+          "Environment, the active index, credentials, feature flags, counters, the last hour at a glance",
+      },
+      {
+        title: "Traffic & Security",
+        href: "/Admin/Traffic",
+        description: "Rate limiting, crawler throttle, sign-in attempts and bot hits",
+      },
+      {
+        title: "HTTP 4xx Errors",
+        href: "/Admin/Http4xx",
+        description: "The URLs that get 4xx responses, with a CSV export for triage",
+      },
+      {
+        title: "Memory",
+        href: "/Admin/Memory",
+        description: "GC snapshot, force a collection, memory dumps",
+      },
+      {
+        title: "Logging",
+        href: "/Admin/Logging",
+        description: "Set the log level until the next restart; emit test logs",
       },
       {
         title: "Ranked Search",

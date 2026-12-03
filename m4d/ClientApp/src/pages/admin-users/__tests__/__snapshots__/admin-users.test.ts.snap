@@ -37,7 +37,7 @@ exports[`admin-users page > renders the admin users page 1`] = `
         </div>
         <div class="col-md-2">
           <p class="mb-2"><a href="/ApplicationUsers/Create" class="btn btn-primary" role="button">New Pseudo User</a></p>
-          <p class="mb-2"><a href="/ApplicationUsers/ClearCache" class="btn btn-secondary" role="button">Clear Cache</a></p>
+          <form class="mb-2" action="/ApplicationUsers/ClearCache" method="post"><input type="hidden" name="__RequestVerificationToken"><button class="btn btn-secondary" type="submit">Clear Cache</button></form>
           <p class="mb-2"><a href="/ApplicationUsers/VotingResults" class="btn btn-primary" role="button">Voting Results</a></p>
           <p class="mb-0"><a href="/ApplicationUsers/DeleteUnconfirmed" class="btn btn-danger" role="button">Delete Unconfirmed</a></p>
         </div>

@@ -14,7 +14,6 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -47,34 +46,7 @@ public class Review
     public IList<Song> Songs { get; set; }
 }
 
-public class SetupDiagnosticsAttribute : ActionFilterAttribute
-{
-    public override void OnActionExecuting(ActionExecutingContext context)
-    {
-        // Set up static diagnostic data before the action executes
-        if (context.Controller is AdminController controller)
-        {
-            controller.SetupDiagnosticAttributes();
-        }
-    }
-
-    public override void OnResultExecuting(ResultExecutingContext context)
-    {
-        // Set up GC/dump data after action completes, but only for Diagnostics view
-        // and only if not already set by the action
-        if (context.Result is ViewResult viewResult &&
-            (viewResult.ViewName == "Diagnostics" || viewResult.ViewName == null && context.RouteData.Values["action"]?.ToString() == "Diagnostics") &&
-            context.Controller is AdminController controller)
-        {
-            controller.ViewBag.GcSnapshot ??= GcDiagnostics.CaptureSnapshot();
-            controller.ViewBag.RecentDumps ??= GcDiagnostics.GetRecentDumps();
-        }
-    }
-}
-
-
 [Authorize]
-[SetupDiagnostics]
 public class AdminController(
     DanceMusicContext context, UserManager<ApplicationUser> userManager,
     ISearchServiceManager searchService, IDanceStatsManager danceStatsManager,
@@ -104,7 +76,7 @@ public class AdminController(
     }
 
     //
-    // GET: /Admin/ExpireMySpotifyConnection
+    // POST: /Admin/ExpireMySpotifyConnection
     // Test hook for the Spotify refresh-token expiration recovery path (see
     // architecture/music-services/music-service-api-calls.md § Spotify Refresh-Token Expiration
     // Handling). Corrupts the current signed-in user's Spotify tokens - both the cached
@@ -118,6 +90,8 @@ public class AdminController(
     // cloud instance) so it can be exercised there too. Only ever touches the calling admin's
     // own cookie; clearing AdmAuthentication's cache is harmless for other users - it just
     // forces their next request to rebuild their cached auth from their own still-valid cookie.
+    [HttpPost]
+    [ValidateAntiForgeryToken]
     [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public async Task<ActionResult> ExpireMySpotifyConnection(
         [FromServices] IWebHostEnvironment environment)
@@ -151,12 +125,11 @@ public class AdminController(
         // re-read the (now-corrupted) cookie.
         AdmAuthentication.Clear();
 
-        ViewBag.Title = "Spotify connection expired (test)";
-        ViewBag.Message =
+        TempData["Message"] =
             "Your Spotify connection has been corrupted for testing. The next Spotify " +
             "action (Add to Playlist, Create Spotify Playlist, etc.) should now fail and " +
             "show the reconnect flow.";
-        return View("Info");
+        return RedirectToAction(nameof(Diagnostics));
     }
 
     //
@@ -813,18 +786,60 @@ public class AdminController(
         }
     }
 
+    #region Diagnostics
+
+    // The Diagnostics section (architecture/observability/logging-and-diagnostics.md): an
+    // Overview, then a page each for traffic and security, 4xx errors, memory and logging. The
+    // actions on these pages redirect back to their own page, so one doesn't recompute the others.
+
     //
     // GET: /Admin/Diagnostics
+    // The Overview. ?http4xxFilter= was the 4xx table's filter when it lived here, so a bookmark
+    // with it goes to that table's page.
     [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
-    public ActionResult Diagnostics(Http4xxUrlFilter http4xxFilter = Http4xxUrlFilter.All)
+    public ActionResult Diagnostics(
+        [FromServices] IWebHostEnvironment environment, Http4xxUrlFilter? http4xxFilter = null)
     {
-        // GcSnapshot and RecentDumps set by filter
-        // Add security stats for Phase 1
+        if (http4xxFilter.HasValue)
+        {
+            return RedirectToActionPermanent(nameof(Http4xx), new { filter = http4xxFilter.Value });
+        }
+
+        return View(new DiagnosticsOverviewModel
+        {
+            Http4xxLastHour = _http4xxTracker.GetStats(0).LastHourCount,
+            RateLimitedLastHour = _rateLimitingTracker.LimitedLastHour(),
+            FailedSignInsLastHour = _authTracker.FailedLastHour(),
+            WorkingSetMB = GcDiagnostics.CaptureSnapshot().WorkingSetMB,
+            StatsUpdateSource = DanceStatsManager.Source,
+            StatsUpdateTime = DanceStatsManager.LastUpdate,
+#if DEBUG
+            IsDebug = true,
+#endif
+            CanExpireSpotifyConnection = !environment.IsProduction(),
+        });
+    }
+
+    //
+    // GET: /Admin/Traffic
+    // Rate limiting, the crawler throttle, Meta short-circuits, sign-in attempts and bot hits
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
+    public ActionResult Traffic()
+    {
         ViewBag.AuthStats = _authTracker.GetStats();
         ViewBag.RateLimitStats = _rateLimitingTracker.GetStats();
-        ViewBag.Http4xxStats = _http4xxTracker.GetStats(100, http4xxFilter);
-        ViewBag.Http4xxFilter = http4xxFilter;
+        ViewBag.BotReport = SpiderManager.CreateBotReport();
         return View();
+    }
+
+    //
+    // GET: /Admin/Http4xx[?filter=ExcludeKnownAttacks]
+    // The top 100 URLs by 4xx response; the triage-4xx runbook works from the CSV export
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
+    public ActionResult Http4xx(Http4xxUrlFilter filter = Http4xxUrlFilter.All)
+    {
+        ViewBag.Http4xxFilter = filter;
+        return View(_http4xxTracker.GetStats(100, filter));
     }
 
     // GET: /Admin/Http4xxExportCsv
@@ -849,7 +864,20 @@ public class AdminController(
     }
 
     //
-    // GET: /Admin/CaptureGcSnapshot
+    // GET: /Admin/Memory
+    // A GC snapshot taken as the page loads, and the memory dumps on disk
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
+    public ActionResult Memory()
+    {
+        ViewBag.RecentDumps = GcDiagnostics.GetRecentDumps();
+        return View(GcDiagnostics.CaptureSnapshot());
+    }
+
+    //
+    // POST: /Admin/CaptureGcSnapshot
+    // The Memory page shows a fresh snapshot anyway; this also writes one to the log
+    [HttpPost]
+    [ValidateAntiForgeryToken]
     [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult CaptureGcSnapshot()
     {
@@ -860,9 +888,12 @@ public class AdminController(
             snapshot.Gen0Collections, snapshot.Gen1Collections, snapshot.Gen2Collections,
             snapshot.WorkingSetMB, snapshot.MemoryLoadPercent);
 
-        ViewBag.GcSnapshot = snapshot; // Explicit - we want THIS snapshot logged
-        ViewBag.Message = $"GC Snapshot captured at {snapshot.CapturedAt:HH:mm:ss.fff} and logged.";
-        return View("Diagnostics");
+        // The page takes its own snapshot when it loads, so say what this one logged
+        TempData["Message"] =
+            $"GC snapshot logged at {snapshot.CapturedAt:HH:mm:ss.fff}: managed {snapshot.TotalMemoryMB:F2} MB, " +
+            $"heap {snapshot.HeapSizeMB:F2} MB, working set {snapshot.WorkingSetMB:F2} MB, " +
+            $"Gen2 collections {snapshot.Gen2Collections}. The table below is a newer snapshot.";
+        return RedirectToAction(nameof(Memory));
     }
 
     //
@@ -878,31 +909,10 @@ public class AdminController(
         Logger.LogWarning("Forced GC: Before={BeforeMB:F2}MB, After={AfterMB:F2}MB, Delta={DeltaMB:F2}MB",
             before.TotalMemoryMB, after.TotalMemoryMB, deltaMB);
 
-        // Explicit - we need before/after snapshots for comparison display
-        ViewBag.GcSnapshot = after;
-        ViewBag.GcBefore = before;
-        ViewBag.GcAfter = after;
-        ViewBag.MemoryDelta = memoryDelta;
-
-        if (memoryDelta >= 0)
-            ViewBag.Message = $"Forced GC completed. Freed {deltaMB:F2} MB.";
-        else
-            ViewBag.Message = $"Forced GC completed. Memory increased by {-deltaMB:F2} MB.";
-
-        return View("Diagnostics");
-    }
-
-    //
-    // POST: /Admin/ResetAdmin
-    // Marks the current admin task failed, so a new one can start after one died without finishing
-    [HttpPost]
-    [ValidateAntiForgeryToken]
-    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
-    public ActionResult ResetAdmin()
-    {
-        AdminMonitor.CompleteTask(false, "Force Reset");
-        TempData["Message"] = "Admin task reset.";
-        return RedirectToAction(nameof(Operations));
+        TempData["Message"] =
+            $"Forced GC: managed memory went from {before.TotalMemoryMB:F2} MB to {after.TotalMemoryMB:F2} MB " +
+            (memoryDelta >= 0 ? $"(freed {deltaMB:F2} MB)." : $"(up {-deltaMB:F2} MB).");
+        return RedirectToAction(nameof(Memory));
     }
 
     //
@@ -924,24 +934,20 @@ public class AdminController(
             return PhysicalFile(result.FilePath, "application/octet-stream", result.FileName);
         }
 
-        ViewBag.DumpResult = result;
-
         if (result.Success)
         {
             Logger.LogInformation("Memory dump created: {FilePath} ({SizeMB:F2} MB)",
                 result.FilePath, result.FileSizeMB);
-            ViewBag.Message = $"Memory dump created: {result.FilePath} ({result.FileSizeMB:F2} MB)";
-            ViewBag.ErrorMessage = null;
+            TempData["Message"] =
+                $"{result.DumpType} dump created: {result.FilePath} ({result.FileSizeMB:F2} MB). Download it from Recent dumps.";
         }
         else
         {
             Logger.LogError("Memory dump failed: {Error}", result.ErrorMessage);
-            ViewBag.ErrorMessage = $"Memory dump failed: {result.ErrorMessage}";
-            ViewBag.Message = null;
+            TempData["ErrorMessage"] = $"Memory dump failed: {result.ErrorMessage}";
         }
 
-        // GcSnapshot and RecentDumps set by filter (will show new dump)
-        return View("Diagnostics");
+        return RedirectToAction(nameof(Memory));
     }
 
     //
@@ -977,16 +983,15 @@ public class AdminController(
         if (GcDiagnostics.DeleteDump(fileName))
         {
             Logger.LogInformation("Deleted dump file: {FileName}", fileName);
-            ViewBag.Message = $"Deleted dump file: {fileName}";
+            TempData["Message"] = $"Deleted dump file: {fileName}";
         }
         else
         {
             Logger.LogWarning("Failed to delete dump file: {FileName}", fileName);
-            ViewBag.ErrorMessage = $"Failed to delete dump file: {fileName}";
+            TempData["ErrorMessage"] = $"Failed to delete dump file: {fileName}";
         }
 
-        // GcSnapshot and RecentDumps set by filter (will show updated list)
-        return View("Diagnostics");
+        return RedirectToAction(nameof(Memory));
     }
 
     //
@@ -998,10 +1003,100 @@ public class AdminController(
     {
         var count = GcDiagnostics.DeleteAllDumps();
         Logger.LogInformation("Deleted {Count} dump files", count);
-        ViewBag.Message = $"Deleted {count} dump file(s).";
+        TempData["Message"] = $"Deleted {count} dump file(s).";
+        return RedirectToAction(nameof(Memory));
+    }
 
-        // GcSnapshot and RecentDumps set by filter (will show empty list)
-        return View("Diagnostics");
+    //
+    // GET: /Admin/Logging
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
+    public ActionResult Logging()
+    {
+        ViewBag.CurrentLogLevel = loggerFilterOptions.CurrentValue.MinLevel;
+        return View();
+    }
+
+    //
+    // POST: /Admin/SetLogLevel
+    // Changes the minimum level in memory, until the next restart
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
+    public ActionResult SetLogLevel(LogLevel level)
+    {
+        loggerFilterOptions.CurrentValue.MinLevel = level;
+        TempData["Message"] = $"Log level set: {level}";
+        return RedirectToAction(nameof(Logging));
+    }
+
+    //
+    // POST: /Admin/TestLog
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
+    public ActionResult TestLog(LogLevel level, string message = null)
+    {
+        message ??= $"Test log for {level}";
+        var logEnabled = Logger.IsEnabled(level);
+
+        Logger.Log(level, "Test Log via Logger: {Level} - {Message}", level, message);
+        Console.WriteLine($"Test Log via Console: {level} - {message}");
+
+        TempData["Message"] = $"Log message sent: '{message}'. LogLevel is enabled = {logEnabled}";
+        return RedirectToAction(nameof(Logging));
+    }
+
+    //
+    // POST: /Admin/ThrowException
+    // Test hook for the error page and exception logging
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
+    public ActionResult ThrowException()
+    {
+        throw new Exception("This is an intentional exception");
+    }
+
+    //
+    // POST: /Admin/ToggleRateLimitLogging
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
+    public ActionResult ToggleRateLimitLogging()
+    {
+        GlobalState.RateLimitLogging = !GlobalState.RateLimitLogging;
+        TempData["Message"] = $"Rate limit logging is now {(GlobalState.RateLimitLogging ? "ON" : "OFF")}";
+        return RedirectToAction(nameof(Traffic));
+    }
+
+    //
+    // GET: /Admin/RateLimitIpDetail?ip=...
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
+    public ActionResult RateLimitIpDetail(string ip)
+    {
+        if (string.IsNullOrEmpty(ip))
+        {
+            return RedirectToAction(nameof(Traffic));
+        }
+
+        ViewBag.IpAddress = ip;
+        ViewBag.Events = _rateLimitingTracker.GetEventsForIp(ip);
+        return View();
+    }
+
+    #endregion
+
+    //
+    // POST: /Admin/ResetAdmin
+    // Marks the current admin task failed, so a new one can start after one died without finishing
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
+    public ActionResult ResetAdmin()
+    {
+        AdminMonitor.CompleteTask(false, "Force Reset");
+        TempData["Message"] = "Admin task reset.";
+        return RedirectToAction(nameof(Operations));
     }
 
     //
@@ -1222,33 +1317,6 @@ public class AdminController(
     }
 
     //
-    // POST: /Admin/ToggleRateLimitLogging
-    [HttpPost]
-    [ValidateAntiForgeryToken]
-    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
-    public ActionResult ToggleRateLimitLogging()
-    {
-        GlobalState.RateLimitLogging = !GlobalState.RateLimitLogging;
-        TempData["Message"] = $"Rate limit logging is now {(GlobalState.RateLimitLogging ? "ON" : "OFF")}";
-        return RedirectToAction("Diagnostics");
-    }
-
-    //
-    // GET: /Admin/RateLimitIpDetail?ip=...
-    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
-    public ActionResult RateLimitIpDetail(string ip)
-    {
-        if (string.IsNullOrEmpty(ip))
-        {
-            return RedirectToAction("Diagnostics");
-        }
-
-        ViewBag.IpAddress = ip;
-        ViewBag.Events = _rateLimitingTracker.GetEventsForIp(ip);
-        return View();
-    }
-
-    //
     // GET: /Admin/Backups
     [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
     public ActionResult Backups()
@@ -1367,48 +1435,6 @@ public class AdminController(
         }
 
         return View("Results");
-    }
-
-    //
-    // Get: //ThrowException
-    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
-    public ActionResult ThrowException()
-    {
-        throw new Exception("This is an intentional exception");
-    }
-
-    //
-    // POST: /Admin/SetLogLevel
-    [HttpPost]
-    [ValidateAntiForgeryToken]
-    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
-    public ActionResult SetLogLevel(LogLevel level)
-    {
-        ViewBag.Name = "Set Log Level";
-        loggerFilterOptions.CurrentValue.MinLevel = level;
-        ViewBag.Success = true;
-        ViewBag.Message = $"Log level set: {level}";
-        ViewBag.CurrentLogLevel = loggerFilterOptions.CurrentValue.MinLevel.ToString();
-        return View("Diagnostics");
-    }
-
-    //
-    // Get: //TestLog
-    [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
-    public ActionResult TestLog(string message, LogLevel level)
-    {
-        ViewBag.Name = "Test Log";
-
-        var logEnabled = Logger.IsEnabled(level);
-
-        Logger.Log(level, $"Test Log via Logger: {level} - {message}");
-        Console.WriteLine($"Test Log via Console: {level} - {message}");
-
-        ViewBag.Success = true;
-        ViewBag.Message = $"Log message sent: '{message}'. LogLevel is enabled = {logEnabled}";
-        ViewBag.CurrentLogLevel = loggerFilterOptions.CurrentValue.MinLevel.ToString();
-
-        return View("Diagnostics");
     }
 
     //
@@ -2557,20 +2583,6 @@ public class AdminController(
     #endregion
 
     #region Utilities
-
-    internal void SetupDiagnosticAttributes()
-    {
-        ViewData["CurrentLogLevel"] = loggerFilterOptions.CurrentValue.MinLevel.ToString();
-        ViewData["BotReport"] = SpiderManager.CreateBotReport();
-        ViewData["SearchIdx"] = SearchService.DefaultId;
-        ViewData["StatsUpdateTime"] = DanceStatsManager.LastUpdate;
-        ViewData["StatsUpdateSource"] = DanceStatsManager.Source;
-#if DEBUG
-        ViewData["Debug"] = true;
-#else
-        ViewData["Debug"] = false;
-#endif
-    }
 
 
     private IList<string> HeaderFromList(IList<string> songs)

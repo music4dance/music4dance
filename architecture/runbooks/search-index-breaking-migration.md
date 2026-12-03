@@ -56,8 +56,9 @@ this. The concepts (`CodeVersion` / `ConfigVersion`, `SongIndexNext`, naming) ar
    This switch is in memory, and the app is single-instance (see
    [hosting-and-identity](../infrastructure/hosting-and-identity.md)). A restart reverts to
    `SEARCHINDEXVERSION`, so finish step 4 before the next deploy or restart.
-3. **Verify:** spot-check search, dance pages and tag filters. `/Admin/Diagnostics` should show
-   `songs-prod-N+1` active. Check that any new fields appear in diagnostics queries.
+3. **Verify:** spot-check search, dance pages and tag filters. The Diagnostics Overview
+   (`/Admin/Diagnostics`) and Search Index (`/Admin/SearchIndex`) should show `songs-prod-N+1`
+   active. Check that any new fields appear in diagnostics queries.
 4. **Repoint the partner API:**
    `./m4d-api/infra/repoint-alias.ps1 -Environment prod -Index songs-prod-N+1`. The API reads
    through the alias `songs-api-prod`, not the web app's config, so until this runs it keeps

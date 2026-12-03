@@ -2,10 +2,10 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-11-23
+**Last verified:** 2026-12-03
 **Code:** `m4d/Configuration/M4dApplicationExtensions.cs` (logging setup),
 `m4d/Services/Diagnostics/` (`GcDiagnostics`, `GcSnapshot`, `DumpResult`),
-`m4d/Controllers/AdminController.cs`, `m4d/Views/Admin/Diagnostics.cshtml`,
+`m4d/Controllers/AdminController.cs`, `m4d/Views/Admin/Memory.cshtml` and `Logging.cshtml`,
 `m4d/Configuration/RequestLogSetup.cs` and `m4d/Middleware/RequestLogFieldsMiddleware.cs` (app
 request log), `m4d/Configuration/AppLogUploadSetup.cs` (app log upload),
 `m4d/Services/LogFileUploader.cs` (copies both to blob storage)
@@ -22,10 +22,12 @@ covered in [service-resilience](../infrastructure/service-resilience.md).
 (`appsettings*.json` / App Configuration). Startup also writes progress lines with
 `Console.WriteLine`, including the service-health startup report.
 
-**Runtime log level.** The "Set to …" buttons and "Emit … log" links on `/Admin/Diagnostics` call
-`AdminController.SetLogLevel` (POST with antiforgery), which changes the minimum level in memory
-until the next restart, and `TestLog`, which writes one message at a chosen level. Both, and
-`ThrowException`, require `siteAdmin`.
+**Runtime log level.** The Logging page (`/Admin/Logging`, under Admin > Diagnostics) shows the
+current minimum level, with a "Set level" and an "Emit a test log" button per level. They post to
+`AdminController.SetLogLevel`, which changes the minimum level in memory until the next restart,
+and `TestLog`, which writes one message at that level; both redirect back to the page. The
+Diagnostics Overview has a "Throw an exception" test hook (`ThrowException`). All three are
+`siteAdmin`-only POSTs with antiforgery.
 
 **Persistence (both `msc4dnc` and `m4d-test`, since 2026-09-04).** App Service logging is set to
 **Filesystem, level Warning**, with container stdout/stderr also captured:
@@ -315,13 +317,14 @@ directory). See the `analyze-traffic` skill.
 
 ## Memory and GC diagnostics
 
-**Memory & GC Diagnostics** section on `/Admin/Diagnostics`. Every admin diagnostics page captures
-a fresh snapshot through the `SetupDiagnostics` filter.
+The Memory page (`/Admin/Memory`, under Admin > Diagnostics) takes a fresh snapshot each time it
+loads and lists the recent dumps. Each action below redirects back to it with its result, so
+none of them recomputes the other Diagnostics pages.
 
 | Action | Role | What it does |
 | --- | --- | --- |
-| *(page load)* / `GET /Admin/CaptureGcSnapshot` | `siteAdmin` | `GcDiagnostics.CaptureSnapshot()`: total managed memory, heap size, fragmented bytes, Gen0/1/2 collection counts, working set, memory-load percentage, available memory and high-load threshold, **Large Object Heap and Pinned Object Heap sizes**. `CaptureGcSnapshot` also logs it at Information |
-| `POST /Admin/ForceGarbageCollection` | `siteAdmin` | Full blocking, compacting Gen2 collection, run twice around `WaitForPendingFinalizers`. Shows before, after, and the bytes freed. Use sparingly in production |
+| *(page load)* / `POST /Admin/CaptureGcSnapshot` | `siteAdmin` | `GcDiagnostics.CaptureSnapshot()`: total managed memory, heap size, fragmented bytes, Gen0/1/2 collection counts, working set, memory-load percentage, available memory and high-load threshold, **Large Object Heap and Pinned Object Heap sizes**. `CaptureGcSnapshot` also logs it at Information |
+| `POST /Admin/ForceGarbageCollection` | `siteAdmin` | Full blocking, compacting Gen2 collection, run twice around `WaitForPendingFinalizers`. Reports managed memory before and after, and the bytes freed. Use sparingly in production |
 | `POST /Admin/CreateMemoryDump` (`Mini` / `Heap` / `Full`) | `siteAdmin` | Writes a dump of the running process. Tries `dotnet-dump collect`, then falls back to the runtime's own `createdump`. Logged at Warning |
 | `GET /Admin/DownloadDump`, `POST /Admin/DeleteDump`, `POST /Admin/DeleteAllDumps` | `siteAdmin` | Manage dump files. Download is restricted to the dump directory |
 

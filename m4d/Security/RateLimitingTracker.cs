@@ -39,6 +39,19 @@ public class RateLimitingTracker
         }
     }
 
+    /// <summary>
+    /// Requests the rate limiter refused in the last hour: one pass over the buffer, for the
+    /// Diagnostics Overview, instead of GetStats's 48 hourly buckets.
+    /// </summary>
+    public int LimitedLastHour()
+    {
+        var lastHour = DateTime.UtcNow.AddHours(-1);
+        lock (_lock)
+        {
+            return _events.ToList().Count(e => e.WasLimited && e.Timestamp >= lastHour);
+        }
+    }
+
     public RateLimitingStats GetStats()
     {
         lock (_lock)

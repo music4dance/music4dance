@@ -1,10 +1,10 @@
 ---
 name: analyze-4xx
 description: >-
-    Triages the production 4xx URL export from /Admin/Diagnostics — separates
+    Triages the production 4xx URL export from /Admin/Http4xx — separates
     scanner noise from real music4dance bugs, widens the attack filter, and
     updates the triage log. Use when the user asks to analyze 4xx/404 errors,
-    review the error export, look at the diagnostics 4xx table, or mentions a
+    review the error export, look at the admin HTTP 4xx Errors table, or mentions a
     4xx-urls-*.csv file.
 ---
 
@@ -45,7 +45,7 @@ Needs the user signed in to music4dance.net in Chrome with an account holding
 the `siteAdmin` role. Invoke the `claude-in-chrome` skill, load the
 browser tools in one `ToolSearch` call, then:
 
-1. `navigate` a new tab to `https://www.music4dance.net/Admin/Diagnostics`
+1. `navigate` a new tab to `https://www.music4dance.net/Admin/Http4xx`
    (any same-origin page works; this one confirms the session by its title).
 2. `javascript_tool` — fetch the export and check it before doing anything
    with it:
@@ -78,7 +78,8 @@ page's HTML**, which is why step 2 checks the body rather than the status. If
 `isCsv` is false, fall back to (b) — don't try to sign in, entering credentials
 is out of scope.
 
-**b. Ask the user** to visit `/Admin/Diagnostics`, click "Export CSV", and drop
+**b. Ask the user** to visit `/Admin/Http4xx` (Admin > Diagnostics > HTTP 4xx
+Errors), click "Download CSV", and drop
 the file in `local/`.
 
 ## Step 2 — Check what production is actually running

@@ -27,6 +27,7 @@ describe("adminNav", () => {
   test.each([
     ["/Admin/Diagnostics", "diagnostics"],
     ["/admin/diagnostics/", "diagnostics"],
+    ["/Admin/Http4xx", "diagnostics"],
     ["/sharedids", "songs"],
     ["/PartnerKeys/Clients", "partner-api"],
   ])("finds the section of %s", (path, key) => {

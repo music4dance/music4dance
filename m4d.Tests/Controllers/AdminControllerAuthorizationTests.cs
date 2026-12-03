@@ -62,6 +62,15 @@ public class AdminControllerAuthorizationTests
     [DataRow(nameof(AdminController.ResetAdmin))]
     [DataRow(nameof(AdminController.UpdateWarning))]
     [DataRow(nameof(AdminController.ExportFallbacks))]
+    [DataRow(nameof(AdminController.ToggleRateLimitLogging))]
+    [DataRow(nameof(AdminController.CaptureGcSnapshot))]
+    [DataRow(nameof(AdminController.ForceGarbageCollection))]
+    [DataRow(nameof(AdminController.CreateMemoryDump))]
+    [DataRow(nameof(AdminController.DeleteDump))]
+    [DataRow(nameof(AdminController.DeleteAllDumps))]
+    [DataRow(nameof(AdminController.TestLog))]
+    [DataRow(nameof(AdminController.ThrowException))]
+    [DataRow(nameof(AdminController.ExpireMySpotifyConnection))]
     public void GlobalStateActionsArePostWithAntiforgery(string name)
     {
         var action = Actions.Single(m => m.Name == name);
@@ -97,6 +106,19 @@ public class AdminControllerAuthorizationTests
             .ToList();
 
         Assert.AreEqual(0, offenders.Count, $"[Authorize] names a retired role: {string.Join(", ", offenders)}");
+    }
+
+    /// <summary>The cache-clearing actions on the Users and Usage Log pages</summary>
+    [TestMethod]
+    [DataRow(typeof(ApplicationUsersController))]
+    [DataRow(typeof(UsageLogController))]
+    public void ClearCacheIsPostWithAntiforgery(Type controller)
+    {
+        var action = controller.GetMethod("ClearCache")!;
+
+        Assert.IsNotNull(action.GetCustomAttribute<HttpPostAttribute>(), $"{controller.Name}.ClearCache must be [HttpPost]");
+        Assert.IsNotNull(action.GetCustomAttribute<ValidateAntiForgeryTokenAttribute>(),
+            $"{controller.Name}.ClearCache must validate the antiforgery token");
     }
 
     [TestMethod]

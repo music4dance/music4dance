@@ -9,7 +9,7 @@ namespace m4d.Middleware;
 /// Behind Cloudflare's proxy, the connection the app sees comes from a Cloudflare edge server,
 /// not the visitor. Cloudflare passes the visitor's address in CF-Connecting-IP. This
 /// middleware sets Connection.RemoteIpAddress to that address, so the identity rate limits,
-/// lockouts, login logging and /Admin/Diagnostics keep seeing visitors rather than lumping
+/// lockouts, login logging and /Admin/Traffic keep seeing visitors rather than lumping
 /// everyone behind one edge server together.
 ///
 /// The header is trusted only when the request provably came from Cloudflare: the address

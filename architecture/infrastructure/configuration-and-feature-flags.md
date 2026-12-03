@@ -152,7 +152,7 @@ go in user secrets.
 | `CloudflareClientIp:Enabled` | `CloudflareClientIpOptions` (`CloudflareClientIpMiddleware`) | Startup | `true` | (unset) |
 | `CloudflareClientIp:IpRanges` (`;`-separated CIDRs) | same | Startup | Cloudflare's published IPv4 and IPv6 ranges (2026-11-04) | (unset) |
 | `Configuration:BotFilter:ExcludeTokens` / `ExcludeFragments` / `BadFragments` (`;`-separated) | `SpiderManager` (`BotFilterInfo`) | Every check | Empty: no user agent is treated as a bot except an empty one | (unset; App Configuration) |
-| `CrawlerThrottle:Enabled` | `CrawlerThrottleOptions` (`CrawlerThrottleMiddleware`, `/Admin/Diagnostics`) | Per request | `true` | `true` |
+| `CrawlerThrottle:Enabled` | `CrawlerThrottleOptions` (`CrawlerThrottleMiddleware`, `/Admin/Traffic`) | Per request | `true` | `true` |
 | `CrawlerThrottle:MaxRequestsPerMinute` | same | Per request | `20` | `20` |
 | `CrawlerThrottle:ExemptFragments` (`;`-separated) | same | Per request | Google's crawlers, `bingbot`, `applebot`, `duckduckbot` | same list |
 | `CrawlerThrottle:PathPrefixes` (`;`-separated) | same | Per request | `/song;/customsearch;/dances` | same |

@@ -18,20 +18,20 @@ feature (the artist index work used this). What each action does is described in
 
 ## Steps
 
-1. **Baseline.** Open `/Admin/Diagnostics` → **Memory & GC Diagnostics** and note the managed
-   memory, heap, fragmentation, LOH/POH, working set, memory load and Gen2 count. **Capture GC
-   Snapshot** also writes it to the log.
-2. **Is it garbage or live?** Click **Force Garbage Collection**. It shows before and after, and
-   the bytes freed.
+1. **Baseline.** Open **Admin > Diagnostics > Memory** (`/Admin/Memory`) and note the managed
+   memory, heap, fragmentation, LOH/POH, working set, memory load and Gen2 count. The page takes a
+   fresh snapshot each time it loads; **Log a GC snapshot** also writes one to the log.
+2. **Is it garbage or live?** Click **Force GC**. The page comes back with the managed memory
+   before and after, and the bytes freed.
    - Large savings mean the memory was collectable garbage, so the problem is GC timing or
      settings rather than a leak.
    - Little savings with high memory means something is holding it live. Go to step 3.
-3. **Dump.** Choose **Heap** (usually enough for managed leaks) and click **Create Memory Dump**.
+3. **Dump.** Choose **Heap** (usually enough for managed leaks) and click **Create Dump**.
    - `Mini` is threads only and small.
    - `Full` is everything and very large. Avoid it in production unless you need native memory.
 
-   It uses `dotnet-dump` if available, otherwise the runtime's `createdump`. The result shows the
-   path and size, or an error.
+   It uses `dotnet-dump` if available, otherwise the runtime's `createdump`. The page comes back
+   with the path and size, or the error.
 4. **Download** the dump from the recent-dumps list, then **Delete** it, or use **Delete All**.
    Dumps live on the instance under `~/.local/share/m4d/dumps` and take up disk.
 5. **Analyze locally:**

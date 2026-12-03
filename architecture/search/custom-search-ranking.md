@@ -97,7 +97,7 @@ A singleton, registered in `AddM4dApplication`.
     current. Only a song's position waits for the rebuild, as does a newly tagged song joining
     the list or an untagged one leaving it.
 - **Logging.** Each build logs `Ranked {key}: {count} songs in {ms} ms`.
-- **Admin page.** `/Admin/RankedSearch` (`siteAdmin`; linked from the Admin index) lists this
+- **Admin page.** `/Admin/RankedSearch` (`siteAdmin`; under Admin > Diagnostics) lists this
   instance's cache: each list's songs, age, build time, last use and state (fresh, expired,
   building, failed with the error). Picking a search and dance shows that list 100 songs a page:
   position, title, artist, the rank key, votes, and the users counted, with the tags each holds on

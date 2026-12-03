@@ -2,7 +2,7 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-12-02 (Navigation, Site & Data and Songs & Tags pages); 2026-10-02 for the rest (code references checked; behavior not re-traced)
+**Last verified:** 2026-12-03 (Diagnostics pages); 2026-12-02 (Navigation, Site & Data and Songs & Tags pages); 2026-10-02 for the rest (code references checked; behavior not re-traced)
 **Code:** `m4d/ClientApp/src/config/adminNav.ts`, `m4d/ClientApp/src/components/AdminMenu.vue`, `m4d/ClientApp/src/pages/admin-index/`, `m4d/ViewModels/AdminSection.cs`, `m4d/Controllers/ApplicationUsersController.cs`, `m4d/Controllers/PlayListController.cs`, `m4d/Controllers/SearchesController.cs`, `m4d/Controllers/ActivityLogController.cs`
 
 Current-state reference for the `siteAdmin`-only admin index pages. All of these were originally
@@ -46,8 +46,8 @@ the list:
   the test's `NotAPage` list (downloads, state-changing actions, sub-pages). A new admin page that
   isn't in the nav fails CI.
 
-The remaining phases of [admin-section-reorganization](../plans/admin-section-reorganization.md)
-split Diagnostics into pages within this structure.
+What's left of [admin-section-reorganization](../plans/admin-section-reorganization.md) (the
+controller split and retiring the old roles) doesn't change the navigation.
 
 ## Site & Data and Songs & Tags pages
 
@@ -67,6 +67,22 @@ state is a `POST` with an antiforgery token, and the destructive ones ask for co
 
 The index pickers are the `_IndexPicker` partial, which lists `GetAvailableIds()` with the active
 index selected.
+
+## Diagnostics pages
+
+Read-mostly Razor pages on `AdminController`, where you look when something's wrong. Everything
+they show is in memory and starts over when the server restarts. Each action on them is a `POST`
+with an antiforgery token that redirects back to its own page with the result (`TempData`, shown
+by the `_TempDataMessages` partial), so it doesn't recompute the other pages.
+
+| Page | URL | What's on it |
+| --- | --- | --- |
+| Overview | `/Admin/Diagnostics` | The last hour at a glance (4xx responses, rate-limited requests, failed sign-ins, working set), each linking to its page; start time and uptime, environment, build flavor, App Configuration sentinel; the search index summary (`Enviroment` and `Active Index` are scraped by `reload-local-data.ps1`, so keep those labels); expiring credentials; feature flags; diagnostic counters and music service call counts; test hooks (Throw an exception, and Expire my Spotify connection outside Production) |
+| Traffic & Security | `/Admin/Traffic` | Rate limiting by hour and top IPs (each links to `RateLimitIpDetail`), the rate-limit logging toggle, Meta short-circuits, crawler throttle, authentication security, bot stats ([bot-and-abuse-defense](../security/bot-and-abuse-defense.md#admin-diagnostics)) |
+| HTTP 4xx Errors | `/Admin/Http4xx[?filter=…]` | The top 100 4xx URLs with the attack filters, and the CSV export (`/Admin/Http4xxExportCsv`). The old `/Admin/Diagnostics?http4xxFilter=…` redirects here |
+| Memory | `/Admin/Memory` | A GC snapshot taken as the page loads; log a snapshot, force a GC, create, download and delete memory dumps ([logging-and-diagnostics](../observability/logging-and-diagnostics.md#memory-and-gc-diagnostics)) |
+| Logging | `/Admin/Logging` | The current minimum log level; set it (until the next restart) or emit a test log at each level. `None` turns off all logging, errors included, so it asks first |
+| Ranked Search | `/Admin/RankedSearch` | The ranked-list cache behind custom search pages ([custom-search-ranking](../search/custom-search-ranking.md)) |
 
 ## Two paging strategies
 
@@ -161,8 +177,10 @@ search-health check in the codebase already uses `IsServiceHealthy`.
 
 ### Notes
 
-- `ClearCache` uses `RedirectToAction("Index")` (not `await Index()`) so it correctly bounces back
-  through the Vue-serving action.
+- `ClearCache` is a POST with antiforgery (the page's Clear Cache button is a small form carrying
+  `menuContext.xsrfToken`). It uses `RedirectToAction("Index")` (not `await Index()`) so it
+  correctly bounces back through the Vue-serving action. Usage Log's `ClearCache` (also a POST)
+  takes a `returnUrl` instead, so it goes back to the view and filters it was clicked on.
 - The "Deleted Users" stat counts users whose `UserName` starts with `DEL:`. In current code,
   `ApplicationUsersController.DeleteConfirmed` renames a deleted user to their GUID `Id` and then
   hard-removes the row — no live user ever has a `DEL:`-prefixed name today. This stat (and the

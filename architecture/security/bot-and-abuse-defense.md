@@ -2,16 +2,18 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-11-04
+**Last verified:** 2026-12-03
 **Code:** `m4d/Middleware/RateLimitingMiddleware.cs`, `m4d/Middleware/Http4xxTrackingMiddleware.cs`,
 `m4d/Middleware/CrawlerThrottleMiddleware.cs`, `m4d/Middleware/CloudflareClientIpMiddleware.cs`,
 `m4d/Security/` (`AuthenticationTracker`, `RateLimitingTracker`, `Http4xxTracker`, `CrawlerThrottle`, `CloudflareClientIp`),
-`m4d/Utilities/SpiderManager.cs`, `m4d/Utilities/GlobalState.cs`, `m4d/Views/Admin/Diagnostics.cshtml`
+`m4d/Utilities/SpiderManager.cs`, `m4d/Utilities/GlobalState.cs`, `m4d/Views/Admin/Traffic.cshtml`,
+`m4d/Views/Admin/Http4xx.cshtml`
 
 How music4dance handles crawlers, scrapers, credential stuffing and scanner noise. The four layers
 are independent. All of them are in-memory and per-instance, which is fine for the single-instance
 deployment (see [hosting-and-identity](../infrastructure/hosting-and-identity.md)), and all of them
-report to **`/Admin/Diagnostics`**.
+report to the admin Diagnostics section: **`/Admin/Traffic`** and **`/Admin/Http4xx`** (see
+[Admin diagnostics](#admin-diagnostics)).
 
 | Layer | Threat | Scope | Response |
 | --- | --- | --- | --- |
@@ -48,8 +50,8 @@ most recently when `CustomSearchController` picked up the same check in Septembe
   also match `BadFragments` — i.e. "is a spider" is necessary but not sufficient; used where the
   intent is to actually block/redirect rather than just to suppress logging.
 - `CreateBotReport()` snapshots the hit dictionary (+ `EmptyAgents`, `UpTime`) into
-  `IEnumerable<BotHitModel>` (agent, hit count, hits/sec), rendered at `/Admin/Diagnostics` via
-  `Views/Shared/_botreport.cshtml` (`ViewData["BotReport"]`, set in `AdminController.Diagnostics`).
+  `IEnumerable<BotHitModel>` (agent, hit count, hits/sec), rendered at `/Admin/Traffic` via
+  `Views/Shared/_botreport.cshtml` (`ViewBag.BotReport`, set in `AdminController.Traffic`).
   This is the entirety of the "tracking" half — an in-memory, per-instance, reset-on-restart
   hit-count-by-user-agent table for manual review, not a security event log like
   `RateLimitingTracker`.
@@ -280,13 +282,11 @@ status 200 (the `ErrorController` view rendering successfully), which falls outs
 `[400, 500)` check and is correctly skipped. No double-counting.
 
 **Admin wiring**: `AdminController` takes `Http4xxTracker` as a constructor-injected singleton
-(alongside `AuthenticationTracker`/`RateLimitingTracker`). `Diagnostics(Http4xxUrlFilter
-http4xxFilter = All)` sets `ViewBag.Http4xxStats = _http4xxTracker.GetStats(100, http4xxFilter)`
-and `ViewBag.Http4xxFilter`. Rendered in `Views/Admin/Diagnostics.cshtml` under "HTTP 4xx Errors"
-(between "Authentication Security" and "Bot Stats"), as a card + table following the same
-convention as the Rate Limiting/Auth sections — one row per (URL, status code), sorted by count,
+(alongside `AuthenticationTracker`/`RateLimitingTracker`). `Http4xx(Http4xxUrlFilter filter =
+All)` (`/Admin/Http4xx`) renders `_http4xxTracker.GetStats(100, filter)` in
+`Views/Admin/Http4xx.cshtml`, as a card + table — one row per (URL, status code), sorted by count,
 with an "attack" badge on rows `IsKnownAttack` flags. Three query-string-driven links (All /
-Known Attacks Only / Excluding Known Attacks) re-run `Diagnostics` with the filter applied server
+Known Attacks Only / Excluding Known Attacks) re-run `Http4xx` with the filter applied server
 side, so the displayed "top 100" reflects the filter rather than being truncated first and
 filtered client-side.
 
@@ -303,25 +303,31 @@ includes query string, truncates long URLs).
 
 **Limitations (by design, like the other trackers)**: in-memory only,
 resets on app restart; single-instance in-process (production runs as a single instance — no cross-instance aggregation, which is fine at
-current scale); no automated alerting, admin must check `/Admin/Diagnostics` manually (alerts
+current scale); no automated alerting, admin must check `/Admin/Http4xx` manually (alerts
 are proposed in [plans/site-monitoring-and-alerting](../plans/site-monitoring-and-alerting.md)).
 
 ## Admin diagnostics
 
-`/Admin/Diagnostics` (admin only) shows:
+Two pages under Admin > Diagnostics show these, both `siteAdmin` only. The Diagnostics Overview
+(`/Admin/Diagnostics`) also shows the last hour's 4xx count, rate-limited requests and failed
+sign-ins at a glance, each linking to the page with the detail.
+
+**Traffic & Security** (`/Admin/Traffic`):
 
 - **Rate limiting:** hourly activity (requests, limited, unique IPs, global vs per-IP hits; up to
   48 hours) and the top requesting IPs. Each IP links to `RateLimitIpDetail`.
 - **Authentication security:** hourly attempts (failed, suspicious, unique IPs and usernames),
   a suspicious-activity breakdown, the most targeted usernames, and the most active failing IPs.
 - **Meta and crawler short-circuit counts.**
-- **HTTP 4xx errors:** the layer 4 table, with All / Known attacks / Excluding known attacks
-  filters and a CSV export.
 - **Crawler throttle:** the current limit, and 429 counts per user agent.
 - **Bot stats:** the layer 1 user-agent hit counts.
 - **Rate-limit logging toggle** (`ToggleRateLimitLogging`). Turning it on logs every identity
   request's rate-limit decision at Information level. Use it during an active attack, then turn
   it off.
+
+**HTTP 4xx Errors** (`/Admin/Http4xx`): the layer 4 table, with All / Known attacks / Excluding
+known attacks filters and a CSV export. `/Admin/Diagnostics?http4xxFilter=…`, where the table used
+to live, redirects here.
 
 Procedures that use this page: [runbooks/respond-to-attack](../runbooks/respond-to-attack.md) and
 [runbooks/triage-4xx](../runbooks/triage-4xx.md).
@@ -339,7 +345,7 @@ Procedures that use this page: [runbooks/respond-to-attack](../runbooks/respond-
 
 - **Everything is in-memory and per instance**, so stats reset on restart. There's no
   cross-instance aggregation.
-- **No automated alerting.** Someone has to look at `/Admin/Diagnostics`. Application Insights is
+- **No automated alerting.** Someone has to look at `/Admin/Traffic` and `/Admin/Http4xx`. Application Insights is
   not currently enabled; see
   [log-persistence-options](../plans/log-persistence-options.md).
 - **The global limit can catch real users** during an attack. They get a friendly `429` and,
