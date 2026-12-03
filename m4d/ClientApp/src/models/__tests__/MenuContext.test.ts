@@ -190,4 +190,30 @@ describe("MenuContext.axiosXsrf", () => {
     expect(sent).toHaveLength(1);
     expect(get).not.toHaveBeenCalled();
   });
+
+  it("reuses a token another request already refreshed instead of fetching again", async () => {
+    const get = vi.spyOn(axios, "get").mockResolvedValue({ data: { token: "fresh" } });
+    const ctx = new MenuContext({ xsrfToken: "page-token" });
+    // The second request goes out with the page's token, but its rejection arrives only after
+    // the first request has already refreshed the token and succeeded.
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const slow = scripted([400, 200]);
+    const slowAdapter = async (config: InternalAxiosRequestConfig) => {
+      if (slow.sent.length === 0) {
+        await held;
+      }
+      return slow.adapter(config);
+    };
+    const fast = scripted([400, 200]);
+
+    const pendingSlow = ctx.axiosXsrf.get("/api/song/", { adapter: slowAdapter });
+    await ctx.axiosXsrf.get("/api/search?search=waltz", { adapter: fast.adapter });
+    release();
+    await pendingSlow;
+
+    expect(fast.sent).toEqual(["page-token", "fresh"]);
+    expect(slow.sent).toEqual(["page-token", "fresh"]);
+    expect(get).toHaveBeenCalledTimes(1);
+  });
 });

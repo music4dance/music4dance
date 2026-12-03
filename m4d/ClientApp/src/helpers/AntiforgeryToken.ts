@@ -95,10 +95,13 @@ export function ensureAntiforgeryToken(pageToken?: string): Promise<string> {
  * after the server rejected the current token; concurrent callers share one request.
  */
 export function refreshAntiforgeryToken(): Promise<string> {
-  replacement = "";
+  // The rejected token stays in use until the new one arrives; clearing it first would send
+  // the page's (equally stale) token from requests made in the meantime.
   clearStored();
   return fetchToken().then((token) => {
-    replacement = token;
+    if (token) {
+      replacement = token;
+    }
     return token;
   });
 }

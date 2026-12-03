@@ -144,11 +144,19 @@ needs one. `src/helpers/AntiforgeryToken.ts` does this:
 - **A rejected token is replaced once.** The cookie is a session cookie, so the browser can drop
   it while the page's token, or the kept one, lives on; every request then fails. The server
   marks an antiforgery `400` with `X-Antiforgery-Failed: 1` (`AntiforgeryFailureHeaderFilter`
-  for `[ValidateAntiForgeryToken]`, and `SuggestionController`'s own check). `axiosXsrf`'s
-  response interceptor sees the header, calls `refreshAntiforgeryToken()` (which fetches a new
-  token and cookie and uses it instead of the page's token for the rest of the page) and sends
-  the request again, once. Unmarked `400`s aren't retried. The usage beacon can't see its
-  response, but picks up the refreshed token through `currentAntiforgeryToken`.
+  for `[ValidateAntiForgeryToken]`, and `SuggestionController`'s own check). The filter runs at
+  Order -3000, ahead of `[ApiController]`'s `ClientErrorResultFilter` (-2000), which otherwise
+  swaps the antiforgery result for a ProblemDetails one first; it's registered as an instance
+  because `Filters.Add<T>()` would hide that Order. `axiosXsrf`'s response interceptor sees the
+  header, calls `refreshAntiforgeryToken()` (which fetches a new token and cookie and uses it
+  instead of the page's token for the rest of the page) and sends the request again, once. If
+  another request has already replaced the token, it retries with that instead of fetching
+  again. Unmarked `400`s aren't retried.
+- **What a refresh doesn't reach.** The usage beacon can't see its response, so it never
+  triggers a refresh; it picks up a refreshed token through `currentAntiforgeryToken` only when
+  an `axiosXsrf` call on the page has refreshed it. A page that sends only beacons keeps the
+  kept token until it's an hour old. Plain `<form>` posts (next bullet) render
+  `context.xsrfToken` and keep posting the page's token. Both are signed-in or rare paths.
 - `useUsageTracking` can't wait at send time, because `navigator.sendBeacon` runs at unload.
   So an anonymous visitor's tracker prefetches a token the page before sends start. A batch
   that's due before the token arrives is sent once it does. An unload with no token leaves the

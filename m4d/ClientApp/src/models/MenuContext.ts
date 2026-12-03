@@ -1,6 +1,7 @@
 import type { AxiosInstance, InternalAxiosRequestConfig } from "axios";
 import axios from "axios";
 import {
+  currentAntiforgeryToken,
   ensureAntiforgeryToken,
   isAntiforgeryFailure,
   refreshAntiforgeryToken,
@@ -168,7 +169,12 @@ export class MenuContext implements MenuContextInterface {
           throw error;
         }
         config.antiforgeryRetried = true;
-        const token = await refreshAntiforgeryToken().catch(() => "");
+        // Another request may have replaced the token since this one was sent; use that one
+        // rather than fetching again.
+        const sent = config.headers.get("RequestVerificationToken");
+        const current = currentAntiforgeryToken(this.xsrfToken);
+        const token =
+          current && current !== sent ? current : await refreshAntiforgeryToken().catch(() => "");
         if (!token) {
           throw error;
         }

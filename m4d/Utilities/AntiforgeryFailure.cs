@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Core.Infrastructure;
 using Microsoft.AspNetCore.Mvc.Filters;
 
@@ -14,15 +15,25 @@ public static class AntiforgeryFailure
     public const string HeaderName = "X-Antiforgery-Failed";
 
     public static void MarkResponse(HttpResponse response) => response.Headers[HeaderName] = "1";
+
+    /// <summary>
+    /// Registers <see cref="AntiforgeryFailureHeaderFilter"/> for every controller. As an instance:
+    /// Filters.Add&lt;T&gt;() wraps it in a TypeFilterAttribute whose Order (0) hides the filter's own.
+    /// </summary>
+    public static void AddHeaderFilter(MvcOptions options) =>
+        options.Filters.Add(new AntiforgeryFailureHeaderFilter());
 }
 
 /// <summary>
 /// Adds <see cref="AntiforgeryFailure.HeaderName"/> to the 400 that [ValidateAntiForgeryToken]
 /// returns. That rejection short-circuits as an authorization filter, so only an always-run
-/// result filter sees it.
+/// result filter sees it. It has to run before [ApiController]'s ClientErrorResultFilter
+/// (Order -2000), which replaces the antiforgery result with a ProblemDetails one.
 /// </summary>
-public class AntiforgeryFailureHeaderFilter : IAlwaysRunResultFilter
+public class AntiforgeryFailureHeaderFilter : IAlwaysRunResultFilter, IOrderedFilter
 {
+    public int Order => -3000;
+
     public void OnResultExecuting(ResultExecutingContext context)
     {
         if (context.Result is IAntiforgeryValidationFailedResult)
