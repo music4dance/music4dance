@@ -310,7 +310,7 @@ property logs is exactly the silent breakage that rule exists to prevent.
 
 This is what answers "how do songs and users stay consistent?":
 
-1. **Select songs** via `SongFilter` (`Admin/IndexBackup`). For API work, filter toward songs
+1. **Select songs** via `SongFilter` (`/Admin/Backups/BackupIndex`). For API work, filter toward songs
    carrying service IDs.
 2. **Derive the user set from the songs**, not the other way round. Scan the sampled property
    logs for every distinct `User=` value; that set — plus preserved service accounts — is

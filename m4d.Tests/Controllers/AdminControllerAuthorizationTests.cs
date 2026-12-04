@@ -18,11 +18,14 @@ namespace m4d.Tests.Controllers;
 [TestClass]
 public class AdminControllerAuthorizationTests
 {
+    // By namespace or by [Area("Admin")], so a controller that names the area from elsewhere is
+    // checked too (and fails EveryAreaControllerDerivesFromTheBase unless it uses the base)
     private static List<Type> AreaControllers =>
         [.. typeof(AdminControllerBase).Assembly.GetTypes()
-            .Where(t => t.Namespace == typeof(AdminControllerBase).Namespace
-                && typeof(ControllerBase).IsAssignableFrom(t)
-                && !t.IsAbstract)];
+            .Where(t => typeof(ControllerBase).IsAssignableFrom(t)
+                && !t.IsAbstract
+                && (t.Namespace == typeof(AdminControllerBase).Namespace
+                    || t.GetCustomAttribute<AreaAttribute>(inherit: true)?.RouteValue == "Admin"))];
 
     private static IEnumerable<MethodInfo> Actions =>
         AreaControllers.SelectMany(t => t

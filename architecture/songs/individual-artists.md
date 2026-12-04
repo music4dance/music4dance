@@ -325,7 +325,7 @@ Results are capped at 1,000 songs. The most prolific artist in the corpus has 35
 
 ## 6. Backfill and Admin Operations
 
-`Admin/BatchArtists`, from **Admin → Songs & Tags → Catalog Jobs**: pick the index, then a mode.
+`/Admin/CatalogJobs/Artists`, from **Admin → Songs & Tags → Catalog Jobs**: pick the index, then a mode.
 
 | Mode | Does |
 | ---- | ---- |
@@ -452,7 +452,7 @@ leading articles stripped.
 - A build that returns **zero** artists is treated as a failure when a non-empty snapshot is
   already held. An index mid-rebuild answers every page with no results without erroring, and
   publishing that would blank the page and then write the blank to disk.
-- `BatchArtists` invalidates it after `Apply`/`ApplyChanged`, so a backfill is visible at once on
+- The artists job invalidates it after `Apply`/`ApplyChanged`, so a backfill is visible at once on
   the instance that ran it. Other instances wait out their own 6 hours.
 
 There is no timer: refresh is request-driven, so a new song can take up to 6 hours *and a visit* to

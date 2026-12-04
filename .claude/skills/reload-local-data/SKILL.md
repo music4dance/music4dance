@@ -104,7 +104,7 @@ Known failure modes already fixed (check for regressions first):
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| `LoadIndex` (then `LoadIdx`) returns HTTP 400 with no Results page, and nothing reaches the controller | The index file is over ASP.NET Core's default 128 MB `MultipartBodyLengthLimit`. The antiforgery filter's form read fails first. `[DisableRequestSizeLimit]` only lifts Kestrel's cap. | `[RequestFormLimits(MultipartBodyLengthLimit = int.MaxValue)]` on `LoadIndex` and `ReloadDatabase` (2026-10) |
+| `LoadIndex` returns HTTP 400 with no Results page, and nothing reaches the controller | The index file is over ASP.NET Core's default 128 MB `MultipartBodyLengthLimit`. The antiforgery filter's form read fails first. `[DisableRequestSizeLimit]` only lifts Kestrel's cap. | `[RequestFormLimits(MultipartBodyLengthLimit = int.MaxValue)]` on `LoadIndex` and `ReloadDatabase` (2026-10) |
 
 Add a row whenever you fix a new one.
 

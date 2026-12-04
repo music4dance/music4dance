@@ -315,7 +315,7 @@ sign-ins at a glance, each linking to the page with the detail.
 **Traffic & Security** (`/Admin/Traffic`):
 
 - **Rate limiting:** hourly activity (requests, limited, unique IPs, global vs per-IP hits; up to
-  48 hours) and the top requesting IPs. Each IP links to `RateLimitIpDetail`.
+  48 hours) and the top requesting IPs. Each IP links to `/Admin/Traffic/IpDetail`.
 - **Authentication security:** hourly attempts (failed, suspicious, unique IPs and usernames),
   a suspicious-activity breakdown, the most targeted usernames, and the most active failing IPs.
 - **Meta and crawler short-circuit counts.**

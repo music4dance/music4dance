@@ -447,7 +447,7 @@ Batch and algorithmic users (`batch-*`, `tempo-bot`, `artist-bot`) are **exclude
 default `userChanges` history view and from the `humanOnly` history filter.
 
 `artist-bot` writes only the `Artists` property, from the credit-splitting heuristic. It is created
-on demand by **Admin -> BatchArtists**, and the save hook that writes as it stays dormant until the
+on demand by **Admin -> Catalog Jobs -> Artists**, and the save hook that writes as it stays dormant until the
 account exists - so deploying that code changes nothing until someone runs the batch.
 
 `batch|P` is additionally considered "invalid" if it carries a `DanceRating` property
@@ -811,7 +811,7 @@ check in `IsCompressed`, so toggling it never breaks reads either way. It's driv
 `FeatureManagement:SongPropertyCompression` config value, set from `Program.cs` at startup (not
 re-checked per request). The `m4d-vite-no-compression` launch profile
 (`FeatureManagement__SongPropertyCompression=false`) runs the app with it off, so the same
-backup/`LoadIdx` round trip against `SongIndexTest` can be repeated with compression disabled for
+backup/`LoadIndex` round trip against `SongIndexTest` can be repeated with compression disabled for
 an apples-to-apples comparison.
 
 The flag also has a `true` default in the base `m4d/appsettings.json` `FeatureManagement` section

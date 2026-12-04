@@ -32,7 +32,7 @@ for the songs they touch. If you want it:
   (`Song.AppendNameEdit`), so the history shows why it changed and a person's later edit wins.
 - Skip songs whose `Artist` a real user set. That's the same precedence `UpdateArtists` keeps
   for `Artists`.
-- Report first: log every `before -> after`, as `BatchArtists Report` does, and check the
+- Report first: log every `before -> after`, as the artists job's Report mode does, and check the
   list before applying.
 
 The add-time match ([add-song-matching-next](add-song-matching-next.md) § 1) reads the same

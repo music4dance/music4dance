@@ -272,6 +272,7 @@ public class SearchIndexController(
     [ValidateAntiForgeryToken]
     public async Task<ActionResult> Update([FromServices] UpdateMessageService updateMessage)
     {
+        var bannerSet = false;
         try
         {
             StartAdminTask("UpdateSearchIdx");
@@ -301,6 +302,7 @@ public class SearchIndexController(
 
             // Not persisted: nothing would clear it if the rebuild died with the process
             _ = updateMessage.Set(message.CleanWhitespace(), persist: false, "UpdateSearchIdx");
+            bannerSet = true;
 
             await Database.UpdateIndex();
 
@@ -312,13 +314,20 @@ public class SearchIndexController(
             ViewBag.Success = true;
             ViewBag.Message = @"Index Updated";
 
-            _ = updateMessage.Clear("UpdateSearchIdx");
-
             return CompleteAdminTask(true, @"UpdateSearchIdx");
         }
         catch (Exception e)
         {
-            return FailAdminTask($"Reset: {e.Message}", e);
+            return FailAdminTask($"Update: {e.Message}", e);
+        }
+        finally
+        {
+            // Whatever the outcome, so a failed rebuild doesn't leave the banner up; only when this
+            // action put it up, so an admin's own warning survives the early exits
+            if (bannerSet)
+            {
+                _ = updateMessage.Clear("UpdateSearchIdx");
+            }
         }
     }
 }

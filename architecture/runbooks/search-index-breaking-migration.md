@@ -14,7 +14,7 @@ this. The concepts (`CodeVersion` / `ConfigVersion`, `SongIndexNext`, naming) ar
 
 ## Prerequisites / access
 
-- `siteAdmin` (to run `UpdateSearchIdx`, `CloneIdx` and `SetSearchIdx`, including the rollback
+- `siteAdmin` (to run `/Admin/SearchIndex/Update`, `Clone` and `SetActive`, including the rollback
   below), and Azure AI Search access (to provision and delete indexes).
 - Enough Search capacity for two full indexes at once.
 - For the partner API's alias: Owner (or User Access Administrator) on the Search service, to
@@ -33,7 +33,7 @@ this. The concepts (`CodeVersion` / `ConfigVersion`, `SongIndexNext`, naming) ar
    **Don't bump `CodeVersion` yet.** Cutover works by setting `ConfigVersion = CodeVersion + 1`.
 5. **Test with the `m4d-next` profile**, with `SEARCHINDEXVERSION` set to N+1. Create and populate
    `songs-test-N+1` via **Update … → …** on **Admin → Search Index** on test, or with **Clone
-   from active** then **Make active** on the same page (`CloneIdx`, `SetSearchIdx`).
+   from active** then **Make active** on the same page (`Clone`, `SetActive`).
    Then point the test partner API at it, which also rehearses the production step:
    `./m4d-api/infra/repoint-alias.ps1 -Environment test -Index songs-test-N+1`, and run a lookup
    against `m4d-api-test` (see [add-a-partner](add-a-partner.md)).
@@ -85,8 +85,8 @@ keeps it, with no `NextVersion` toggle needed. `https://api.music4dance.net/v1/h
 
 Before step 5, a restart switches straight back to the previous index with no redeploy (the
 switch is in memory; `SEARCHINDEXVERSION` is still N), and dance stats reload on startup. **Make
-active** on **Admin → Search Index** (`SetSearchIdx`) isn't a rollback for this: it changes which
-index id is active, not the schema version, and it isn't offered on the active row. Fix the problem, then run `UpdateSearchIdx` again.
+active** on **Admin → Search Index** (`SetActive`) isn't a rollback for this: it changes which
+index id is active, not the schema version, and it isn't offered on the active row. Fix the problem, then run **Update** (`/Admin/SearchIndex/Update`) again.
 
 If the partner API was already repointed, point it back too. Its role on the old index is still
 there, so it works at once:

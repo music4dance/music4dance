@@ -33,6 +33,10 @@ public class BackupsController(
     : AdminControllerBase(context, userManager, searchService, danceStatsManager, configuration,
         fileProvider, backgroundTaskQueue, featureManager, logger, serviceHealth)
 {
+    /// <summary>The per-table flags BackupDatabase used to take, now refused</summary>
+    private static readonly string[] LegacyBackupParameters =
+        ["users", "dances", "tags", "playlists", "searches", "songs", "useLookupHistory"];
+
     /// <summary>The tables BackupDatabase can write, in the order a backup file holds them</summary>
     public static IReadOnlyList<string> BackupTables { get; } =
         ["users", "dances", "tags", "playlists", "searches"];
@@ -53,6 +57,18 @@ public class BackupsController(
     // BackupIndex backs those up.
     public ActionResult BackupDatabase([FromServices] AppDataPaths appDataPaths, string tables = null)
     {
+        // The old per-table flags (users=false, ...) would otherwise be ignored, and a request
+        // meant as a partial backup would quietly download everything, user accounts included
+        var legacy = LegacyBackupParameters
+            .Where(p => Request?.Query.ContainsKey(p) == true)
+            .ToList();
+        if (legacy.Count > 0)
+        {
+            return BadRequest(
+                $"BackupDatabase no longer takes {string.Join(", ", legacy)}. " +
+                $"Name the tables instead: tables={string.Join(",", BackupTables)}.");
+        }
+
         var requested = (tables ?? string.Empty)
             .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
             .ToList();

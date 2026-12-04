@@ -253,10 +253,10 @@ Every page below requires `siteAdmin`.
 - Test hooks: Throw an exception, Expire my Spotify connection
 
 **Traffic & Security** (`/Admin/Traffic`): rate limiting (by hour, top IPs, linking to
-`RateLimitIpDetail`), crawler throttle, Meta short-circuits, authentication security, bot stats.
+`/Admin/Traffic/IpDetail`), crawler throttle, Meta short-circuits, authentication security, bot stats.
 
 **HTTP 4xx Errors** (`/Admin/Http4xx`): the filterable table and the CSV export
-(`Http4xxExportCsv` keeps its URL).
+(`/Admin/Http4xx/ExportCsv`).
 
 **Memory** (`/Admin/Memory`): GC snapshot, force GC, memory dumps (create, download, delete). The
 memory actions redirect back here instead of re-rendering the whole Diagnostics page.
@@ -455,8 +455,9 @@ public abstract class AdminControllerBase(...) : DanceMusicController(...)
 - **Links** within the area need only the controller name. Links from the area to the rest of the
   site name `area = ""`, as the layout's footer links now do.
 - **No redirects.** Nothing outside the site links to the old URLs, so the old names
-  (`InitializationTasks`, `UploadBackup`, `Diagnostics?http4xxFilter=`, `BackupDatabase`'s
-  per-table flags) go rather than redirect. The skills, scripts and docs that name admin URLs are
+  (`InitializationTasks`, `UploadBackup`, `Diagnostics?http4xxFilter=`) go rather than redirect.
+  `BackupDatabase` still refuses its old per-table flags with a 400, because ignoring them would
+  download the user table to someone who asked for a partial backup. The skills, scripts and docs that name admin URLs are
   updated in the same PR.
 
 | Controller | Page | Actions |
@@ -487,7 +488,7 @@ Update these in the same PR as the change that affects them:
 | Dependent | What it uses | Change |
 | --- | --- | --- |
 | `reload-local-data` skill and `reload-local-data.ps1` | `GET /Admin/UploadBackup` as a login check; `POST /Admin/ReloadDatabase` and `/Admin/LoadIdx`; scrapes `Enviroment` and `Active Index` from `/Admin/Diagnostics` | Point the login check at `/Admin/Backups` (the redirect would also work) Keep the scraped labels, or move the scrape to `/Admin/SearchIndex`. If `LoadIdx` gets a `reset` checkbox, keep the `reset` form field name. |
-| `analyze-4xx` skill and the [triage-4xx](../runbooks/triage-4xx.md) runbook | `/Admin/Diagnostics` and `/Admin/Http4xxExportCsv` | Point to `/Admin/Http4xx`. The export URL doesn't change. |
+| `analyze-4xx` skill and the [triage-4xx](../runbooks/triage-4xx.md) runbook | `/Admin/Diagnostics` and `/Admin/Http4xxExportCsv` | Point to `/Admin/Http4xx`; the export is `/Admin/Http4xx/ExportCsv`. |
 | Runbooks: [capture-memory-diagnostics](../runbooks/capture-memory-diagnostics.md), [respond-to-attack](../runbooks/respond-to-attack.md), [refresh-fallback-snapshots](../runbooks/refresh-fallback-snapshots.md), [search-index-breaking-migration](../runbooks/search-index-breaking-migration.md), [analyze-usage-logs](../runbooks/analyze-usage-logs.md), [renew-automapper-license](../runbooks/renew-automapper-license.md) | Page names and sections | Update the navigation steps |
 | Reference docs: [data-layer](../infrastructure/data-layer.md), [logging-and-diagnostics](../observability/logging-and-diagnostics.md), [bot-and-abuse-defense](../security/bot-and-abuse-defense.md), [configuration-and-feature-flags](../infrastructure/configuration-and-feature-flags.md), [service-resilience](../infrastructure/service-resilience.md), [custom-search-ranking](../search/custom-search-ranking.md), [song-merge-algorithm](../songs/song-merge-algorithm.md), [song-search-results](../search/song-search-results.md), [tag-system](../songs/tag-system.md), [payments-and-premium](../users-admin/payments-and-premium.md) | Page names, removed actions | Update. Fold the final hierarchy into [admin-pages](../users-admin/admin-pages.md). |
 | `AdminControllerAuthorizationTests`, `MainMenu.test.ts` | Action names, menu items | Extend |
@@ -581,8 +582,9 @@ What phases 3 to 7 did differently from the plan above, or in addition to it:
 - **Admin area (phase 7).** Built as [Code organization](#code-organization) describes, with the
   URLs it gives (`/Admin/Songs/Search`, `/Admin/Backups/LoadIndex`, `/Admin/Http4xx/ExportCsv`,
   ...). Nothing outside the site linked to the old URLs, so they now 404 rather than redirect. The
-  unused `GET ReviewBatch` action went, and `BackupDatabase` no longer checks for the per-table
-  flags it dropped in phase 4. Links from the area to the rest of the site carry `area = ""`;
+  unused `GET ReviewBatch` action went; `BackupDatabase` still refuses the per-table flags it
+  dropped in phase 4. `SearchIndex/Update` now clears its banner when the rebuild fails as well as
+  when it succeeds. Links from the area to the rest of the site carry `area = ""`;
   without it they'd render an empty `href`, so the layout's footer links got it too. The e2e
   shared-ids test waits for `/Admin/Status` instead of `/Admin/AdminStatus`.
 

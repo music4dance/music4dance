@@ -171,6 +171,6 @@ Azure AI Search indices (appsettings.json, as of 2026-10-01):
 ## Related
 
 - [runbooks/search-index-breaking-migration](../runbooks/search-index-breaking-migration.md)
-- [index-backup-streaming](index-backup-streaming.md): how `UpdateSearchIdx` copies every song
+- [index-backup-streaming](index-backup-streaming.md): how `/Admin/SearchIndex/Update` copies every song
 - [song-filter](song-filter.md): `SongFilter` / `SongFilterNext` and OData generation
 - [song-internal-format](../songs/song-internal-format.md): index storage compression

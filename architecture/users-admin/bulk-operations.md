@@ -52,7 +52,7 @@ private ActionResult BatchAdminExecute(
 2. Calls `StartAdminTask(name)` to register the operation with `AdminMonitor`.
 3. Acquires a **transient (scoped) `DanceMusicCoreService`** via `Database.GetTransientService()`.
 4. Fires `Task.Run(...)` so control returns to the caller immediately; the browser is redirected
-   to the `AdminStatus` view.
+   to `/Admin/Status`.
 5. Inside the background task:
    - Calls `dms.SongIndex.Search(filter, 2000, CruftFilter.AllCruft)` to fetch up to **2 000 songs**.
    - Iterates over each song, calling `act(dms, song)`.
@@ -67,7 +67,7 @@ private ActionResult BatchAdminExecute(
 - The Azure index is updated in a **single bulk call** after all songs are processed — individual
   song failures do not abort the batch.
 - The operation runs on a thread-pool thread; it is not cancellable once started.
-- Progress is tracked via `AdminMonitor` and visible on the `Admin/AdminStatus` view.
+- Progress is tracked via `AdminMonitor` and visible on `/Admin/Status`.
 
 ---
 
@@ -472,7 +472,7 @@ names are resolved through `FindUser`, since tag lookups match the user name as 
 ("Spotify" on a playlist row is "spotify" in songs).
 
 **Admin → Songs & Tags → Catalog Jobs** has **Report** and **Apply** buttons for it below the
-BatchArtists ones, with an index picker. It streams every song, like BatchArtists. Report writes nothing. Both modes
+artists ones, with an index picker. It streams every song, like the artists job. Report writes nothing. Both modes
 log each song's removals at Information (up to 2,000 songs), and the status line gives the songs
 changed and the count per reason. In Apply mode both count only the removals that were written;
 one whose user has no account, or whose tags are already gone, is left out and counted as
