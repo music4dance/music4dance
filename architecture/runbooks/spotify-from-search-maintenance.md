@@ -6,8 +6,8 @@
 
 ## When to use
 
-- The **Action Needed: The scheduled SpotifyFromSearch playlist update had failures** email
-  arrived: see [Steps: a scheduled refresh had failures](#steps-a-scheduled-refresh-had-failures).
+- The **Scheduled Task Failed: The scheduled SpotifyFromSearch playlist update had failures** (or
+  **stopped**) email arrived: see [Steps: a scheduled refresh had failures](#steps-a-scheduled-refresh-had-failures).
 - The **Action Needed: Reconnect the Spotify service account** email arrived, or you're setting
   up the scheduled refreshes for the first time: see
   [Steps: connect the service account](#steps-connect-or-reconnect-the-service-account) and
@@ -66,11 +66,14 @@ as a `Playlist batch SpotifyFromSearch` warning.
 1. Read the reasons:
    - `Failed to set playlist`: Spotify refused the write. Usually the playlist isn't owned by the
      account connected at `/Admin/SpotifyServiceAccount`; compare the owner in Spotify.
-   - `Empty Playlist`: the search found no songs on Spotify, so the playlist kept its old tracks.
-     Check the matching custom search page (`/customsearch?name=holiday&dance=...`).
-   - `Search service unavailable`: transient; the rerun in step 3 usually works.
+   - `Empty Playlist`: a Top 100 search found no songs on Spotify, so the playlist kept its old
+     tracks. Try the row's **Search** from `/PlayList?type=SpotifyFromSearch`. (A Holiday or
+     Halloween search that finds nothing is reported as unchanged, not as a failure: some dances
+     have no seasonal songs.)
+   - `Stopped after N of M playlists: the search service is unavailable`: the batch stopped there.
+     A separate Service Failure email covers the outage; rerun (step 3) once the search service
+     has recovered.
    - `Failed=...`: an exception; the message says what.
-   - Skipped (no owner email): the row's `User` has no account with an email. Fix the row's user.
 2. Fix the cause.
 3. Rerun: the Logic App's **Run Trigger**, or `/PlayList` → **Update All** for SpotifyFromSearch
    (that one writes as your own Spotify login and refreshes the Top 100 lists too). About a

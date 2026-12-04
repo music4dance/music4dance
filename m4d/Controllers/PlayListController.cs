@@ -466,64 +466,79 @@ public class PlayListController(
                 try
                 {
                     var results = new List<PlaylistUpdateResult>();
-                    var failures = new List<string>();
+                    var skipped = new List<string>();
                     var notFound = new List<PlayList>();
+                    var searchDown = false;
 
                     var i = 0;
-                    var attempted = 0;
                     foreach (var playlist in playlists)
                     {
                         var id = playlist.Id;
-                        if (emailMap.TryGetValue(playlist.User, out var email))
+                        // Only a SongsFromSpotify import needs its owner (the songs are added as
+                        // them); SpotifyFromSearch writes as the principal it was given
+                        string email = null;
+                        if (type == PlayListType.SongsFromSpotify && !emailMap.TryGetValue(playlist.User, out email))
                         {
-                            attempted += 1;
-                            try
-                            {
-                                results.Add(await DoUpdate(id, email, dms, user));
-                            }
-                            catch (PlaylistNotFoundException) when (type == PlayListType.SongsFromSpotify)
-                            {
-                                // DoUpdate loaded it into dms, so Find returns the tracked entity
-                                // without another query
-                                notFound.Add(await dms.PlayLists.FindAsync(id));
-                                results.Add(PlaylistUpdateResult.Success($"UpdateSongsFromSpotify {id}: Not found on Spotify"));
-                            }
-
-                            AdminMonitor.UpdateTask($"Playlist {id}", i);
-                        }
-                        else
-                        {
-                            failures.Add(id);
+                            skipped.Add(id);
+                            i += 1;
+                            continue;
                         }
 
+                        try
+                        {
+                            results.Add(await DoUpdate(id, email, dms, user));
+                        }
+                        catch (PlaylistNotFoundException) when (type == PlayListType.SongsFromSpotify)
+                        {
+                            // DoUpdate loaded it into dms, so Find returns the tracked entity
+                            // without another query
+                            notFound.Add(await dms.PlayLists.FindAsync(id));
+                            results.Add(PlaylistUpdateResult.NotFound($"UpdateSongsFromSpotify {id}: Not found on Spotify"));
+                        }
+
+                        AdminMonitor.UpdateTask($"Playlist {id}", i);
                         i += 1;
+
+                        // Every remaining playlist would fail the same way; ServiceHealth has
+                        // already emailed about the outage itself
+                        if (results[^1].Outcome == PlaylistUpdateOutcome.SearchUnavailable)
+                        {
+                            searchDown = true;
+                            break;
+                        }
                     }
 
+                    var counts = PlaylistBatchCounts.From(results, skipped.Count);
                     var missing = notFound.Count == 0
                         ? ""
-                        : $", {await ApplyMissingPlaylistPolicy(dms, notFound, attempted)}";
+                        : $", {await ApplyMissingPlaylistPolicy(dms, notFound, counts.Attempted)}";
 
+                    var summary = searchDown
+                        ? $"Stopped after {counts.Attempted} of {playlists.Count} playlists: the search service is unavailable"
+                        : counts.Summary;
+                    var problem = searchDown || PlaylistBatchPolicy.ShouldAlert(type, counts);
                     var failed = results.Where(r => r.Failed).Select(r => r.Message).ToList();
-                    var summary = $"{attempted - failed.Count} of {attempted} updated, {failed.Count} failed, " +
-                        $"{failures.Count} skipped (no owner email)";
 
                     AdminMonitor.CompleteTask(
-                        true,
+                        !problem,
                         $"{summary}. Results: {string.Join("\t", results.Select(r => r.Message))}, " +
-                        $"Failures: {string.Join("\t", failures)}{missing}");
+                        $"Skipped: {string.Join("\t", skipped)}{missing}");
 
-                    if (failed.Count > 0 || failures.Count > 0)
+                    if (failed.Count > 0 || skipped.Count > 0)
                     {
                         Logger.LogWarning(
                             "Playlist batch {Type}: {Summary}. Failed: {Failed}. Skipped: {Skipped}",
-                            type, summary, string.Join(" | ", failed), string.Join(", ", failures));
+                            type, summary, string.Join(" | ", failed), string.Join(", ", skipped));
                     }
 
-                    if (scheduled && PlaylistBatchPolicy.ShouldAlert(type, attempted, failed.Count, failures.Count))
+                    if (scheduled && problem)
                     {
                         await AlertBatchFailure(type,
-                            $"{summary}.\n\nFailed:\n{string.Join("\n", failed)}" +
-                            (failures.Count == 0 ? "" : $"\n\nSkipped (no owner email):\n{string.Join("\n", failures)}"));
+                            searchDown ? "stopped" : "had failures",
+                            searchDown
+                                ? $"{summary}. None of the rest were attempted. Rerun the batch once the search service is back."
+                                : $"{summary}.\n\nFailed:\n{string.Join("\n", failed)}" +
+                                  (skipped.Count == 0 ? "" : $"\n\nSkipped (owner not found):\n{string.Join("\n", skipped)}"));
                     }
                 }
                 catch (Exception e)
@@ -534,7 +549,7 @@ public class PlayListController(
 
                     if (scheduled && e is not SpotifyAuthExpiredException)
                     {
-                        await AlertBatchFailure(type, $"The batch stopped: {e.Message}");
+                        await AlertBatchFailure(type, "stopped", $"The batch stopped: {e.Message}");
                     }
 
                     // The service account's token was rejected (and marked invalid): alert now
@@ -585,18 +600,21 @@ public class PlayListController(
     }
 
     // A rejected service-account token isn't sent here: CheckServiceAccount emails about that one
-    private async Task AlertBatchFailure(PlayListType type, string details)
+    private async Task AlertBatchFailure(PlayListType type, string what, string details)
     {
+        var guide = type == PlayListType.SpotifyFromSearch
+            ? "architecture/runbooks/spotify-from-search-maintenance.md (\"a scheduled refresh had failures\")"
+            : "architecture/music-services/spotify-playlist-automation.md (\"Failures are reported\"); " +
+              "when every import fails, check the Spotify connection first";
         try
         {
             if (ServiceHealth != null)
             {
                 _ = await ServiceHealth.SendNotificationAsync(
-                    HealthNotificationKind.ActionNeeded,
-                    $"The scheduled {type} playlist update had failures",
-                    $"{details}\n\nThe playlists that failed weren't updated. See " +
-                    "architecture/runbooks/spotify-from-search-maintenance.md, and rerun the batch " +
-                    "from its Logic App or /PlayList once the cause is fixed.");
+                    HealthNotificationKind.ScheduledTaskFailed,
+                    $"The scheduled {type} playlist update {what}",
+                    $"{details}\n\nThe playlists that failed weren't updated. See {guide}, and rerun " +
+                    "the batch from its Logic App or /PlayList once the cause is fixed.");
             }
         }
         catch (Exception e)
@@ -815,7 +833,7 @@ public class PlayListController(
 
             if (tracks.Count == 0)
             {
-                return PlaylistUpdateResult.Success($"UpdateSongsFromSpotify {playlist.Id}: Empty Playlist");
+                return PlaylistUpdateResult.Unchanged($"UpdateSongsFromSpotify {playlist.Id}: Empty Playlist");
             }
 
             var (danceTags, songTags) = playlist.SplitTags();
@@ -829,7 +847,7 @@ public class PlayListController(
                 dms,
                 new Review { PlayList = playlist.Id, Merge = results },
                 await dms.FindUser(playlist.User));
-            return PlaylistUpdateResult.Success($"UpdateSongsFromSpotify {playlist.Id}: Succeeded with {succeeded} songs.");
+            return PlaylistUpdateResult.Updated($"UpdateSongsFromSpotify {playlist.Id}: Succeeded with {succeeded} songs.");
         }
         // The playlist itself missing goes to the batch, which decides with MissingPlaylistPolicy;
         // a 404 anywhere else is an ordinary failure
@@ -852,7 +870,7 @@ public class PlayListController(
             if (!ServiceHealth.IsServiceHealthy("SearchService"))
             {
                 Logger.LogWarning("UpdateSpotifyFromSearch requested but SearchService is unavailable");
-                return PlaylistUpdateResult.Failure($"UpdateSpotifyFromSearch {playlist.Id}: Search service unavailable");
+                return PlaylistUpdateResult.SearchUnavailable($"UpdateSpotifyFromSearch {playlist.Id}: Search service unavailable");
             }
 
             IReadOnlyList<Song> songs;
@@ -865,12 +883,17 @@ public class PlayListController(
             {
                 Logger.LogError(ex, "Search service unavailable in UpdateSpotifyFromSearch");
                 ServiceHealth.MarkUnavailable("SearchService", $"Client error: {ex.Message}");
-                return PlaylistUpdateResult.Failure($"UpdateSpotifyFromSearch {playlist.Id}: Search service unavailable");
+                return PlaylistUpdateResult.SearchUnavailable($"UpdateSpotifyFromSearch {playlist.Id}: Search service unavailable");
             }
 
             if (songs.Count == 0)
             {
-                return PlaylistUpdateResult.Failure($"UpdateSpotifyFromSearch {playlist.Id}: Empty Playlist");
+                // BulkCreateHoliday's 25-song gate counts all of a dance's songs, not its seasonal
+                // ones, so a seasonal search can come up empty by design; a Top 100 one shouldn't
+                return playlist.IsSeasonal
+                    ? PlaylistUpdateResult.Unchanged(
+                        $"UpdateSpotifyFromSearch {playlist.Id}: Empty Playlist (no seasonal songs on Spotify)")
+                    : PlaylistUpdateResult.Failure($"UpdateSpotifyFromSearch {playlist.Id}: Empty Playlist");
             }
 
             var tracks = songs.Select(s => s.GetPurchaseId(ServiceType.Spotify));
@@ -878,7 +901,7 @@ public class PlayListController(
             {
                 playlist.Updated = DateTime.Now;
                 _ = await dms.SaveChanges();
-                return PlaylistUpdateResult.Success($"UpdateSpotifyFromSearch {playlist.Id}: Succeeded");
+                return PlaylistUpdateResult.Updated($"UpdateSpotifyFromSearch {playlist.Id}: Succeeded");
             }
 
             return PlaylistUpdateResult.Failure($"UpdateSpotifyFromSearch {playlist.Id}: Failed to set playlist");
