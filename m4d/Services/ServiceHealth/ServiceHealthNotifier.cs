@@ -45,7 +45,9 @@ public enum HealthNotificationKind
     Recovery,
     Status,
     // Something an admin has to do, such as reconnecting the Spotify service account
-    ActionNeeded
+    ActionNeeded,
+    // A scheduled run (a Logic App batch) didn't finish its work; sent once per run, unthrottled
+    ScheduledTaskFailed
 }
 
 /// <summary>
@@ -153,6 +155,7 @@ public class ServiceHealthNotifier
         HealthNotificationKind.Failure => "Service Failure",
         HealthNotificationKind.Recovery => "Service Recovered",
         HealthNotificationKind.ActionNeeded => "Action Needed",
+        HealthNotificationKind.ScheduledTaskFailed => "Scheduled Task Failed",
         _ => "Status"
     };
 
@@ -196,6 +199,8 @@ public class ServiceHealthNotifier
                 "A service that was reported unavailable has recovered", "Recovered Service"),
             HealthNotificationKind.ActionNeeded => ("#fd7e14", "⚠ Action Needed",
                 "music4dance.net needs an admin to do something", "Action"),
+            HealthNotificationKind.ScheduledTaskFailed => ("#fd7e14", "⚠ Scheduled Task Failed",
+                "A scheduled task on music4dance.net didn't finish its work", "Task"),
             _ => (allHealthy ? "#28a745" : "#fd7e14", allHealthy ? "✅ Started: Healthy" : "⚠ Started: Degraded",
                 "A music4dance.net server instance has started", "Event")
         };
@@ -208,6 +213,8 @@ public class ServiceHealthNotifier
                 "This closes the failure incident reported earlier for this service.",
             HealthNotificationKind.ActionNeeded =>
                 "Sent at most once a day until the action is taken.",
+            HealthNotificationKind.ScheduledTaskFailed =>
+                "Sent for each scheduled run that has problems; the next run that does too sends another.",
             _ => "Sent each time a server instance starts in Azure."
         };
 
