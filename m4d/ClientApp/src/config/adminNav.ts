@@ -73,7 +73,7 @@ export const adminNav: AdminNavSection[] = [
       },
       {
         title: "Admin Search",
-        href: "/Admin/AdminSearch",
+        href: "/Admin/Songs/Search",
         description: "Find, modify or refresh songs by editor and date range",
       },
       {
@@ -84,7 +84,7 @@ export const adminNav: AdminNavSection[] = [
       },
       {
         title: "Song Lookup",
-        href: "/Admin/SongLookup",
+        href: "/Admin/Songs/Lookup",
         description: "Recently changed songs, songs by editor, songs from a list of ids",
       },
       {
@@ -104,7 +104,7 @@ export const adminNav: AdminNavSection[] = [
       },
       {
         title: "Export Songs to CSV",
-        href: "/Admin/ExportCsv",
+        href: "/Admin/Songs/ExportCsv",
         description: "Download every song with a sample and a dance as CSV",
       },
       {

@@ -14,7 +14,7 @@ namespace m4dModels.Tests;
 /// and dev Spotify credentials, so it is skipped unless both an index backup and credentials are
 /// configured:
 /// <list type="bullet">
-/// <item><c>M4D_ARTIST_ANALYSIS_INDEX</c> — an /Admin/IndexBackup file.</item>
+/// <item><c>M4D_ARTIST_ANALYSIS_INDEX</c> — an /Admin/Backups/BackupIndex file.</item>
 /// <item><c>Authentication:Spotify:ClientId</c> / <c>:ClientSecret</c> — from m4d's user secrets
 /// (read directly, so `dotnet user-secrets --project m4d` is the one place to set them), or
 /// <c>M4D_SPOTIFY_CLIENT_ID</c> / <c>M4D_SPOTIFY_CLIENT_SECRET</c> in the environment.</item>

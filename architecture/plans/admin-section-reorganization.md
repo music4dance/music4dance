@@ -1,12 +1,12 @@
 # Admin Section Reorganization
 
 **Type:** Plan
-**Status:** Partially implemented (phases 1 to 6 are done: role consolidation, navigation, removals, backups, the Site & Data and Songs & Tags pages, and the Diagnostics pages)
+**Status:** Partially implemented (phases 1 to 7 are done: role consolidation, navigation, removals, backups, the Site & Data and Songs & Tags pages, the Diagnostics pages, and the Admin area controller split)
 **Last verified:** 2026-12-03
-**Code:** `m4d/ClientApp/src/config/adminNav.ts`, `m4d/Controllers/AdminController.cs`, `m4d/Views/Admin/Diagnostics.cshtml`, `m4d/Areas/Identity/UserManagerHelpers.cs`
+**Code:** `m4d/ClientApp/src/config/adminNav.ts`, `m4d/Areas/Admin/`, `m4d/Areas/Identity/UserManagerHelpers.cs`
 
-Phases 1 to 6 have shipped; [Done so far](#done-so-far) says what changed from this plan along
-the way. What's left is splitting the controller (7) and deleting the retired roles (8). The
+Phases 1 to 7 have shipped; [Done so far](#done-so-far) says what changed from this plan along
+the way. What's left is deleting the retired roles (8). The
 shipped pages are described in [admin-pages](../users-admin/admin-pages.md). The "What's wrong today" section below describes the admin area before this
 plan started.
 
@@ -145,13 +145,13 @@ Admin (/Admin)
 |
 +-- Songs & Tags
 |   +-- All Songs                     /Song/FilterSearch?filter=Advanced----------3
-|   +-- Admin Search                  /Admin/AdminSearch            (modify/refresh by editor and dates)
+|   +-- Admin Search                  /Admin/Songs/Search           (modify/refresh by editor and dates)
 |   +-- Raw Search                    /Song/RawSearchForm
-|   +-- Song Lookup            new    /Admin/SongLookup             (recently modified/created, songs by editor, list from id file)
+|   +-- Song Lookup            new    /Admin/Songs/Lookup           (recently modified/created, songs by editor, list from id file)
 |   +-- Shared Song Ids               /SharedIds
 |   +-- Catalog Jobs           split  /Admin/CatalogJobs            (individual artists, seasonal tag cleanup)
 |   +-- Upload Catalog                /Admin/UploadCatalog          (generic, Album, DWTS)
-|   +-- Export Songs to CSV           /Admin/ExportCsv
+|   +-- Export Songs to CSV           /Admin/Songs/ExportCsv
 |   +-- Tags                          /Tag/List                     (+ tag duplicates, cleanup, index facets)
 |
 +-- Playlists & Music Services
@@ -224,7 +224,7 @@ Every page below requires `siteAdmin`.
 - A note linking to All Songs that explains the filter-driven batch tools (Clean, Update,
   Multi-Edit) live in the song list's admin footer and act on the current search
 
-#### Song Lookup (`/Admin/SongLookup`)
+#### Song Lookup (`/Admin/Songs/Lookup`)
 
 - Songs sorted by modified date, songs sorted by created date
 - Songs modified by a user (`Song/FilterUser`)
@@ -253,10 +253,10 @@ Every page below requires `siteAdmin`.
 - Test hooks: Throw an exception, Expire my Spotify connection
 
 **Traffic & Security** (`/Admin/Traffic`): rate limiting (by hour, top IPs, linking to
-`RateLimitIpDetail`), crawler throttle, Meta short-circuits, authentication security, bot stats.
+`/Admin/Traffic/IpDetail`), crawler throttle, Meta short-circuits, authentication security, bot stats.
 
 **HTTP 4xx Errors** (`/Admin/Http4xx`): the filterable table and the CSV export
-(`Http4xxExportCsv` keeps its URL).
+(`/Admin/Http4xx/ExportCsv`).
 
 **Memory** (`/Admin/Memory`): GC snapshot, force GC, memory dumps (create, download, delete). The
 memory actions redirect back here instead of re-rendering the whole Diagnostics page.
@@ -429,17 +429,57 @@ are `GET` links that start batch jobs over the current filter (`Song/Batch*`). T
 
 ## Code organization
 
-- Split `AdminController` into partial-class files, one per section:
-  `AdminController.Operations.cs`, `.SearchIndex.cs`, `.Backups.cs`, `.Catalog.cs` (uploads and
-  catalog jobs), `.Diagnostics.cs`, `.SpotifyServiceAccount.cs`. Using partial classes keeps every
-  URL, the authorization tests and the shared helpers (`StartAdminTask`, `FailAdminTask`,
-  `EnsureAppData`) unchanged. Splitting into separate controllers would change routes for no
-  real gain.
-- Views stay in `Views/Admin/`, one per page. Shared fragments (for example the index picker)
-  become partials.
-- Rename the actions whose names no longer describe their page: `InitializationTasks` becomes
-  `Operations` and `UploadBackup` becomes `Backups`. The old names stay as permanent redirects, so
-  bookmarks keep working.
+`AdminController` becomes an MVC area, `Admin`, with one controller per admin page (or per small
+group of pages), all derived from one base class:
+
+```csharp
+[Area("Admin")]
+[Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
+public abstract class AdminControllerBase(...) : DanceMusicController(...)
+```
+
+- **Routes.** The standard area route, `{area:exists}/{controller=Home}/{action=Index}/{id?}`, gives
+  every page a URL under `/Admin`: `/Admin` (the index, `HomeController`), `/Admin/Memory`,
+  `/Admin/Memory/CreateDump`, `/Admin/Backups/LoadIndex`. Keeping the `/Admin` prefix keeps
+  `CacheControlMiddleware`'s edge-cache exclusion, the breadcrumb root and the admin namespace.
+- **Authorization** is declared once, on the base class, instead of on every action. A test
+  checks that every controller in the area derives from it.
+- **Dependencies.** Each controller takes only what it uses: the trackers go to Diagnostics,
+  Traffic and HTTP 4xx, the logger options to Logging.
+- **Shared helpers** (`StartAdminTask`, `CompleteAdminTask`, `FailAdminTask`, `EnsureAppData`)
+  already live in `DanceMusicController`, so they need no move. A new
+  `RedirectToAdminStatus()` there replaces the `RedirectToAction("AdminStatus", "Admin", ...)`
+  calls in the song, playlist and shared-id controllers.
+- **Views** move to `Areas/Admin/Views/{Controller}/`, with the area's own `_ViewImports` and
+  `_ViewStart`. The partials shared across admin pages go to `Areas/Admin/Views/Shared/`.
+- **Links** within the area need only the controller name. Links from the area to the rest of the
+  site name `area = ""`, as the layout's footer links now do.
+- **No redirects.** Nothing outside the site links to the old URLs, so the old names
+  (`InitializationTasks`, `UploadBackup`, `Diagnostics?http4xxFilter=`) go rather than redirect.
+  `BackupDatabase` still refuses its old per-table flags with a 400, because ignoring them would
+  download the user table to someone who asked for a partial backup. The skills, scripts and docs that name admin URLs are
+  updated in the same PR.
+
+| Controller | Page | Actions |
+| --- | --- | --- |
+| `Home` | Admin index | `Index` |
+| `Status` | Current admin task | `Index`, `Reset` |
+| `Operations` | Site Operations | `Index`, `UpdateWarning`, `ClearSongCache`, `ReloadDances`, `ExportFallbacks`, `UpdateSitemap`, `ToggleTestKeys` |
+| `SearchIndex` | Search Index | `Index`, `SetActive`, `Reset`, `ReloadAllSongs`, `AddFields`, `Clone`, `Update` |
+| `Backups` | Backup & Restore | `Index`, `BackupDatabase`, `BackupIndex`, `ReloadDatabase`, `LoadIndex`, `LoadUsage`, `LoadUsageFromAppData` |
+| `Songs` | Admin Search, Song Lookup, Export to CSV | `Search`, `ModifyBySearch`, `RefreshBySearch`, `Lookup`, `ExportCsv` |
+| `CatalogJobs` | Catalog Jobs | `Index`, `Artists`, `SeasonalCleanup` |
+| `UploadCatalog` | Upload Catalog | `Index` (GET form, POST upload), `Commit`, `Preview`, `CommitPreview` |
+| `SpotifyServiceAccount` | Spotify Service Account | `Index`, `Connect`, `Callback` |
+| `Diagnostics` | Overview | `Index`, `ExpireMySpotifyConnection`, `ThrowException` |
+| `Traffic` | Traffic & Security | `Index`, `IpDetail`, `ToggleRateLimitLogging` |
+| `Http4xx` | HTTP 4xx Errors | `Index`, `ExportCsv` |
+| `Memory` | Memory | `Index`, `CaptureGcSnapshot`, `ForceGarbageCollection`, `CreateDump`, `DownloadDump`, `DeleteDump`, `DeleteAllDumps` |
+| `Logging` | Logging | `Index`, `SetLevel`, `TestLog` |
+| `RankedSearch` | Ranked Search | `Index`, `Clear` |
+
+The users, partner API, playlist, shared-id and tag pages keep their own controllers and URLs
+outside the area.
 
 ## Things that depend on admin URLs
 
@@ -448,7 +488,7 @@ Update these in the same PR as the change that affects them:
 | Dependent | What it uses | Change |
 | --- | --- | --- |
 | `reload-local-data` skill and `reload-local-data.ps1` | `GET /Admin/UploadBackup` as a login check; `POST /Admin/ReloadDatabase` and `/Admin/LoadIdx`; scrapes `Enviroment` and `Active Index` from `/Admin/Diagnostics` | Point the login check at `/Admin/Backups` (the redirect would also work) Keep the scraped labels, or move the scrape to `/Admin/SearchIndex`. If `LoadIdx` gets a `reset` checkbox, keep the `reset` form field name. |
-| `analyze-4xx` skill and the [triage-4xx](../runbooks/triage-4xx.md) runbook | `/Admin/Diagnostics` and `/Admin/Http4xxExportCsv` | Point to `/Admin/Http4xx`. The export URL doesn't change. |
+| `analyze-4xx` skill and the [triage-4xx](../runbooks/triage-4xx.md) runbook | `/Admin/Diagnostics` and `/Admin/Http4xxExportCsv` | Point to `/Admin/Http4xx`; the export is `/Admin/Http4xx/ExportCsv`. |
 | Runbooks: [capture-memory-diagnostics](../runbooks/capture-memory-diagnostics.md), [respond-to-attack](../runbooks/respond-to-attack.md), [refresh-fallback-snapshots](../runbooks/refresh-fallback-snapshots.md), [search-index-breaking-migration](../runbooks/search-index-breaking-migration.md), [analyze-usage-logs](../runbooks/analyze-usage-logs.md), [renew-automapper-license](../runbooks/renew-automapper-license.md) | Page names and sections | Update the navigation steps |
 | Reference docs: [data-layer](../infrastructure/data-layer.md), [logging-and-diagnostics](../observability/logging-and-diagnostics.md), [bot-and-abuse-defense](../security/bot-and-abuse-defense.md), [configuration-and-feature-flags](../infrastructure/configuration-and-feature-flags.md), [service-resilience](../infrastructure/service-resilience.md), [custom-search-ranking](../search/custom-search-ranking.md), [song-merge-algorithm](../songs/song-merge-algorithm.md), [song-search-results](../search/song-search-results.md), [tag-system](../songs/tag-system.md), [payments-and-premium](../users-admin/payments-and-premium.md) | Page names, removed actions | Update. Fold the final hierarchy into [admin-pages](../users-admin/admin-pages.md). |
 | `AdminControllerAuthorizationTests`, `MainMenu.test.ts` | Action names, menu items | Extend |
@@ -476,8 +516,10 @@ Each phase is one PR that leaves the site working.
 6. **Diagnostics.** Done. Split into Overview, Traffic & Security, HTTP 4xx, Memory and Logging;
    move Ranked Search in; make the memory actions redirect to Memory; update `analyze-4xx` and the
    runbooks.
-7. **Controller split.** Move `AdminController` into partial-class files. This is a pure move,
-   done after the page changes so their diffs stay readable.
+7. **Controller split.** Done. Replace `AdminController` with the `Admin` area and its per-page
+   controllers (see [Code organization](#code-organization)), move the views, and update the links,
+   the authorization and navigation tests, `adminNav.ts`, the `reload-local-data` and
+   `analyze-4xx` skills, and the docs. Done after the page changes so their diffs stay readable.
 8. **Retire the old roles.** Remove the members of `dbAdmin` and `showDiagnostics` and delete the
    two roles (Identity rows only), and stop `UserManagerHelpers.ConsolidateAdminRoles` from
    converting their members at startup. Keep `CurrentRoleName`'s mapping (and
@@ -490,7 +532,7 @@ Phases 7 and 8 are independent of each other.
 
 ## Done so far
 
-What phases 3 to 6 did differently from the plan above, or in addition to it:
+What phases 3 to 7 did differently from the plan above, or in addition to it:
 
 - **Upload Catalog presets.** Four, not three: the generic form is two presets, "Tab-separated
   with a header row" (what the `prepare-*-upload` scripts write) and "Title - Artist lines",
@@ -537,6 +579,14 @@ What phases 3 to 6 did differently from the plan above, or in addition to it:
   said to roll back by clicking the production index under Diagnostics, but that list never
   showed the active index, and `SetSearchIdx` doesn't change the schema version. It now says a
   restart is the rollback.
+- **Admin area (phase 7).** Built as [Code organization](#code-organization) describes, with the
+  URLs it gives (`/Admin/Songs/Search`, `/Admin/Backups/LoadIndex`, `/Admin/Http4xx/ExportCsv`,
+  ...). Nothing outside the site linked to the old URLs, so they now 404 rather than redirect. The
+  unused `GET ReviewBatch` action went; `BackupDatabase` still refuses the per-table flags it
+  dropped in phase 4. `SearchIndex/Update` now clears its banner when the rebuild fails as well as
+  when it succeeds. Links from the area to the rest of the site carry `area = ""`;
+  without it they'd render an empty `href`, so the layout's footer links got it too. The e2e
+  shared-ids test waits for `/Admin/Status` instead of `/Admin/AdminStatus`.
 
 ## Decisions
 

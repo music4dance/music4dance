@@ -1033,6 +1033,10 @@ public static class M4dApplicationExtensions
             "DanceGroup",
             "dances/{dance?}",
             new { controller = "dance", action = "index" });
+        // The Admin area (Areas/Admin): /Admin, /Admin/Memory, /Admin/Memory/CreateDump
+        app.MapControllerRoute(
+            "areas",
+            "{area:exists}/{controller=Home}/{action=Index}/{id?}");
         app.MapControllerRoute(
             "default",
             "{controller=Home}/{action=Index}/{id?}");

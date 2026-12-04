@@ -41,12 +41,12 @@ database.
 ### The service account
 
 - **Connecting.** `/Admin/SpotifyServiceAccount` (siteAdmin) shows the connection and a
-  Connect/Reconnect button. `ConnectSpotifyServiceAccount` challenges the normal `Spotify` OAuth
+  Connect/Reconnect button. `/Admin/SpotifyServiceAccount/Connect` challenges the normal `Spotify` OAuth
   handler with an `m4d:service-account` item on the `AuthenticationProperties`, which makes the
   handler add `show_dialog=true` (so the admin can switch to the music4dance Spotify account) and
   record the granted scopes. The handler's callback is the usual `/signin-spotify`, so no new
   redirect URI has to be registered with Spotify. It signs the result in to the Identity
-  *external* cookie and redirects to `SpotifyServiceAccountCallback`, which reads the tokens,
+  *external* cookie and redirects to `/Admin/SpotifyServiceAccount/Callback`, which reads the tokens,
   clears the external cookie and stores the connection. The admin's own site login doesn't
   change.
 - **Storage.** `ServiceAccountTokenStore` (`IServiceAccountTokenStore`, singleton) keeps one

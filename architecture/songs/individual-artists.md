@@ -198,7 +198,7 @@ different keys.
 ## 4. Accuracy
 
 Both harnesses are manual-only MSTest classes in `m4dModels.Tests`, excluded from `Server: Test`,
-and read an `/Admin/IndexBackup` file named by `M4D_ARTIST_ANALYSIS_INDEX`. See
+and read an `/Admin/Backups/BackupIndex` file named by `M4D_ARTIST_ANALYSIS_INDEX`. See
 [§12 Analysis harnesses](#12-analysis-harnesses) for how to run them.
 
 ### 4.1 Coverage, against the 2026-09-16 backup
@@ -325,7 +325,7 @@ Results are capped at 1,000 songs. The most prolific artist in the corpus has 35
 
 ## 6. Backfill and Admin Operations
 
-`Admin/BatchArtists`, from **Admin → Songs & Tags → Catalog Jobs**: pick the index, then a mode.
+`/Admin/CatalogJobs/Artists`, from **Admin → Songs & Tags → Catalog Jobs**: pick the index, then a mode.
 
 | Mode | Does |
 | ---- | ---- |
@@ -452,7 +452,7 @@ leading articles stripped.
 - A build that returns **zero** artists is treated as a failure when a non-empty snapshot is
   already held. An index mid-rebuild answers every page with no results without erroring, and
   publishing that would blank the page and then write the blank to disk.
-- `BatchArtists` invalidates it after `Apply`/`ApplyChanged`, so a backfill is visible at once on
+- The artists job invalidates it after `Apply`/`ApplyChanged`, so a backfill is visible at once on
   the instance that ran it. Other instances wait out their own 6 hours.
 
 There is no timer: refresh is request-driven, so a new song can take up to 6 hours *and a visit* to
@@ -573,7 +573,7 @@ that file works:
 | | |
 | --- | --- |
 | Runtime snapshot | `AppData/artist-index.json` under the runtime data root (`/home/data/m4d` in Azure, `wwwroot` locally; see [hosting-and-identity § Runtime data root](../infrastructure/hosting-and-identity.md#runtime-data-root)), written after every successful build |
-| Fallback in source control | `ClientApp/src/assets/content/artist-index-fallback.json`, copied to `wwwroot/content/` by m4d's `assets` build target; refreshed by `/Admin/ExportFallbacks` ([runbook](../runbooks/refresh-fallback-snapshots.md)) |
+| Fallback in source control | `ClientApp/src/assets/content/artist-index-fallback.json`, copied to `wwwroot/content/` by m4d's `assets` build target; refreshed by `/Admin/Operations/ExportFallbacks` ([runbook](../runbooks/refresh-fallback-snapshots.md)) |
 
 Read order is runtime, then fallback. It buys three things:
 

@@ -263,9 +263,9 @@ warnings plus the admin update message.
 
 The admin update message is owned by the singleton `UpdateMessageService`, and
 `/api/health/status` returns it as `updateMessage`. It's set from
-**Admin > Site Operations** (`/Admin/Operations`, which posts to `Admin/UpdateWarning`). `UpdateSearchIdx` also sets it for the
+**Admin > Site Operations** (`/Admin/Operations`, which posts to `/Admin/Operations/UpdateWarning`). `/Admin/SearchIndex/Update` also sets it for the
 length of a rebuild, and doesn't persist it, because nothing would clear it if the rebuild died
-with the process.
+with the process; it clears it when the rebuild ends, whether it succeeded or failed.
 
 - **Storage.** Each change writes `AppData/update-message.json` under the runtime data root
   (`UpdateMessageFileManager`, next to `dance-environment.json`), and Clear deletes it. The file holds the message, a

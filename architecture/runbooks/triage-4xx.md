@@ -20,7 +20,7 @@ How the tracker works is described in
 
 ## Steps
 
-1. Export: `GET /Admin/Http4xxExportCsv` downloads every distinct URL, **excluding** the known
+1. Export: `GET /Admin/Http4xx/ExportCsv` downloads every distinct URL, **excluding** the known
    attacks. Save it as `local/4xx-urls-YYYY-MM-DD.csv`.
 2. Check each high-volume pattern against the **triage log** below *first*. Investigate only
    what isn't already covered.

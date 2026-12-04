@@ -21,7 +21,7 @@ Admin > Diagnostics > Traffic & Security (`/Admin/Traffic`) shows a spike on `/i
 1. **Look:** open `/Admin/Traffic`. The Diagnostics Overview (`/Admin/Diagnostics`) shows the
    last hour's rate-limited requests and failed sign-ins at a glance.
    - *Rate limiting*: Is it global-limit or per-IP-limit hits? How many unique IPs? Click an IP
-     for `RateLimitIpDetail`.
+     for its detail page (`/Admin/Traffic/IpDetail`).
    - *Authentication security*: Are failures spread across many usernames from few IPs
      (credential stuffing)? Or one username from many IPs (account targeting)? Check the
      suspicious-activity breakdown too.

@@ -4,7 +4,7 @@
 **Status:** Current
 **Last verified:** 2026-11-29 (seasonal tag cleanup added; the rest checked 2026-10-01)
 **Code:** `m4d/Controllers/SongController.cs` (`BatchAdminExecute`, `BatchAdminEdit`, `BatchAdminModify`),
-`m4d/Controllers/AdminController.cs` (`AdminSearch`, `AdminModifyBySearch`, `AdminRefreshBySearch`, `BatchSeasonalCleanup`),
+`m4d/Areas/Admin/Controllers/SongsController.cs` (`Search`, `ModifyBySearch`, `RefreshBySearch`), `m4d/Areas/Admin/Controllers/CatalogJobsController.cs` (`SeasonalCleanup`),
 `m4dModels/SongModifier.cs`, `m4dModels/Song.cs` (`AdminModify`),
 `m4d/ClientApp/src/components/AdminFooter.vue`
 
@@ -52,7 +52,7 @@ private ActionResult BatchAdminExecute(
 2. Calls `StartAdminTask(name)` to register the operation with `AdminMonitor`.
 3. Acquires a **transient (scoped) `DanceMusicCoreService`** via `Database.GetTransientService()`.
 4. Fires `Task.Run(...)` so control returns to the caller immediately; the browser is redirected
-   to the `AdminStatus` view.
+   to `/Admin/Status`.
 5. Inside the background task:
    - Calls `dms.SongIndex.Search(filter, 2000, CruftFilter.AllCruft)` to fetch up to **2 000 songs**.
    - Iterates over each song, calling `act(dms, song)`.
@@ -67,7 +67,7 @@ private ActionResult BatchAdminExecute(
 - The Azure index is updated in a **single bulk call** after all songs are processed — individual
   song failures do not abort the batch.
 - The operation runs on a thread-pool thread; it is not cancellable once started.
-- Progress is tracked via `AdminMonitor` and visible on the `Admin/AdminStatus` view.
+- Progress is tracked via `AdminMonitor` and visible on `/Admin/Status`.
 
 ---
 
@@ -275,7 +275,7 @@ fully general.
 
 ### Admin Search Page
 
-**Route:** `GET /Admin/AdminSearch`
+**Route:** `GET /Admin/Songs/Search`
 **View model:** `m4d/ViewModels/AdminSearchModel.cs`
 
 The form accepts:
@@ -297,7 +297,7 @@ When all three fields are supplied, the controller:
 4. Populates `model.EditedBy.Results` (a list of `EditedBySongResult` with `Song` + `EditedAt`).
 
 ```csharp
-// m4d/Controllers/AdminController.cs — GET AdminSearch
+// m4d/Areas/Admin/Controllers/SongsController.cs — GET Search
 var userFilter = SongFilter.Create(false);
 userFilter.User = new UserQuery(model.EditedBy.UserName, include: true, modifier: 'a').Query;
 var options = SongIndex.AzureParmsFromFilter(userFilter);
@@ -346,8 +346,8 @@ for how this suffix flows from storage to the client UI.
 
 ### AdminModifyBySearch
 
-**Route:** `POST /Admin/AdminModifyBySearch`
-**Controller:** `m4d/Controllers/AdminController.cs`
+**Route:** `POST /Admin/Songs/ModifyBySearch`
+**Controller:** `m4d/Areas/Admin/Controllers/SongsController.cs`
 
 Accepts the same user/date-range form fields plus a `properties` JSON string (a `SongModifier`).
 Runs as a background task:
@@ -382,8 +382,8 @@ discarded page-by-page (see `StreamAll` behaviour in [song-search-service.md](..
 
 ### AdminRefreshBySearch
 
-**Route:** `POST /Admin/AdminRefreshBySearch`
-**Controller:** `m4d/Controllers/AdminController.cs`
+**Route:** `POST /Admin/Songs/RefreshBySearch`
+**Controller:** `m4d/Areas/Admin/Controllers/SongsController.cs`
 
 Same matching/streaming/batching shape as `AdminModifyBySearch`, but instead of applying a
 `SongModifier`, it calls `SongIndex.RefreshSong(song)` — which just runs `Song.Reload(database)`
@@ -441,7 +441,7 @@ which is important because `WasEditedBy` then performs the accurate in-memory ch
 
 ## Seasonal tag cleanup
 
-`POST /Admin/BatchSeasonalCleanup` (`AdminController.BatchSeasonalCleanup`, rules in
+`POST /Admin/CatalogJobs/SeasonalCleanup` (`CatalogJobsController.SeasonalCleanup`, rules in
 `m4dModels/SeasonalTagCleanup.cs`) removes two kinds of seasonal tag that don't fit the song
 (why: [genre-tag-quality](../plans/genre-tag-quality.md)). A `SongFilter` can't select either set:
 the playlist that imported a song isn't in the index, and the genre rule needs a per-song check.
@@ -472,7 +472,7 @@ names are resolved through `FindUser`, since tag lookups match the user name as 
 ("Spotify" on a playlist row is "spotify" in songs).
 
 **Admin → Songs & Tags → Catalog Jobs** has **Report** and **Apply** buttons for it below the
-BatchArtists ones, with an index picker. It streams every song, like BatchArtists. Report writes nothing. Both modes
+artists ones, with an index picker. It streams every song, like the artists job. Report writes nothing. Both modes
 log each song's removals at Information (up to 2,000 songs), and the status line gives the songs
 changed and the count per reason. In Apply mode both count only the removals that were written;
 one whose user has no account, or whose tags are already gone, is left out and counted as
@@ -505,13 +505,13 @@ former Spotify ids, found nothing more.
 
 | File                                 | Purpose                                                               |
 | ------------------------------------ | --------------------------------------------------------------------- |
-| `m4d/Controllers/AdminController.cs` | `AdminSearch` GET + `AdminModifyBySearch`/`AdminRefreshBySearch` POST |
+| `m4d/Areas/Admin/Controllers/SongsController.cs` | `Search` GET + `ModifyBySearch`/`RefreshBySearch` POST |
 | `m4d/ViewModels/AdminSearchModel.cs` | View model with `SuggestedModifierJson`                               |
 | `m4dModels/SongIndex.cs`             | `StreamAll`, `SearchAll`, `AzureParmsFromFilter`, `RefreshSong`       |
 | `m4dModels/Song.cs`                  | `WasEditedBy`, `AdminModify`, `Reload`, `GetEditTimestamp`            |
 | `m4dModels/SongModifier.cs`          | `SongModifier` with `FromDate`/`ToDate`                               |
 | `m4dModels/UserQuery.cs`             | `UserQuery` with `modifier: 'a'`                                      |
-| `m4d/Views/Admin/AdminSearch.cshtml` | Razor view rendering results and pre-populating modify form           |
+| `m4d/Views/Admin/Songs/Search.cshtml` | Razor view rendering results and pre-populating modify form           |
 
 ## History
 

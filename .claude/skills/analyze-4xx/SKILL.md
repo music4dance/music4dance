@@ -10,7 +10,7 @@ description: >-
 
 # analyze-4xx
 
-Triages the 4xx URL export produced by `/Admin/Http4xxExportCsv`. The goal of
+Triages the 4xx URL export produced by `/Admin/Http4xx/ExportCsv`. The goal of
 every pass is the same three outputs:
 
 1. **Real music4dance bugs** found and fixed (broken internal links, bad URL
@@ -27,7 +27,7 @@ every pass is the same three outputs:
 | Filter (`IsKnownAttackUrl`) | `m4d/Security/Http4xxTracker.cs` |
 | Filter tests | `m4d.Tests/Security/Http4xxTrackerTests.cs` |
 | Recording middleware | `m4d/Middleware/Http4xxTrackingMiddleware.cs` |
-| CSV export action | `AdminController.Http4xxExportCsv` |
+| CSV export action | `Http4xxController.ExportCsv` (m4d/Areas/Admin/Controllers) |
 | **Triage log (read this first)** | `architecture/runbooks/triage-4xx.md` → "Triage log" |
 
 ## Step 1 — Get the CSV
@@ -51,7 +51,7 @@ browser tools in one `ToolSearch` call, then:
    with it:
 
    ```js
-   const r = await fetch('/Admin/Http4xxExportCsv', { credentials: 'same-origin' });
+   const r = await fetch('/Admin/Http4xx/ExportCsv', { credentials: 'same-origin' });
    const t = await r.text();
    window.__csv = t;
    ({ status: r.status, bytes: t.length, isCsv: t.trimStart().startsWith('Url,Status,Count') });

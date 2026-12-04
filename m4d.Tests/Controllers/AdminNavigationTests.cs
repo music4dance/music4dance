@@ -24,19 +24,16 @@ public partial class AdminNavigationTests
     /// <summary>
     /// siteAdmin GET actions that need no arguments but aren't pages to list: downloads, actions
     /// that change state and redirect, and pages reached from a listed page.
-    /// Entries are "/Controller/Action", as they'd appear in an href.
+    /// Entries are paths as they'd appear in an href: "/Controller/Action", or
+    /// "/Area/Controller/Action" for the Admin area.
     /// </summary>
     private static readonly HashSet<string> NotAPage = new(StringComparer.OrdinalIgnoreCase)
     {
         // The admin index itself
         "/Admin",
 
-        // Old names that redirect to the page that replaced them
-        "/Admin/InitializationTasks",
-        "/Admin/UploadBackup",
-
         // Pages reached from a listed page
-        "/Admin/AdminStatus",
+        "/Admin/Status",
         "/ApplicationUsers/Create",
         "/ApplicationUsers/DeleteUnconfirmed",
         "/ApplicationUsers/Merge",
@@ -50,13 +47,13 @@ public partial class AdminNavigationTests
         "/UsageLog/Pages",
 
         // Downloads
-        "/Admin/BackupDatabase",
-        "/Admin/Http4xxExportCsv",
-        "/Admin/IndexBackup",
+        "/Admin/Backups/BackupDatabase",
+        "/Admin/Backups/BackupIndex",
+        "/Admin/Http4xx/ExportCsv",
 
         // OAuth round trip for the Spotify service account page
-        "/Admin/ConnectSpotifyServiceAccount",
-        "/Admin/SpotifyServiceAccountCallback",
+        "/Admin/SpotifyServiceAccount/Connect",
+        "/Admin/SpotifyServiceAccount/Callback",
 
         // Actions that do something and redirect or report
         "/PlayList/RestoreAll",
@@ -147,13 +144,16 @@ public partial class AdminNavigationTests
     /// </summary>
     private static IEnumerable<string> AdminPageActions()
     {
-        var controllers = typeof(AdminController).Assembly.GetTypes()
+        var controllers = typeof(DanceMusicController).Assembly.GetTypes()
             .Where(t => typeof(Controller).IsAssignableFrom(t) && !t.IsAbstract
                 && t.GetCustomAttribute<RouteAttribute>() == null);
 
         foreach (var controller in controllers)
         {
             var name = controller.Name[..^"Controller".Length];
+            // An area's HomeController is the area's index: /Admin, not /Admin/Home
+            var area = controller.GetCustomAttribute<AreaAttribute>()?.RouteValue;
+            var prefix = area == null ? $"/{name}" : name == "Home" ? $"/{area}" : $"/{area}/{name}";
             var classRoles = Roles(controller.GetCustomAttributes<AuthorizeAttribute>());
 
             var actions = controller
@@ -190,7 +190,7 @@ public partial class AdminNavigationTests
                 }
 
                 var actionName = action.GetCustomAttribute<ActionNameAttribute>()?.Name ?? action.Name;
-                yield return actionName == "Index" ? $"/{name}" : $"/{name}/{actionName}";
+                yield return actionName == "Index" ? prefix : $"{prefix}/{actionName}";
             }
         }
     }

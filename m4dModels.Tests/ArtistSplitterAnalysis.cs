@@ -6,7 +6,7 @@ namespace m4dModels.Tests;
 
 /// <summary>
 /// Manual-only analysis of ArtistSplitter against a production index backup
-/// (/Admin/IndexBackup -> local/index-YYYY-MM-DD.txt). Skipped unless
+/// (/Admin/Backups/BackupIndex -> local/index-YYYY-MM-DD.txt). Skipped unless
 /// M4D_ARTIST_ANALYSIS_INDEX points at a backup file. Writes TSV/Markdown reports to
 /// M4D_ARTIST_ANALYSIS_OUT (default: an "artist-analysis" folder next to the backup).
 /// See architecture/songs/individual-artists.md §12.

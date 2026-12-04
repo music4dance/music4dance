@@ -533,8 +533,17 @@ public class DanceMusicController(
     }
 
     /// <summary>
+    /// Redirects to /Admin/Status, the page that shows the admin task a background job just
+    /// started, from any controller in or out of the Admin area
+    /// </summary>
+    protected ActionResult RedirectToAdminStatus()
+    {
+        return RedirectToAction("Index", "Status", new { area = "Admin" });
+    }
+
+    /// <summary>
     /// Starts <paramref name="work"/> as the admin task <paramref name="name"/> in the background,
-    /// on a service of its own (disposed when it's done), and redirects to /Admin/AdminStatus to
+    /// on a service of its own (disposed when it's done), and redirects to /Admin/Status to
     /// watch it. The task completes with "name: " and what <paramref name="work"/> returns, or
     /// fails with its exception's message.
     /// </summary>
@@ -562,7 +571,7 @@ public class DanceMusicController(
                 }
             });
 
-            return RedirectToAction("AdminStatus", "Admin", AdminMonitor.Status);
+            return RedirectToAdminStatus();
         }
         catch (Exception e)
         {

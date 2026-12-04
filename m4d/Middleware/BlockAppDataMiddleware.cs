@@ -5,7 +5,7 @@ namespace m4d.Middleware;
 /// password hashes), usage exports and runtime caches are written to wwwroot/AppData whenever
 /// M4D_DATA_ROOT is unset (see AppDataPaths), and UseStaticFiles() in self-contained mode would
 /// otherwise serve them to anyone who guessed a file name. Admin downloads of those files go
-/// through AdminController, not static files.
+/// through the Admin area's controllers, not static files.
 /// Registered ahead of the static-file middleware.
 /// </summary>
 public class BlockAppDataMiddleware(RequestDelegate next)

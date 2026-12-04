@@ -41,7 +41,7 @@ Three tables, mapped with the fluent API in `DanceMusicContext.OnModelCreating` 
 shouldn't be handed out is voided. The foreign keys from codes and claims to offers, and from
 claims to codes, are `NO ACTION`.
 
-**Backups.** `/Admin/BackupDatabase` writes a fixed list of tables, and the offer tables aren't
+**Backups.** `/Admin/Backups/BackupDatabase` writes a fixed list of tables, and the offer tables aren't
 on it, so live partner codes never reach a development machine through
 [reload-local-data](../infrastructure/data-layer.md#admin-backup-files).
 

@@ -247,7 +247,7 @@ the JSON files you must invalidate both caches to pick up the changes without re
 **In production / staging — use the Admin panel:**
 
 On **Admin > Site Operations** (`/Admin/Operations`), click **Reload song stats: from the search
-index**. That posts to `/Admin/ClearSongCache` (requires the `siteAdmin` role), which performs a
+index**. That posts to `/Admin/Operations/ClearSongCache` (requires the `siteAdmin` role), which performs a
 full reload:
 
 1. Calls `DanceStatsManager.ClearCache` → `LoadFromAzure` → `InitializeDanceLibrary`, which
@@ -257,7 +257,7 @@ full reload:
 3. As part of `DanceStatsInstance.FixupStats`, any dance that does not yet have a database
    record is automatically created with a placeholder description and added to the search index.
 
-> ⚠️ **Reload dances (`/Admin/ReloadDances`) is NOT sufficient for new dances.** That endpoint only refreshes
+> ⚠️ **Reload dances (`/Admin/Operations/ReloadDances`) is NOT sufficient for new dances.** That endpoint only refreshes
 > dance metadata (description, etc.) for dances already in `Instance.Map`. It does not
 > re-read the JSON files and does not create new search-index entries.
 
@@ -285,8 +285,8 @@ To regenerate it:
    instead of the default — it sets `PROD_DB=true` and `SEARCHINDEX=SongIndexProd` so the
    snapshot reflects real song counts, not a sparse local dev dataset.
 2. On the **Admin > Site Operations** page, click **Reload song stats: from the search index**
-   (`POST /Admin/ClearSongCache`) to load a fresh `DanceStatsManager.Instance` from that store.
-3. Click **Export fallbacks** on the same page (or POST `/Admin/ExportFallbacks`; also
+   (`POST /Admin/Operations/ClearSongCache`) to load a fresh `DanceStatsManager.Instance` from that store.
+3. Click **Export fallbacks** on the same page (or POST `/Admin/Operations/ExportFallbacks`; also
    requires the `siteAdmin` role). This writes `DanceStatsManager.Instance.SaveToJson()`
    directly over `ClientApp/src/assets/content/dance-environment-fallback.json` (and refreshes
    `artist-index-fallback.json` beside it).
@@ -348,7 +348,7 @@ The following are fully driven by the JSON data and require no manual updates:
 - [ ] _(If writing tests)_ Updated test JSON data files
 - [ ] Reloaded song stats from Admin > Site Operations (or restarted the app in dev) to reload
       the dance library
-- [ ] Regenerated `dance-environment-fallback.json` via `/Admin/ExportFallbacks` against a
+- [ ] Regenerated `dance-environment-fallback.json` via `/Admin/Operations/ExportFallbacks` against a
       production-like DB/index and committed the diff
 
 ---

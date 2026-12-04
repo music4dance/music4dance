@@ -6,7 +6,7 @@ namespace m4dModels.Tests;
 
 /// <summary>
 /// Manual-only memory measurement of the <see cref="ArtistIndex"/> snapshot against a production
-/// index backup (/Admin/IndexBackup -> local/index-YYYY-MM-DD.txt). Skipped unless
+/// index backup (/Admin/Backups/BackupIndex -> local/index-YYYY-MM-DD.txt). Skipped unless
 /// M4D_ARTIST_ANALYSIS_INDEX points at a backup file. The site runs on a small App Service
 /// instance, so the numbers that matter are the snapshot it retains, the peak while building it,
 /// and total allocation (GC pressure). See architecture/songs/individual-artists.md §9.5.

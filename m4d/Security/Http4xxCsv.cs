@@ -3,7 +3,7 @@ using CsvHelper;
 namespace m4d.Security;
 
 /// <summary>
-/// Writes the 4xx URL export served by /Admin/Http4xxExportCsv (RFC 4180 CSV).
+/// Writes the 4xx URL export served by /Admin/Http4xx/ExportCsv (RFC 4180 CSV).
 /// </summary>
 public static class Http4xxCsv
 {

@@ -2,7 +2,7 @@
 
 **Type:** Runbook
 **Status:** Current
-**Last verified:** 2026-11-02 (against `AdminController.ExportFallbacks`)
+**Last verified:** 2026-11-02 (against `ExportFallbacks`, now `OperationsController.ExportFallbacks`)
 
 ## When to use
 
@@ -40,7 +40,7 @@ Refresh them:
 1. Start `m4d` locally against the production-like data.
 2. Open **Admin → Site & Data → Site Operations** (`/Admin/Operations`).
 3. Under **Caches**, click **Reload song stats: from the search index**
-   (`POST /Admin/ClearSongCache`, `reloadFromStore=true`).
+   (`POST /Admin/Operations/ClearSongCache`, `reloadFromStore=true`).
    This rebuilds the in-memory dance stats from the database and index.
 4. Click **Export fallbacks** and confirm. It overwrites both files:
    - the dance file with `DanceStatsManager.Instance.SaveToJson()`

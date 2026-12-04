@@ -169,7 +169,7 @@ Pages that need the tag vocabulary pass `tagEnvironment: true` to `Vue3()` (`Tag
 and in `SongController` the song details, Advanced Search, Augment and Merge pages). `DanceMusicController.BuildEnvironment3` fills
 `ViewData["TagDatabase"]` from `DanceStatsInstance.GetJsonTagDatabse()`: non-`Dance` primary tags
 as `{ key, count }`, cached in a static string. `Views/Shared/_environmentWriter.cshtml` writes it
-to `window.tagDatabaseJson`. The cache is cleared by `/Admin/ClearSongCache`
+to `window.tagDatabaseJson`. The cache is cleared by `/Admin/Operations/ClearSongCache`
 (`DanceMusicController.ClearJsonCache`).
 
 On the client, `safeTagDatabase()` (`helpers/TagEnvironmentManager.ts`) parses it once into a
@@ -215,7 +215,7 @@ save flow are in [song-details-viewing-editing](song-details-viewing-editing.md)
 
 `DanceMusicService.SerializeTags` writes `Category\tValue\tPrimaryId\tModified` lines after a
 `+++++TAGSS+++++` header. `BackupDatabase` includes it (alone with `?tables=tags`). `LoadTags` reads the same
-format (from `AdminController.ReloadDatabase` and the sandbox's embedded `test-tags.txt` via
+format (from `BackupsController.ReloadDatabase` and the sandbox's embedded `test-tags.txt` via
 `SandboxServiceFactory`) and rebuilds `Primary` / `Children` links.
 
 ## Tests

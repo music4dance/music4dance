@@ -3,7 +3,7 @@
 **Type:** Plan
 **Status:** Proposed (optional). Folding aliases into individual artists shipped 2026-11-22.
 **Last verified:** 2026-11-22
-**Code:** `m4d/ClientApp/src/models/artist-aliases.json`, `m4dModels/ArtistAliases.cs` (`PreferredCredit`), `m4dModels/Song.cs` (`HasArtistAlias`, `AppendNameEdit`), `m4d/Controllers/AdminController.cs` (`BatchArtists`)
+**Code:** `m4d/ClientApp/src/models/artist-aliases.json`, `m4dModels/ArtistAliases.cs` (`PreferredCredit`), `m4dModels/Song.cs` (`HasArtistAlias`, `AppendNameEdit`), `m4d/Areas/Admin/Controllers/CatalogJobsController.cs` (`Artists`)
 
 `ArtistAliases` names the spelling to use for an artist credited several ways ("Pink" is "P!nk",
 "Ke$ha" is "Kesha"). The individual artists, the artist pages and the song page's credit links
@@ -32,7 +32,7 @@ for the songs they touch. If you want it:
   (`Song.AppendNameEdit`), so the history shows why it changed and a person's later edit wins.
 - Skip songs whose `Artist` a real user set. That's the same precedence `UpdateArtists` keeps
   for `Artists`.
-- Report first: log every `before -> after`, as `BatchArtists Report` does, and check the
+- Report first: log every `before -> after`, as the artists job's Report mode does, and check the
   list before applying.
 
 The add-time match ([add-song-matching-next](add-song-matching-next.md) § 1) reads the same

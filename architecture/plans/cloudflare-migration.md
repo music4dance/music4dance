@@ -72,7 +72,7 @@ Free's limits that affect this site, and how the plan deals with each:
 | Limit | Affects | Handling |
 | --- | --- | --- |
 | Bot Fight Mode can't be skipped | Any script that calls `www`: the Logic Apps (`/playlist/updatebatch`, `/api/recompute/*`) and any future partner API on `www` | Move the Logic Apps to `msc4dnc.azurewebsites.net`, which bypasses Cloudflare (Phase 1). The deploy pipeline already uses that host. The planned `api.music4dance.net` stays DNS only. |
-| 100 MB request body | Admin uploads: `LoadIdx` index files are about 135 MB (`local/index-2026-09-30.txt`) | Upload on `msc4dnc.azurewebsites.net`, not `www`. |
+| 100 MB request body | Admin uploads: `LoadIndex` index files are about 135 MB (`local/index-2026-09-30.txt`) | Upload on `msc4dnc.azurewebsites.net`, not `www`. |
 | 100 s origin timeout (the visitor gets a 524) | Long synchronous admin actions | Same: use the `azurewebsites.net` host for those. |
 | No log push (Enterprise only) | HTTP request logs, which record the connecting IP. After the proxy goes on, that's Cloudflare's address. | The app fix in Phase 1 corrects the IP the app sees. The `analyze-traffic` skill's per-IP grouping needs a follow-up (section 4). |
 

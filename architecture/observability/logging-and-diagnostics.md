@@ -5,7 +5,7 @@
 **Last verified:** 2026-12-03
 **Code:** `m4d/Configuration/M4dApplicationExtensions.cs` (logging setup),
 `m4d/Services/Diagnostics/` (`GcDiagnostics`, `GcSnapshot`, `DumpResult`),
-`m4d/Controllers/AdminController.cs`, `m4d/Views/Admin/Memory.cshtml` and `Logging.cshtml`,
+`m4d/Areas/Admin/Controllers/` (`MemoryController`, `LoggingController`) and their views,
 `m4d/Configuration/RequestLogSetup.cs` and `m4d/Middleware/RequestLogFieldsMiddleware.cs` (app
 request log), `m4d/Configuration/AppLogUploadSetup.cs` (app log upload),
 `m4d/Services/LogFileUploader.cs` (copies both to blob storage)
@@ -24,7 +24,7 @@ covered in [service-resilience](../infrastructure/service-resilience.md).
 
 **Runtime log level.** The Logging page (`/Admin/Logging`, under Admin > Diagnostics) shows the
 current minimum level, with a "Set level" and an "Emit a test log" button per level. They post to
-`AdminController.SetLogLevel`, which changes the minimum level in memory until the next restart,
+`LoggingController.SetLevel`, which changes the minimum level in memory until the next restart,
 and `TestLog`, which writes one message at that level; both redirect back to the page. The
 Diagnostics Overview has a "Throw an exception" test hook (`ThrowException`). All three are
 `siteAdmin`-only POSTs with antiforgery.
@@ -323,10 +323,10 @@ none of them recomputes the other Diagnostics pages.
 
 | Action | Role | What it does |
 | --- | --- | --- |
-| *(page load)* / `POST /Admin/CaptureGcSnapshot` | `siteAdmin` | `GcDiagnostics.CaptureSnapshot()`: total managed memory, heap size, fragmented bytes, Gen0/1/2 collection counts, working set, memory-load percentage, available memory and high-load threshold, **Large Object Heap and Pinned Object Heap sizes**. `CaptureGcSnapshot` also logs it at Information |
-| `POST /Admin/ForceGarbageCollection` | `siteAdmin` | Full blocking, compacting Gen2 collection, run twice around `WaitForPendingFinalizers`. Reports managed memory before and after, and the bytes freed. Use sparingly in production |
-| `POST /Admin/CreateMemoryDump` (`Mini` / `Heap` / `Full`) | `siteAdmin` | Writes a dump of the running process. Tries `dotnet-dump collect`, then falls back to the runtime's own `createdump`. Logged at Warning |
-| `GET /Admin/DownloadDump`, `POST /Admin/DeleteDump`, `POST /Admin/DeleteAllDumps` | `siteAdmin` | Manage dump files. Download is restricted to the dump directory |
+| *(page load)* / `POST /Admin/Memory/CaptureGcSnapshot` | `siteAdmin` | `GcDiagnostics.CaptureSnapshot()`: total managed memory, heap size, fragmented bytes, Gen0/1/2 collection counts, working set, memory-load percentage, available memory and high-load threshold, **Large Object Heap and Pinned Object Heap sizes**. `CaptureGcSnapshot` also logs it at Information |
+| `POST /Admin/Memory/ForceGarbageCollection` | `siteAdmin` | Full blocking, compacting Gen2 collection, run twice around `WaitForPendingFinalizers`. Reports managed memory before and after, and the bytes freed. Use sparingly in production |
+| `POST /Admin/Memory/CreateDump` (`Mini` / `Heap` / `Full`) | `siteAdmin` | Writes a dump of the running process. Tries `dotnet-dump collect`, then falls back to the runtime's own `createdump`. Logged at Warning |
+| `GET /Admin/Memory/DownloadDump`, `POST /Admin/Memory/DeleteDump`, `POST /Admin/Memory/DeleteAllDumps` | `siteAdmin` | Manage dump files. Download is restricted to the dump directory |
 
 **Dump location:** `GcDiagnostics.DefaultDumpDirectory` is
 `LocalApplicationData/m4d/dumps`, which is `~/.local/share/m4d/dumps` on Linux. The page lists

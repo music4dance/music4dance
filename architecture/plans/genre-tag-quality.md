@@ -3,7 +3,7 @@
 **Type:** Plan
 **Status:** Partially implemented: mixes soft deleted, Spotify genre fetching removed, seasonal tag cleanup run on production (2026-11-29); Apple-side work (C) and the broader Spotify decision (B3–B5) open
 **Last verified:** 2026-11-29 (analysis of the 2026-11-23 index export; code references checked)
-**Code:** `m4dModels/SeasonalTagCleanup.cs`, `m4d/Controllers/AdminController.cs` (`BatchSeasonalCleanup`), `m4dModels/ITunesService.cs` (`ParseAppleMusicSong`),
+**Code:** `m4dModels/SeasonalTagCleanup.cs`, `m4d/Areas/Admin/Controllers/CatalogJobsController.cs` (`SeasonalCleanup`), `m4dModels/ITunesService.cs` (`ParseAppleMusicSong`),
 `m4d/Utilities/MusicServiceManager.cs` (`UpdateMusicServiceFromTrack`), `m4d/Controllers/PlayListController.cs`
 (`UpdateBatch`, `UpdateSongsFromSpotify`), `m4dModels/SongFilter.cs` (custom search `holiday`)
 

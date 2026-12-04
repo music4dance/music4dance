@@ -1,0 +1,62 @@
+@using m4d.ViewModels
+
+@{
+    ViewBag.Title = "Catalog Jobs";
+    ViewBag.BreadCrumbs = BreadCrumbItem.BuildAdminTrail(ViewBag.Title, AdminSection.Songs);
+}
+
+<h1>@ViewBag.Title</h1>
+
+<p>
+    Batch jobs that edit every song in an index. Each runs in the background as the admin task;
+    the page you land on shows its progress. <b>Report</b> changes nothing and logs what it would
+    do.
+</p>
+
+<h2 class="h4 mt-4">Individual artists</h2>
+<p>
+    Runs the artist splitter over every song
+    (<code>architecture/songs/individual-artists.md</code>). <b>Apply</b> re-saves every song, which
+    fills in the Artists index field everywhere; <b>ApplyChanged</b> re-saves only the songs whose
+    artists changed or that credit an alias, for re-runs after a heuristic change.
+</p>
+@using (Html.BeginForm("Artists", "CatalogJobs", FormMethod.Post, new { @class = "mb-3" }))
+{
+    @Html.AntiForgeryToken()
+    <label class="me-1">Index</label>
+    <partial name="_IndexPicker" model="@("idxName")" />
+    @foreach (var mode in new[] { "Report", "Apply", "ApplyChanged" })
+    {
+        <button type="submit" name="mode" value="@mode" class="btn btn-sm btn-outline-primary ms-1"
+                onclick="return confirm('Run the artist splitter over ' + this.form.idxName.value + ' in @mode mode?');">
+            @mode
+        </button>
+    }
+}
+
+<h2 class="h4 mt-4">Seasonal tag cleanup</h2>
+<p>
+    Removes the song tags Spotify mix playlists added on import, and Spotify holiday genres that
+    nothing else supports (<code>architecture/plans/genre-tag-quality.md</code>).
+</p>
+@using (Html.BeginForm("SeasonalCleanup", "CatalogJobs", FormMethod.Post, new { @class = "mb-3" }))
+{
+    @Html.AntiForgeryToken()
+    <label class="me-1">Index</label>
+    <partial name="_IndexPicker" model="@("idxName")" />
+    @foreach (var mode in new[] { "Report", "Apply" })
+    {
+        <button type="submit" name="mode" value="@mode" class="btn btn-sm btn-outline-primary ms-1"
+                onclick="return confirm('Run the seasonal tag cleanup over ' + this.form.idxName.value + ' in @mode mode?');">
+            @mode
+        </button>
+    }
+}
+
+<h2 class="h4 mt-4">Jobs over a search</h2>
+<p>
+    The other batch tools (Clean, Update, Multi-Edit) act on the songs a search finds, so they're
+    in the admin footer of the song list. Start from
+    <a href="/Song/FilterSearch?filter=Advanced----------3">All Songs</a>, narrow the search, and
+    use the footer.
+</p>

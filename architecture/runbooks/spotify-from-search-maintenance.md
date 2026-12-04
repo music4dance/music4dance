@@ -37,7 +37,7 @@ get a daily **Action Needed** email; they also get one at once if Spotify reject
    out.
 5. Optional: refresh one playlist now with the Logic App's **Run trigger**, or
    `GET /PlayList/UpdateBatch?type=SpotifyFromSearch&seasonal=true` with the token header, then
-   check `/Admin/AdminStatus`.
+   check `/Admin/Status`.
 
 Your own site login doesn't change. Connecting the wrong account is harmless: its writes fail
 with `Failed to set playlist` (Spotify checks ownership); reconnect with the right one.
@@ -142,7 +142,7 @@ it **replaces** the Spotify tracks (`PUT`). It's idempotent, so re-running after
 partial failure is safe.
 
 The work runs in the background: the request returns immediately and redirects to
-`/Admin/AdminStatus`. Refresh that page until the task completes. Each playlist reports
+`/Admin/Status`. Refresh that page until the task completes. Each playlist reports
 `UpdateSpotifyFromSearch {id}: Succeeded`, `Empty Playlist`, `Failed to set playlist` (usually
 a token or ownership problem) or `Search service unavailable`.
 
@@ -153,7 +153,7 @@ The answer to "Create first, then Update All?" is yes, with a cache refresh on e
 1. **Sign in** to the site with the account linked to the music4dance Spotify account. If
    you've been signed in a long time, sign out and back in to get a fresh Spotify token.
 2. **Refresh the dance stats**: **Admin → Site Operations → Reload song stats: from the search
-   index** (`POST /Admin/ClearSongCache`). Bulk Create reads the cached stats, so a dance added to
+   index** (`POST /Admin/Operations/ClearSongCache`). Bulk Create reads the cached stats, so a dance added to
    `dances.json` isn't seen until the stats know about it and its song count.
 3. **Check that the new dances qualify.** Each needs ≥ 25 songs tagged with it. A dance below
    that is silently skipped. Re-running later, once it has enough songs, is safe.
@@ -189,7 +189,7 @@ update).
 ## Verification
 
 The new dance pages link to a Spotify playlist with the expected track count and cover, and
-`/Admin/AdminStatus` reports `Succeeded` for each updated playlist.
+`/Admin/Status` reports `Succeeded` for each updated playlist.
 
 ## Rollback
 

@@ -1,0 +1,82 @@
+@using m4d.Security
+@using m4d.ViewModels
+@model Http4xxStats
+
+@{
+    ViewBag.Title = "HTTP 4xx Errors";
+    ViewBag.BreadCrumbs = BreadCrumbItem.BuildAdminTrail(ViewBag.Title, AdminSection.Diagnostics);
+}
+
+<h1>@ViewBag.Title</h1>
+
+<p class="text-muted">
+    Kept in memory since the server started. To work through the list, download the CSV and follow
+    the <a href="https://github.com/music4dance/music4dance/blob/main/architecture/runbooks/triage-4xx.md">triage-4xx</a> runbook.
+</p>
+
+@{
+    var http4xxFilter = ViewBag.Http4xxFilter is Http4xxUrlFilter f ? f : Http4xxUrlFilter.All;
+    var http4xxStats = Model;
+}
+
+<div class="card mb-3">
+    <div class="card-header d-flex flex-wrap align-items-center gap-2">
+        <div>
+            <strong>Top URLs by 4xx Response (Top @http4xxStats.TopUrls.Count, all time)</strong>
+            <br />
+            <small class="text-muted">
+                @http4xxStats.TotalEventsTracked total tracked (matching filter below), @http4xxStats.LastHourCount in the last hour.
+                429s are excluded: see @Html.ActionLink("Traffic & Security", "Index", "Traffic").
+            </small>
+        </div>
+        <div class="ms-auto btn-group btn-group-sm" role="group" aria-label="Attack filter">
+            <a class="btn btn-outline-secondary @(http4xxFilter == Http4xxUrlFilter.All ? "active" : "")"
+               href="@Url.Action("Index", new { filter = Http4xxUrlFilter.All })">All</a>
+            <a class="btn btn-outline-secondary @(http4xxFilter == Http4xxUrlFilter.KnownAttacksOnly ? "active" : "")"
+               href="@Url.Action("Index", new { filter = Http4xxUrlFilter.KnownAttacksOnly })">Known Attacks Only</a>
+            <a class="btn btn-outline-secondary @(http4xxFilter == Http4xxUrlFilter.ExcludeKnownAttacks ? "active" : "")"
+               href="@Url.Action("Index", new { filter = Http4xxUrlFilter.ExcludeKnownAttacks })">Excluding Known Attacks</a>
+        </div>
+        <a class="btn btn-sm btn-outline-primary" href="@Url.Action("ExportCsv")">
+            Download CSV (all URLs, excluding known attacks)
+        </a>
+    </div>
+    <div class="card-body">
+        @if (http4xxStats.TopUrls.Any())
+        {
+            <div class="table-responsive">
+                <table class="table table-sm table-bordered table-hover">
+                    <thead class="table-light">
+                        <tr>
+                            <th>URL</th>
+                            <th>Status</th>
+                            <th>Count</th>
+                            <th>Last Seen</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var url in http4xxStats.TopUrls)
+                        {
+                            <tr class="@(url.StatusCode == 400 ? "table-warning" : "")">
+                                <td class="text-break">
+                                    <code>@url.Url</code>
+                                    @if (url.IsKnownAttack)
+                                    {
+                                        <span class="badge bg-secondary ms-1">attack</span>
+                                    }
+                                </td>
+                                <td>@url.StatusCode</td>
+                                <td>@url.Count</td>
+                                <td><small>@url.LastSeen.ToLocalTime().ToString("MMM dd HH:mm:ss")</small></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+        else
+        {
+            <p class="text-muted mb-0">No 4xx responses tracked yet.</p>
+        }
+    </div>
+</div>

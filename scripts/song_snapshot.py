@@ -1,4 +1,4 @@
-"""Answer questions about the production song catalog from an /Admin/IndexBackup snapshot.
+"""Answer questions about the production song catalog from an /Admin/Backups/BackupIndex snapshot.
 
 Usage: python -I scripts/song_snapshot.py [--snapshot local/index-YYYY-MM-DD.txt] <query> [options]
 
@@ -204,7 +204,7 @@ def parse_song(line: str) -> Song:
 def latest_snapshot() -> Path:
     candidates = sorted((REPO_ROOT / "local").glob("index-*.txt"))
     if not candidates:
-        sys.exit("No local/index-*.txt found; download one from /Admin/IndexBackup or pass --snapshot.")
+        sys.exit("No local/index-*.txt found; download one from /Admin/Backups/BackupIndex or pass --snapshot.")
     return candidates[-1]
 
 

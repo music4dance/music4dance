@@ -1,7 +1,7 @@
 namespace m4dModels.Tests;
 
 /// <summary>
-/// One song as seen in a production index backup (/Admin/IndexBackup ->
+/// One song as seen in a production index backup (/Admin/Backups/BackupIndex ->
 /// local/index-YYYY-MM-DD.txt): the effective title and artist after replaying the property log,
 /// plus the first Spotify track id so <see cref="ArtistSplitterGroundTruth"/> can look it up.
 /// </summary>

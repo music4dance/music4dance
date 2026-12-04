@@ -5,7 +5,7 @@
 **Last verified:** 2026-12-02 (§ Admin backup files); 2026-11-03
 **Code:** `m4dModels/DanceMusicContext.cs`, `m4dModels/DanceMusicCoreService.cs`,
 `m4dModels/DanceMusicService.cs`, `m4dModels/Migrations/`, `m4d/.config/dotnet-tools.json`,
-`m4d/Configuration/M4dApplicationExtensions.cs`, `m4d/Controllers/AdminController.cs`
+`m4d/Configuration/M4dApplicationExtensions.cs`, `m4d/Areas/Admin/Controllers/BackupsController.cs`
 
 How music4dance stores data: what lives in Azure SQL and what lives in the Azure AI Search
 index, the EF Core context and the service façade in front of both, how schema migrations are
@@ -195,8 +195,7 @@ backups; the retention settings aren't recorded here.
 
 ### Admin backup files
 
-**Backup & Restore** (`/Admin/Backups`, `siteAdmin`; the old `/Admin/UploadBackup` redirects
-there) is the admin page for these tools. Backups are tab-delimited
+**Backup & Restore** (`/Admin/Backups`, `siteAdmin`) is the admin page for these tools. Backups are tab-delimited
 text, written to `AppData/` under the runtime data root (`EnsureAppData`; `/home/data/m4d` in
 Azure, `wwwroot` locally, see [hosting-and-identity § Runtime data root](hosting-and-identity.md#runtime-data-root)) and returned as a
 download through the controller with `PhysicalFile`. Locally that folder is under `wwwroot`, so
@@ -208,17 +207,17 @@ Sections start with marker lines (`+++++DANCES+++++`, `+++++TAGSS+++++`, `+++++P
 
 | Action | Role | What it does |
 | --- | --- | --- |
-| `BackupDatabase` | `siteAdmin` | Writes the user, dance, tag, playlist and search sections (`Serialize*`). With no `tables` it's the full backup, `backup-YYYY-MM-DD.txt`; `?tables=users,playlists` writes just those, to `backup-YYYY-MM-DD-users-playlists.txt`, so a partial backup can't be mistaken for a full one. An unknown table name is a 400, and so are the old per-table flags (`users=false`, ...), so an old bookmark can't quietly download a full backup. **No songs**: those are in the index. |
-| `IndexBackup` | `siteAdmin` | Writes `index-YYYY-MM-DD.txt` from the index `name` (default: the active one), optionally filtered. This is the song backup. See [index-backup-streaming](../search/index-backup-streaming.md). |
+| `BackupDatabase` | `siteAdmin` | Writes the user, dance, tag, playlist and search sections (`Serialize*`). With no `tables` it's the full backup, `backup-YYYY-MM-DD.txt`; `?tables=users,playlists` writes just those, to `backup-YYYY-MM-DD-users-playlists.txt`, so a partial backup can't be mistaken for a full one. An unknown table name is a 400, and so are the old per-table flags (`users=false`, ...), so a request meant as a partial backup can't quietly download a full one, user accounts included. **No songs**: those are in the index. |
+| `BackupIndex` | `siteAdmin` | Writes `index-YYYY-MM-DD.txt` from the index `name` (default: the active one), optionally filtered. This is the song backup. See [index-backup-streaming](../search/index-backup-streaming.md). |
 | `ReloadDatabase` (POST) | `siteAdmin` | Uploads a backup file and loads whichever sections it finds (below). |
-| `LoadIdx` (POST) | `siteAdmin` | Uploads an index backup into a chosen index: reset and reload (the default, when the form sends no `reset`), or (`reset=false`) merge into what's there. Reloads stats if it targeted the default index. The page asks for confirmation when the target is `SongIndexProd`. |
+| `LoadIndex` (POST) | `siteAdmin` | Uploads an index backup into a chosen index: reset and reload (the default, when the form sends no `reset`), or (`reset=false`) merge into what's there. Reloads stats if it targeted the default index. The page asks for confirmation when the target is `SongIndexProd`. |
 
-`ReloadDatabase` and `LoadIdx` lift both the Kestrel body cap (`[DisableRequestSizeLimit]`) and the
+`ReloadDatabase` and `LoadIndex` lift both the Kestrel body cap (`[DisableRequestSizeLimit]`) and the
 128 MB multipart form limit (`[RequestFormLimits]`); the index backup outgrew the latter in 2026-09.
 The [reload-local-data](../../.claude/skills/reload-local-data/SKILL.md) skill drives both
 actions to refresh a local database and `SongIndexTest` from production backups.
 
-`CloneIdx` (POST, `siteAdmin`), which streams the active index into another one (`CloneIndex`), is
+`Clone` (POST, `siteAdmin`), which streams the active index into another one (`CloneIndex`), is
 on the **Search Index** page (`/Admin/SearchIndex`), and the CSV export (`ExportCsv`) is under
 Songs & Tags. Startup applies migrations and runs `SeedData`, so there's no admin action for
 either; `ReloadDatabase`'s Reload mode is the only caller of the private `RestoreDb`.
@@ -239,7 +238,7 @@ page; usage loading is covered in [usage-tracking](../observability/usage-tracki
 ## Future improvements
 
 - **"Reload" mode doesn't load songs.** `LoadSongs` builds `Song` objects but never saves them
-  to the index. Songs are restored with `LoadIdx` instead.
+  to the index. Songs are restored with `LoadIndex` instead.
 - **Searches with tabs or newlines in their text are dropped on restore** ([#329](https://github.com/music4dance/music4dance/issues/329)):
   `SerializeSearches` doesn't escape fields, and `ParseSearchEntry` skips lines with the wrong
   field count without reporting it.

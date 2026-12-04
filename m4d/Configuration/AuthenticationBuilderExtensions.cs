@@ -24,7 +24,7 @@ public static class AuthenticationBuilderExtensions
 
     /// <summary>
     /// Set on the AuthenticationProperties of a Spotify challenge that connects the music4dance
-    /// service account (AdminController.ConnectSpotifyServiceAccount) rather than signing in.
+    /// service account (Admin area SpotifyServiceAccountController.Connect) rather than signing in.
     /// It makes Spotify show its account dialog, so the admin can switch to the music4dance
     /// account, and records the granted scopes in <see cref="GrantedScopesItem"/>.
     /// </summary>

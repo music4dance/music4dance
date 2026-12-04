@@ -307,7 +307,7 @@ public class PlayListController(
                 }
             });
 
-        return RedirectToAction("AdminStatus", "Admin", AdminMonitor.Status);
+        return RedirectToAdminStatus();
     }
 
     // GET: UpdateAll
@@ -331,7 +331,7 @@ public class PlayListController(
             throw;
         }
 
-        return RedirectToAction("AdminStatus", "Admin", AdminMonitor.Status);
+        return RedirectToAdminStatus();
     }
 
     // Called by the playlist Logic Apps, whose HTTP *polling trigger* fires a run only on a
@@ -1003,7 +1003,7 @@ public class PlayListController(
                 }
             });
 
-        return RedirectToAction("AdminStatus", "Admin", AdminMonitor.Status);
+        return RedirectToAdminStatus();
     }
 
     // GET: RestoreAll
@@ -1080,7 +1080,7 @@ public class PlayListController(
                 }
             });
 
-        return RedirectToAction("AdminStatus", "Admin", AdminMonitor.Status);
+        return RedirectToAdminStatus();
     }
 
     private async Task<Dictionary<string, string>> UserEmail(IEnumerable<PlayList> playlists)

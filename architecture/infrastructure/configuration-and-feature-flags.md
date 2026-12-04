@@ -47,7 +47,7 @@ every flag the feature manager knows and its current value.
 | Flag | What it gates | Checked in | `appsettings.json` | `appsettings.Development.json` | Sandbox |
 | --- | --- | --- | --- | --- | --- |
 | `ActivityLogging` | Writing `ActivityLog` rows for Spotify exports, payments and profile changes (offer claims and revocations are logged whether it is on or not) | `SongController`, `PaymentController`, `SpotifyPlaylistController`, `Manage/Index.cshtml.cs` | (unset: off) | `true` | (unset) |
-| `ArtistIndex` | Artist page and artist suggestions; `artistIndex` in the client `menuContext` | `SongController`, `SuggestionController`, `AdminController`, `_head.cshtml` | `false` | `true` | `true` |
+| `ArtistIndex` | Artist page and artist suggestions; `artistIndex` in the client `menuContext` | `SongController`, `SuggestionController`, the Admin area's `SearchIndexController`, `_head.cshtml` | `false` | `true` | `true` |
 | `Captcha` | reCAPTCHA on login (once escalated by failures or rate limiting), register and anonymous contribute/checkout | `Login.cshtml.cs`, `Register.cshtml.cs`, `PaymentController`, `Contribute.cshtml` | (unset: off) | `true` | `false` |
 | `ClientSideUsageLogging` | Switches page-view logging from server-side (`DMController`) to the client batch endpoint | `DMController`, `_head.cshtml` | (unset: off) | `true` | (unset) |
 | `CustomerReminder` | Premium-upgrade reminder for signed-in non-premium users (also suppresses Google ads on that page) | `_head.cshtml` | (unset: off) | `true` | (unset) |
@@ -84,7 +84,7 @@ configuration. Setup is in
 | `Configuration:Sentinel` | App Configuration refresh registration; logged by `UseM4dPipeline` and `StartupInitializationService`; shown on `/Admin/Diagnostics` | Refresh trigger | App Configuration (unlabeled; a labeled copy is not watched) | No value: no refresh-all is ever triggered |
 | `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET` | `AddM4dApplication` (Development credential selection) | Startup | User secrets or env vars | Any missing: full `DefaultAzureCredential` chain |
 | `AZURE_SQL_CONNECTIONSTRING` | `Program.cs`, `DbContext` factory, `DatabaseRecoveryService` | Startup and every `DbContext` resolution | Service Connector (App Service) | Falls through to the keys below |
-| `PROD_DB` + `ProdConnectionString` | `Program.cs` (Development only), `DbContext` factory, `AdminController.RestoreDb`, `_head.cshtml` (`isProdDb` banner), `AddPublicApiFoundation` | Startup / per resolution / per request | `m4d-prod-db` launch profile + user secrets | `false` |
+| `PROD_DB` + `ProdConnectionString` | `Program.cs` (Development only), `DbContext` factory, `BackupsController.RestoreDb`, `_head.cshtml` (`isProdDb` banner), `AddPublicApiFoundation` | Startup / per resolution / per request | `m4d-prod-db` launch profile + user secrets | `false` |
 | `TEST_DB` + `TestConnectionString` | Same as `PROD_DB` (except the public API) | Same | `m4d-test-db` launch profile + user secrets | `false`. Requested without a connection string: ignored with a warning. |
 | `ConnectionStrings:DanceMusicContextConnection` | `Program.cs`, `DbContext` factory, `DatabaseRecoveryService`; sandbox with `SANDBOX_USE_LOCALDB` | Same | `appsettings.json` (LocalDB `m4d`) | No connection string at all: `Database` unavailable, placeholder context |
 | `ServiceHealth:DatabaseRetryInterval` | `DatabaseRecoveryService` constructor | Startup | `appsettings.json` (`00:01:00`) | 1 minute |
@@ -131,7 +131,7 @@ rather than failing startup; see [service-resilience](service-resilience.md).
 
 `UserManagerHelpers.SeedData` reads `M4D_ADMIN_USER` / `M4D_ADMIN_PASSWORD`, `M4D_TEST_USER` /
 `M4D_TEST_PASSWORD` and `M4D_EDITOR_USER` / `M4D_EDITOR_PASSWORD`. It runs after migrations in
-Development, from `AdminController.RestoreDb`, and on every `m4d.Sandbox` start. A pair whose user
+Development, from `BackupsController.RestoreDb`, and on every `m4d.Sandbox` start. A pair whose user
 name is unset is skipped; a user name without a password throws. The sandbox's own
 `appsettings.json` defines all three pairs (development-only accounts, described in
 [contributor-test-environments](../dev-testing/contributor-test-environments.md)); for `m4d` they
@@ -200,7 +200,7 @@ splitter analyses. These only affect opt-in analysis tests.
 ## Future improvements
 
 - **`PROD_DB` / `TEST_DB` are honored inconsistently.** `Program.cs` ignores them outside
-  Development, but the `DbContext` factory, `_head.cshtml`, `AdminController.RestoreDb` and
+  Development, but the `DbContext` factory, `_head.cshtml`, `BackupsController.RestoreDb` and
   `AddPublicApiFoundation` read them in any environment.
 - **Read-once settings don't follow the sentinel refresh.** `RateLimiting`,
   `ServiceHealth:DatabaseRetryInterval`, `Authentication:RecomputeJob:Key` and the
