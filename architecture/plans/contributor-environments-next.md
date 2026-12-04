@@ -281,13 +281,13 @@ Needed for L2. **Good news: the extraction half already exists.**
 
 ### Extraction — already built
 
-- `Admin/BackupDatabase` ([AdminController.cs:1732](../../m4d/Controllers/AdminController.cs#L1732))
+- `Admin/Backups/BackupDatabase` ([BackupsController.cs](../../m4d/Areas/Admin/Controllers/BackupsController.cs))
   emits users, dances, tags, playlists, and searches sections. The songs section is
   commented out (`DBKILL`) because songs now live in the index.
-- `Admin/IndexBackup` ([AdminController.cs:1665](../../m4d/Controllers/AdminController.cs#L1665))
+- `Admin/Backups/BackupIndex` ([BackupsController.cs](../../m4d/Areas/Admin/Controllers/BackupsController.cs))
   streams the songs section from the index via `BackupIndexStreamingAsync` — **and it already
   takes a `SongFilter`.** Sample _selection_ is therefore free: express the subset as a filter.
-- `Admin/ReloadDatabase` ([AdminController.cs:928](../../m4d/Controllers/AdminController.cs#L928))
+- `Admin/Backups/ReloadDatabase` ([BackupsController.cs](../../m4d/Areas/Admin/Controllers/BackupsController.cs))
   is the load path, already sectioned and already able to wipe-and-reload.
 - Precedent exists: [`test-users-clean.txt`](../../m4dModels.Sandbox/TestData/test-users-clean.txt)
   is a hand-sanitized user set using `UserA` / `UserB` / `batch-a`, placeholder hashes

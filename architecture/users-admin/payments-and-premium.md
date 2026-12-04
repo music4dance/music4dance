@@ -175,7 +175,7 @@ configuration and secrets come from.
 | Feature flag `CustomerReminder` | "please contribute" banner for signed-in non-premium users | off |
 
 `GlobalState.UseTestKeys` is set to `isDevelopment` at startup
-(`M4dApplicationExtensions`) and can be flipped at runtime by `AdminController.ToggleTestKeys`
+(`M4dApplicationExtensions`) and can be flipped at runtime by `OperationsController.ToggleTestKeys`
 (`siteAdmin`, POST with antiforgery, from the Toggle button on **Admin → Site Operations**,
 `/Admin/Operations`).
 Because the API key is a process-wide static assigned in the controller's constructor, the toggle

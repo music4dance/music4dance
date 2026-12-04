@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Compares two /Admin/IndexBackup output files line-by-line and classifies any differences.
+    Compares two /Admin/Backups/BackupIndex output files line-by-line and classifies any differences.
 
 .DESCRIPTION
     Each line is "SongId={guid}<TAB><properties log>" (see Song.Serialize). Assumes both files

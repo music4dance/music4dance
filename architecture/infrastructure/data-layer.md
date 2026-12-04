@@ -5,7 +5,7 @@
 **Last verified:** 2026-12-02 (§ Admin backup files); 2026-11-03
 **Code:** `m4dModels/DanceMusicContext.cs`, `m4dModels/DanceMusicCoreService.cs`,
 `m4dModels/DanceMusicService.cs`, `m4dModels/Migrations/`, `m4d/.config/dotnet-tools.json`,
-`m4d/Configuration/M4dApplicationExtensions.cs`, `m4d/Controllers/AdminController.cs`
+`m4d/Configuration/M4dApplicationExtensions.cs`, `m4d/Areas/Admin/Controllers/BackupsController.cs`
 
 How music4dance stores data: what lives in Azure SQL and what lives in the Azure AI Search
 index, the EF Core context and the service façade in front of both, how schema migrations are
@@ -195,8 +195,7 @@ backups; the retention settings aren't recorded here.
 
 ### Admin backup files
 
-**Backup & Restore** (`/Admin/Backups`, `siteAdmin`; the old `/Admin/UploadBackup` redirects
-there) is the admin page for these tools. Backups are tab-delimited
+**Backup & Restore** (`/Admin/Backups`, `siteAdmin`) is the admin page for these tools. Backups are tab-delimited
 text, written to `AppData/` under the runtime data root (`EnsureAppData`; `/home/data/m4d` in
 Azure, `wwwroot` locally, see [hosting-and-identity § Runtime data root](hosting-and-identity.md#runtime-data-root)) and returned as a
 download through the controller with `PhysicalFile`. Locally that folder is under `wwwroot`, so

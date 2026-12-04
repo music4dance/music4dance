@@ -4,7 +4,7 @@
 **Status:** Current
 **Last verified:** 2026-12-01
 **Code:** `m4dModels/CustomSearch.cs`, `m4d/Services/RankedSearchService.cs`,
-`m4d/Controllers/AdminController.cs` (`RankedSearch`, `ClearRankedSearch`),
+`m4d/Areas/Admin/Controllers/RankedSearchController.cs` (`Index`, `Clear`),
 `m4d/Views/Admin/RankedSearch.cshtml`,
 `m4d/Controllers/CustomSearchController.cs`, `m4d/Controllers/PlayListController.cs`
 (`FindPlaylistSongs`, `BulkCreateHoliday`), `m4dModels/SongIndex.cs` (`LoadSongsInOrder`,

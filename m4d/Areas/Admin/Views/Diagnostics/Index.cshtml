@@ -1,0 +1,187 @@
+﻿@using System.Globalization
+@using Microsoft.FeatureManagement
+@using m4d.Utilities
+@using m4d.ViewModels
+@using m4d.Services
+@using m4d.Services.Diagnostics
+@using m4dModels
+@using Microsoft.AspNetCore.Hosting
+@model DiagnosticsOverviewModel
+@inject ISearchServiceManager SearchService
+@inject IWebHostEnvironment HostEnvironment
+@inject IConfiguration Configuration
+@inject IFeatureManagerSnapshot FeatureManager
+@inject CredentialExpiryMonitor CredentialExpiry
+
+@{
+    ViewBag.Title = "Diagnostics Overview";
+    ViewBag.BreadCrumbs = BreadCrumbItem.BuildAdminTrail(ViewBag.Title, AdminSection.Diagnostics);
+}
+
+<h1>@ViewBag.Title</h1>
+
+<partial name="_TempDataMessages" />
+
+<div class="row g-3 mb-4">
+    <div class="col-sm-6 col-lg-3">
+        <a class="card h-100 text-decoration-none" href="@Url.Action("Index", "Http4xx")">
+            <div class="card-body">
+                <div class="fs-3 fw-bold @(Model.Http4xxLastHour > 0 ? "text-warning" : "")">@Model.Http4xxLastHour</div>
+                <div class="text-muted">4xx responses in the last hour</div>
+            </div>
+        </a>
+    </div>
+    <div class="col-sm-6 col-lg-3">
+        <a class="card h-100 text-decoration-none" href="@Url.Action("Index", "Traffic")">
+            <div class="card-body">
+                <div class="fs-3 fw-bold @(Model.RateLimitedLastHour > 0 ? "text-danger" : "")">@Model.RateLimitedLastHour</div>
+                <div class="text-muted">rate-limited requests in the last hour</div>
+            </div>
+        </a>
+    </div>
+    <div class="col-sm-6 col-lg-3">
+        <a class="card h-100 text-decoration-none" href="@Url.Action("Index", "Traffic")#authentication">
+            <div class="card-body">
+                <div class="fs-3 fw-bold @(Model.FailedSignInsLastHour > 0 ? "text-danger" : "")">@Model.FailedSignInsLastHour</div>
+                <div class="text-muted">failed sign-ins in the last hour</div>
+            </div>
+        </a>
+    </div>
+    <div class="col-sm-6 col-lg-3">
+        <a class="card h-100 text-decoration-none" href="@Url.Action("Index", "Memory")">
+            <div class="card-body">
+                <div class="fs-3 fw-bold">@Model.WorkingSetMB.ToString("F0") MB</div>
+                <div class="text-muted">working set</div>
+            </div>
+        </a>
+    </div>
+</div>
+
+<p>Start Time = <b>@GlobalState.StartTime.ToString(CultureInfo.CurrentCulture)</b></p>
+<p>Up Time = <b>@GlobalState.UpTime.ToString()</b></p>
+
+<hr />
+<h3>Environment</h3>
+<ul>
+    <li>
+        <b>Command Line:</b>@Environment.CommandLine
+    </li>
+    <li>
+        <b>Current Directory:</b>@Environment.CurrentDirectory
+    </li>
+    <li>
+        <b>OSVersion:</b> @Environment.OSVersion
+    </li>
+    <li>
+        <b>UserDomainName:</b> @Environment.UserDomainName
+    </li>
+    <li>
+        <b>UserName:</b> @Environment.UserName
+    </li>
+    <li>
+        <b>Version:</b> @Environment.Version
+    </li>
+    <li><b>Build Flavor:</b> @(Model.IsDebug ? "Debug" : "Release")</li>
+    <li>
+        <b>Environment Name:</b> @HostEnvironment.EnvironmentName
+    </li>
+    <li>
+        Sentinel: @Configuration["Configuration:Sentinel"]
+    </li>
+</ul>
+
+<hr />
+@* reload-local-data.ps1 scrapes the Enviroment and Active Index labels: keep them verbatim *@
+<h3>Search Index: @SearchService.DefaultId</h3>
+<p>Source = @Model.StatsUpdateSource, Time=@Model.StatsUpdateTime</p>
+<p><b>Enviroment:</b> @SearchService.RawEnvironment</p>
+<p><b>DB Code Version:</b> @SearchService.CodeVersion</p>
+<p><b>DB Config Version:</b> @SearchService.ConfigVersion</p>
+<p><b>Active Index:</b> @SearchService.CurrentIndexName</p>
+<p>Switch indexes, and see each one's status, on @Html.ActionLink("Search Index", "Index", "SearchIndex").</p>
+
+<hr />
+<h3>Expiring Credentials</h3>
+<p><small>Checked on each songstats recompute; the admins are emailed as each one nears expiry.</small></p>
+<ul>
+    @foreach (var credential in CredentialExpiry.Credentials)
+    {
+        var expires = await credential.GetExpiry();
+        <li>
+            <b>@credential.Name:</b>
+            @(expires == null ? "not configured" : $"expires {expires:yyyy-MM-dd}")
+        </li>
+    }
+</ul>
+
+<hr />
+<h3>Features</h3>
+<p class="text-muted">
+    App Configuration is queried twice for these: once for flags with no label, then for
+    flags labelled <b>@HostEnvironment.EnvironmentName</b>, which win. A flag labelled for
+    any other environment is not read at all and leaves no trace here - it looks exactly
+    like a flag that was never created.
+</p>
+<ul>
+    @await foreach (var feature in FeatureManager.GetFeatureNamesAsync())
+    {
+        <li>@feature == @await FeatureManager.IsEnabledAsync(feature)</li>
+    }
+</ul>
+
+<hr />
+<h3>Diagnostic Counters</h3>
+<p class="text-muted">Named event counts since server start (@GlobalState.UpTime.ToString()) — see <code>m4dModels.DiagnosticCounters</code>.</p>
+@{
+    var diagnosticCounters = DiagnosticCounters.Snapshot();
+}
+@if (diagnosticCounters.Count > 0)
+{
+    <ul>
+        @foreach (var counter in diagnosticCounters)
+        {
+            <li>@counter.Key = @counter.Value</li>
+        }
+    </ul>
+}
+else
+{
+    <p class="text-muted">No diagnostic counters recorded yet.</p>
+}
+
+<h4>Music service calls</h4>
+<ul>
+    <li>
+        Skipped iTunes = @MusicServiceManager.Skipped;
+        Currently Paused = @MusicServiceManager.Paused
+    </li>
+    <li>iTunes Calls = @MusicServiceManager.iTunesCalls</li>
+    <li>spotify Calls = @MusicServiceManager.spotifyCalls</li>
+</ul>
+
+<hr />
+<h3>Test hooks</h3>
+<ul>
+    <li>
+        @using (Html.BeginForm("ThrowException", "Diagnostics", FormMethod.Post, new { @class = "d-inline" }))
+        {
+            @Html.AntiForgeryToken()
+            <button type="submit" class="btn btn-link p-0 align-baseline">Throw an exception</button>
+        }
+        <span class="text-muted">— to check the error page and exception logging</span>
+    </li>
+    @if (Model.CanExpireSpotifyConnection)
+    {
+        <li>
+            @using (Html.BeginForm("ExpireMySpotifyConnection", "Diagnostics", FormMethod.Post, new { @class = "d-inline" }))
+            {
+                @Html.AntiForgeryToken()
+                <button type="submit" class="btn btn-link p-0 align-baseline"
+                        onclick="return confirm('Corrupt your own Spotify tokens so the next Spotify action shows the reconnect flow?');">
+                    Expire my Spotify connection
+                </button>
+            }
+            <span class="text-muted">— corrupts your own Spotify tokens to test the reconnect flow</span>
+        </li>
+    }
+</ul>

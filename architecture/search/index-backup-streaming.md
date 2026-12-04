@@ -4,7 +4,7 @@
 **Status:** Current
 **Last verified:** 2026-10-01
 **Code:** `m4dModels/SongIndex.cs` (`BackupIndexStreamingAsync`, `StreamAllSongsAsync`, `UploadIndex`),
-`m4dModels/DanceMusicCoreService.cs` (`CloneIndex`, `UpdateIndex`), `m4d/Controllers/AdminController.cs` (`IndexBackup`)
+`m4dModels/DanceMusicCoreService.cs` (`CloneIndex`, `UpdateIndex`), `m4d/Areas/Admin/Controllers/BackupsController.cs` (`BackupIndex`)
 
 How music4dance reads *every* song out of an Azure AI Search index, with no size limit: for
 backups, index-to-index copies, schema migrations, and full reload passes.
@@ -35,14 +35,14 @@ handling as live search (see [service-resilience](../infrastructure/service-resi
 Memory stays at one page, whatever the index size.
 
 `StreamAllSongsAsync` uses the same pagination but yields full `Song` objects. It's used by
-full-index reload passes (`AdminController.ReloadAllSongs`) that re-read and re-save every row,
+full-index reload passes (`SearchIndexController.ReloadAllSongs`) that re-read and re-save every row,
 for example to pick up a new `Properties` compression format.
 
 ## Callers
 
 | Caller | Purpose |
 | --- | --- |
-| `GET /Admin/IndexBackup?name=&filter=&writeBufferSize=` (`siteAdmin`) | Writes a backup file, optionally filtered, in buffered chunks (`writeBufferSize` clamped to 1–1000), with progress through `AdminMonitor` and cancellation support |
+| `GET /Admin/Backups/BackupIndex?name=&filter=&writeBufferSize=` (`siteAdmin`) | Writes a backup file, optionally filtered, in buffered chunks (`writeBufferSize` clamped to 1–1000), with progress through `AdminMonitor` and cancellation support |
 | `DanceMusicCoreService.CloneIndex(to)` | Copies the current index into another, piping the stream straight into `UploadIndex` |
 | `DanceMusicCoreService.UpdateIndex` | The schema-migration copy into the next-version index (see [runbooks/search-index-breaking-migration](../runbooks/search-index-breaking-migration.md)) |
 

@@ -1,0 +1,203 @@
+@using m4d.Utilities
+@using m4d.ViewModels
+@using m4dModels
+@model RankedSearchAdminModel
+
+@{
+    ViewBag.Title = "Ranked Search";
+    ViewBag.BreadCrumbs = BreadCrumbItem.BuildAdminTrail(ViewBag.Title, AdminSection.Diagnostics);
+    var now = DateTime.UtcNow;
+    string Age(DateTime? time) => time == null
+        ? ""
+        : (now - time.Value) switch
+        {
+            var t when t.TotalMinutes < 1 => $"{(int)t.TotalSeconds}s ago",
+            var t when t.TotalHours < 1 => $"{(int)t.TotalMinutes}m ago",
+            var t => $"{(int)t.TotalHours}h {t.Minutes}m ago",
+        };
+    var totalSongs = Model.Entries.Sum(e => e.List?.Songs.Count ?? 0);
+}
+
+<p>
+    The custom search pages and seasonal Spotify playlists rank songs by how many users tagged them,
+    then by votes, from lists cached in memory on this instance.
+    See <code>architecture/search/custom-search-ranking.md</code>.
+</p>
+
+<h3>View a list</h3>
+<form method="get" action="@Url.Action("Index")" class="row g-2 align-items-center mb-3">
+    <div class="col-auto">
+        <select name="name" class="form-select form-select-sm">
+            @foreach (var search in CustomSearch.All)
+            {
+                <option value="@search.Key" selected="@(Model.Search == search)">@search.Title</option>
+            }
+        </select>
+    </div>
+    <div class="col-auto">
+        <select name="dance" class="form-select form-select-sm">
+            <option value="">All dances</option>
+            @foreach (var dance in DanceLibrary.Dances.Instance.AllDanceTypes.OrderBy(d => d.Name))
+            {
+                <option value="@dance.Name" selected="@(Model.Dance?.Id == dance.Id)">@dance.Name</option>
+            }
+        </select>
+    </div>
+    <div class="col-auto">
+        <button type="submit" class="btn btn-sm btn-primary">View</button>
+        <small class="text-muted">Builds the list if it isn't cached.</small>
+    </div>
+</form>
+
+@if (Model.Error != null)
+{
+    <div class="alert alert-warning">@Model.Error</div>
+}
+
+@if (Model.List != null)
+{
+    var danceName = Model.Dance?.Name;
+    var pageUrl = danceName == null
+        ? $"/customsearch?name={Model.Search.Key}"
+        : $"/customsearch?name={Model.Search.Key}&dance={Uri.EscapeDataString(danceName)}";
+    <h3>@Model.Search.Title, @(danceName ?? "all dances")</h3>
+    <p>
+        @Model.List.Songs.Count songs, built @Age(Model.List.Built) in
+        @((long)Model.List.BuildTime.TotalMilliseconds) ms.
+        <a href="@pageUrl">Open the page</a>.
+        Tags counted: @string.Join(", ", Model.Search.Tags).
+    </p>
+
+    <p>
+        <strong>Songs by number of users:</strong>
+        @foreach (var (rank, songs) in Model.Histogram)
+        {
+            <span class="badge bg-secondary me-1">@rank: @songs</span>
+        }
+    </p>
+
+    <table class="table table-sm table-bordered">
+        <thead>
+            <tr>
+                <th>#</th>
+                <th>Title</th>
+                <th>Artist</th>
+                <th>Users</th>
+                <th>Votes</th>
+                <th>Who tagged it</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var row in Model.Rows)
+            {
+                <tr>
+                    <td>@row.Position</td>
+                    <td><a href="/song/details/@row.SongId">@row.Title</a></td>
+                    <td>@row.Artist</td>
+                    <td>@row.Rank</td>
+                    <td>@(row.Votes?.ToString() ?? "")</td>
+                    <td>
+                        @foreach (var (user, tags) in row.Taggers)
+                        {
+                            <span class="me-2" title="@string.Join(", ", tags)">@user</span>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+
+    @if (Model.PageCount > 1)
+    {
+        <nav>
+            <ul class="pagination pagination-sm flex-wrap">
+                @for (var p = 1; p <= Model.PageCount; p++)
+                {
+                    <li class="page-item @(p == Model.Page ? "active" : "")">
+                        <a class="page-link"
+                           href="@Url.Action("Index", new { name = Model.Search.Key, dance = danceName, page = p })">@p</a>
+                    </li>
+                }
+            </ul>
+        </nav>
+    }
+}
+
+<h3>Cache</h3>
+<p>
+    @Model.Entries.Count of @Model.MaxLists lists, @totalSongs of @Model.MaxSongs songs.
+    Lists live @Model.Lifetime.TotalMinutes minutes; at most @Model.MaxConcurrentBuilds build at once.
+</p>
+
+@if (Model.Entries.Count > 0)
+{
+    <table class="table table-sm table-bordered">
+        <thead>
+            <tr>
+                <th>List</th>
+                <th>Songs</th>
+                <th>Built</th>
+                <th>Build ms</th>
+                <th>Last used</th>
+                <th>State</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var entry in Model.Entries)
+            {
+                var state = entry.Building ? "building"
+                    : entry.Failure != null ? "failed"
+                    : entry.Expired ? "expired"
+                    : "fresh";
+                <tr>
+                    <td>
+                        @if (entry.Search != null)
+                        {
+                            <a href="@Url.Action("Index", new { name = entry.Search.Key, dance = entry.Dance?.Name })">
+                                @entry.Search.Title, @(entry.Dance?.Name ?? "all dances")
+                            </a>
+                        }
+                        <br /><small class="text-muted">@entry.Key</small>
+                    </td>
+                    <td>@(entry.List?.Songs.Count.ToString() ?? "")</td>
+                    <td>@Age(entry.List?.Built)</td>
+                    <td>@(entry.List == null ? "" : ((long)entry.List.BuildTime.TotalMilliseconds).ToString())</td>
+                    <td>@Age(entry.LastUsed)</td>
+                    <td>
+                        @state
+                        @if (entry.Failure != null)
+                        {
+                            <br /><small class="text-danger">@Age(entry.FailedAt): @entry.Failure</small>
+                        }
+                    </td>
+                    <td>
+                        @if (User.IsInRole(DanceMusicCoreService.SiteAdminRole))
+                        {
+                            @using (Html.BeginForm("Clear", "RankedSearch", new { key = entry.Key }, FormMethod.Post, true, new { @class = "d-inline" }))
+                            {
+                                <button type="submit" class="btn btn-sm btn-outline-secondary">Drop</button>
+                            }
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+
+    @if (User.IsInRole(DanceMusicCoreService.SiteAdminRole))
+    {
+        @using (Html.BeginForm("Clear", "RankedSearch", FormMethod.Post, new { @class = "mb-3" }))
+        {
+            @Html.AntiForgeryToken()
+            <button type="submit" class="btn btn-sm btn-outline-danger"
+                    onclick="return confirm('Drop every ranked list on this instance? The next request for each rebuilds it.');">
+                Drop all
+            </button>
+        }
+    }
+}
+else
+{
+    <p class="text-muted">Nothing cached on this instance yet.</p>
+}

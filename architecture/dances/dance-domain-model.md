@@ -165,14 +165,14 @@ songstats job. Both paths call `InitializeDanceLibrary`, which reloads `dances.j
 
 `LoadFromAzure` always writes the result back to the runtime cache. It runs when:
 
-- `ClearCache(dms, fromStore: true)` is called. Callers include `/Admin/ClearSongCache` (a POST
+- `ClearCache(dms, fromStore: true)` is called. Callers include `/Admin/Operations/ClearSongCache` (a POST
   from **Admin > Site Operations > Reload song stats**, which also clears the controllers' JSON caches; see below), `GET api/recompute/songstats` (called by
   the Logic App every 6 hours; see
   [spotify-playlist-automation](../music-services/spotify-playlist-automation.md)), and several
-  admin and bulk-load actions in `AdminController`, `SongController` and `DanceMusicService`.
+  admin and bulk-load actions in the Admin area's controllers, `SongController` and `DanceMusicService`.
 - `ClearCache(dms, fromStore: false)` re-reads the file cache instead; Site Operations' "Reload
   song stats from the cached file" (`ClearSongCache?reloadFromStore=false`) uses it.
-- `/Admin/ReloadDances` only re-copies descriptions and links from the DB (`ReloadDances`). It
+- `/Admin/Operations/ReloadDances` only re-copies descriptions and links from the DB (`ReloadDances`). It
   doesn't re-read the JSON files or pick up new dances.
 
 The sandbox host and tests swap in `LocalDanceStatsFileManager` (`m4dModels.Sandbox`), which
@@ -186,7 +186,7 @@ then builds a JSON object `{ dances, groups, metrics }`: the two content files v
 `DanceStatsInstance.GetMetrics()` (song count and max weight per dance). It caches the string in
 the static `s_danceDatabaseCache`, but only when stats are available, so a degraded start retries
 on the next request. `_environmentWriter.cshtml` writes it into the page as
-`window.danceDatabaseJson`, and `/Admin/ClearSongCache` clears it through
+`window.danceDatabaseJson`, and `/Admin/Operations/ClearSongCache` clears it through
 `DanceMusicController.ClearJsonCache()`.
 
 On the client, `safeDanceDatabase()` (`src/helpers/DanceEnvironmentManager.ts`) parses it once
@@ -224,7 +224,7 @@ No client code in `m4d/ClientApp/src` calls `api/danceenvironment`.
   says "less than 250" while the check allows up to 1000.
 - `TempoRange.formatMPM` in TypeScript calls `bpm()` instead of `mpm()`. Nothing calls it today.
 - `Dance.DanceLibrary` captures `Dances.Instance` once, so `api/dances` doesn't see a library
-  reloaded by `/Admin/ClearSongCache`. It should read `Dances.Instance` directly.
+  reloaded by `/Admin/Operations/ClearSongCache`. It should read `Dances.Instance` directly.
 - `Dance.Update` (the dance-list text loader) writes a changed link URL into `Description`
   instead of `Link`.
 - `DMController.BuildEnvironment` sets `ViewData["DanceEnvironment"]`, which no view reads.

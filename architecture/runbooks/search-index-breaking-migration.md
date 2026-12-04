@@ -45,7 +45,7 @@ this. The concepts (`CodeVersion` / `ConfigVersion`, `SongIndexNext`, naming) ar
 1. On **Admin → Search Index** (`/Admin/SearchIndex`), confirm the current index is active and
    the next-version index is configured but not live: the page offers **Update
    SongIndexProd → songs-prod-N+1** only then.
-2. Click that button (`POST /Admin/UpdateSearchIdx`). This calls `DanceMusicCoreService.UpdateIndex`, which:
+2. Click that button (`POST /Admin/SearchIndex/Update`). This calls `DanceMusicCoreService.UpdateIndex`, which:
    1. posts a site-wide "upgrading infrastructure" banner
    2. resets `songs-prod-N+1` (`SongIndexNext.ResetIndex()`)
    3. streams every song from the current index with `BackupIndexStreamingAsync()` and uploads

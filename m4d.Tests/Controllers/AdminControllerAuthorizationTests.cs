@@ -1,4 +1,5 @@
-﻿using m4d.Controllers;
+﻿using m4d.Areas.Admin.Controllers;
+using m4d.Controllers;
 
 using m4dModels;
 
@@ -10,39 +11,80 @@ using System.Reflection;
 namespace m4d.Tests.Controllers;
 
 /// <summary>
-/// AdminController is [Authorize] at the class level, so a single [AllowAnonymous] on an action
-/// silently opens that action to everyone. Every action should also name the role it needs, since
-/// the class-level attribute alone admits any signed-in user.
+/// Every controller in the Admin area derives from AdminControllerBase, which requires siteAdmin.
+/// These tests keep that the only way in: nothing in the area may skip the base class, allow
+/// anonymous access, or name a different role.
 /// </summary>
 [TestClass]
 public class AdminControllerAuthorizationTests
 {
+    private static List<Type> AreaControllers =>
+        [.. typeof(AdminControllerBase).Assembly.GetTypes()
+            .Where(t => t.Namespace == typeof(AdminControllerBase).Namespace
+                && typeof(ControllerBase).IsAssignableFrom(t)
+                && !t.IsAbstract)];
+
     private static IEnumerable<MethodInfo> Actions =>
-        typeof(AdminController)
+        AreaControllers.SelectMany(t => t
             .GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly)
-            .Where(m => !m.IsSpecialName && m.GetCustomAttribute<NonActionAttribute>() == null);
+            .Where(m => !m.IsSpecialName && m.GetCustomAttribute<NonActionAttribute>() == null));
+
+    private static string NameOf(MethodInfo action) =>
+        $"{action.DeclaringType!.Name}.{action.Name}";
 
     [TestMethod]
-    public void NoActionAllowsAnonymous()
+    public void TheAreaHasItsControllers()
     {
-        var anonymous = Actions
+        Assert.IsTrue(AreaControllers.Count > 10, "Found too few controllers in the Admin area");
+    }
+
+    [TestMethod]
+    public void BaseClassRequiresSiteAdmin()
+    {
+        var authorize = typeof(AdminControllerBase).GetCustomAttribute<AuthorizeAttribute>();
+        Assert.AreEqual(DanceMusicCoreService.SiteAdminRole, authorize?.Roles);
+
+        var area = typeof(AdminControllerBase).GetCustomAttribute<AreaAttribute>();
+        Assert.AreEqual("Admin", area?.RouteValue);
+    }
+
+    [TestMethod]
+    public void EveryAreaControllerDerivesFromTheBase()
+    {
+        var strays = AreaControllers
+            .Where(t => !typeof(AdminControllerBase).IsAssignableFrom(t))
+            .Select(t => t.Name)
+            .ToList();
+
+        Assert.AreEqual(0, strays.Count,
+            $"Admin area controllers that don't derive from AdminControllerBase: {string.Join(", ", strays)}");
+    }
+
+    [TestMethod]
+    public void NothingInTheAreaAllowsAnonymous()
+    {
+        var anonymous = AreaControllers.Cast<MemberInfo>().Concat(Actions)
             .Where(m => m.GetCustomAttribute<AllowAnonymousAttribute>() != null)
-            .Select(m => m.Name)
+            .Select(m => m is Type t ? t.Name : NameOf((MethodInfo)m))
             .ToList();
 
         Assert.AreEqual(0, anonymous.Count, $"Anonymous admin actions: {string.Join(", ", anonymous)}");
     }
 
+    /// <summary>
+    /// An [Authorize] on an action adds to the base class's, so it can only narrow access, but
+    /// a different role there almost certainly means a mistake.
+    /// </summary>
     [TestMethod]
-    public void EveryActionRequiresARole()
+    public void NoActionNamesAnotherRole()
     {
-        var unroled = Actions
-            .Where(m => m.GetCustomAttributes<AuthorizeAttribute>().All(a => string.IsNullOrEmpty(a.Roles)))
-            .Select(m => m.Name)
-            .Distinct()
+        var others = AreaControllers.Cast<MemberInfo>().Concat(Actions)
+            .Where(m => m.GetCustomAttributes<AuthorizeAttribute>(inherit: false)
+                .Any(a => !string.IsNullOrEmpty(a.Roles) && a.Roles != DanceMusicCoreService.SiteAdminRole))
+            .Select(m => m is Type t ? t.Name : NameOf((MethodInfo)m))
             .ToList();
 
-        Assert.AreEqual(0, unroled.Count, $"Admin actions without a role: {string.Join(", ", unroled)}");
+        Assert.AreEqual(0, others.Count, $"Admin actions naming another role: {string.Join(", ", others)}");
     }
 
     /// <summary>
@@ -50,30 +92,45 @@ public class AdminControllerAuthorizationTests
     /// image on another site could trigger them in a signed-in admin's browser.
     /// </summary>
     [TestMethod]
-    [DataRow(nameof(AdminController.ToggleTestKeys))]
-    [DataRow(nameof(AdminController.SetLogLevel))]
-    [DataRow(nameof(AdminController.SetSearchIdx))]
-    [DataRow(nameof(AdminController.ResetSearchIdx))]
-    [DataRow(nameof(AdminController.UpdateSearchIdx))]
-    [DataRow(nameof(AdminController.CloneIdx))]
-    [DataRow(nameof(AdminController.ClearSongCache))]
-    [DataRow(nameof(AdminController.ReloadDances))]
-    [DataRow(nameof(AdminController.UpdateSitemap))]
-    [DataRow(nameof(AdminController.ResetAdmin))]
-    [DataRow(nameof(AdminController.UpdateWarning))]
-    [DataRow(nameof(AdminController.ExportFallbacks))]
-    [DataRow(nameof(AdminController.ToggleRateLimitLogging))]
-    [DataRow(nameof(AdminController.CaptureGcSnapshot))]
-    [DataRow(nameof(AdminController.ForceGarbageCollection))]
-    [DataRow(nameof(AdminController.CreateMemoryDump))]
-    [DataRow(nameof(AdminController.DeleteDump))]
-    [DataRow(nameof(AdminController.DeleteAllDumps))]
-    [DataRow(nameof(AdminController.TestLog))]
-    [DataRow(nameof(AdminController.ThrowException))]
-    [DataRow(nameof(AdminController.ExpireMySpotifyConnection))]
-    public void GlobalStateActionsArePostWithAntiforgery(string name)
+    [DataRow(typeof(OperationsController), nameof(OperationsController.ToggleTestKeys))]
+    [DataRow(typeof(OperationsController), nameof(OperationsController.ClearSongCache))]
+    [DataRow(typeof(OperationsController), nameof(OperationsController.ReloadDances))]
+    [DataRow(typeof(OperationsController), nameof(OperationsController.UpdateSitemap))]
+    [DataRow(typeof(OperationsController), nameof(OperationsController.UpdateWarning))]
+    [DataRow(typeof(OperationsController), nameof(OperationsController.ExportFallbacks))]
+    [DataRow(typeof(StatusController), nameof(StatusController.Reset))]
+    [DataRow(typeof(SearchIndexController), nameof(SearchIndexController.SetActive))]
+    [DataRow(typeof(SearchIndexController), nameof(SearchIndexController.Reset))]
+    [DataRow(typeof(SearchIndexController), nameof(SearchIndexController.Update))]
+    [DataRow(typeof(SearchIndexController), nameof(SearchIndexController.Clone))]
+    [DataRow(typeof(SearchIndexController), nameof(SearchIndexController.ReloadAllSongs))]
+    [DataRow(typeof(SearchIndexController), nameof(SearchIndexController.AddFields))]
+    [DataRow(typeof(BackupsController), nameof(BackupsController.ReloadDatabase))]
+    [DataRow(typeof(BackupsController), nameof(BackupsController.LoadIndex))]
+    [DataRow(typeof(BackupsController), nameof(BackupsController.LoadUsage))]
+    [DataRow(typeof(BackupsController), nameof(BackupsController.LoadUsageFromAppData))]
+    [DataRow(typeof(CatalogJobsController), nameof(CatalogJobsController.Artists))]
+    [DataRow(typeof(CatalogJobsController), nameof(CatalogJobsController.SeasonalCleanup))]
+    [DataRow(typeof(UploadCatalogController), nameof(UploadCatalogController.Commit))]
+    [DataRow(typeof(UploadCatalogController), nameof(UploadCatalogController.Preview))]
+    [DataRow(typeof(UploadCatalogController), nameof(UploadCatalogController.CommitPreview))]
+    [DataRow(typeof(SongsController), nameof(SongsController.ModifyBySearch))]
+    [DataRow(typeof(SongsController), nameof(SongsController.RefreshBySearch))]
+    [DataRow(typeof(TrafficController), nameof(TrafficController.ToggleRateLimitLogging))]
+    [DataRow(typeof(MemoryController), nameof(MemoryController.CaptureGcSnapshot))]
+    [DataRow(typeof(MemoryController), nameof(MemoryController.ForceGarbageCollection))]
+    [DataRow(typeof(MemoryController), nameof(MemoryController.CreateDump))]
+    [DataRow(typeof(MemoryController), nameof(MemoryController.DeleteDump))]
+    [DataRow(typeof(MemoryController), nameof(MemoryController.DeleteAllDumps))]
+    [DataRow(typeof(LoggingController), nameof(LoggingController.SetLevel))]
+    [DataRow(typeof(LoggingController), nameof(LoggingController.TestLog))]
+    [DataRow(typeof(DiagnosticsController), nameof(DiagnosticsController.ThrowException))]
+    [DataRow(typeof(DiagnosticsController), nameof(DiagnosticsController.ExpireMySpotifyConnection))]
+    [DataRow(typeof(RankedSearchController), nameof(RankedSearchController.Clear))]
+    public void GlobalStateActionsArePostWithAntiforgery(Type controller, string name)
     {
-        var action = Actions.Single(m => m.Name == name);
+        var action = controller.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly)
+            .Single(m => m.Name == name);
 
         Assert.IsNotNull(action.GetCustomAttribute<HttpPostAttribute>(), $"{name} must be [HttpPost]");
         Assert.IsNull(action.GetCustomAttribute<HttpGetAttribute>(), $"{name} must not accept GET");
@@ -89,7 +146,7 @@ public class AdminControllerAuthorizationTests
     [TestMethod]
     public void NoAuthorizeNamesARetiredRole()
     {
-        var types = typeof(AdminController).Assembly.GetTypes()
+        var types = typeof(AdminControllerBase).Assembly.GetTypes()
             .Where(t => typeof(ControllerBase).IsAssignableFrom(t)
                 || typeof(Microsoft.AspNetCore.Mvc.RazorPages.PageModel).IsAssignableFrom(t))
             .ToList();

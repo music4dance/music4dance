@@ -2,8 +2,8 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-12-03 (Diagnostics pages); 2026-12-02 (Navigation, Site & Data and Songs & Tags pages); 2026-10-02 for the rest (code references checked; behavior not re-traced)
-**Code:** `m4d/ClientApp/src/config/adminNav.ts`, `m4d/ClientApp/src/components/AdminMenu.vue`, `m4d/ClientApp/src/pages/admin-index/`, `m4d/ViewModels/AdminSection.cs`, `m4d/Controllers/ApplicationUsersController.cs`, `m4d/Controllers/PlayListController.cs`, `m4d/Controllers/SearchesController.cs`, `m4d/Controllers/ActivityLogController.cs`
+**Last verified:** 2026-12-03 (the Admin area and Diagnostics pages); 2026-12-02 (Navigation, Site & Data and Songs & Tags pages); 2026-10-02 for the rest (code references checked; behavior not re-traced)
+**Code:** `m4d/ClientApp/src/config/adminNav.ts`, `m4d/ClientApp/src/components/AdminMenu.vue`, `m4d/ClientApp/src/pages/admin-index/`, `m4d/ViewModels/AdminSection.cs`, `m4d/Areas/Admin/`, `m4d/Controllers/ApplicationUsersController.cs`, `m4d/Controllers/PlayListController.cs`, `m4d/Controllers/SearchesController.cs`, `m4d/Controllers/ActivityLogController.cs`
 
 Current-state reference for the `siteAdmin`-only admin index pages. All of these were originally
 server-rendered Razor tables that became unresponsive in Chromium once the row count grew large
@@ -46,23 +46,53 @@ the list:
   the test's `NotAPage` list (downloads, state-changing actions, sub-pages). A new admin page that
   isn't in the nav fails CI.
 
-What's left of [admin-section-reorganization](../plans/admin-section-reorganization.md) (the
-controller split and retiring the old roles) doesn't change the navigation.
+What's left of [admin-section-reorganization](../plans/admin-section-reorganization.md)
+(retiring the old roles) doesn't change the navigation.
+
+## The Admin area
+
+The Razor admin pages below live in an MVC area, `m4d/Areas/Admin`, with one controller per page
+(or per small group of pages: `SongsController` holds Admin Search, Song Lookup and the CSV
+export; `StatusController` the current admin task). The users, partner API, playlist, shared-id
+and tag pages keep their own controllers outside the area.
+
+- **Routes.** The `areas` route, `{area:exists}/{controller=Home}/{action=Index}/{id?}`, puts every
+  page under `/Admin`: `/Admin` is `HomeController.Index` (the Vue admin index), `/Admin/Memory`
+  is `MemoryController.Index`, and its actions are `/Admin/Memory/CreateDump` and so on. The
+  `/admin` prefix is what `CacheControlMiddleware` keeps out of the edge cache.
+- **Authorization.** Every controller derives from `AdminControllerBase`, which carries
+  `[Area("Admin")]` and `[Authorize(Roles = SiteAdminRole)]`, so the actions don't repeat it.
+  `AdminControllerAuthorizationTests` fails if a controller in the area doesn't derive from the
+  base, allows anonymous access or names another role, and lists the actions that must be `POST`s
+  with antiforgery.
+- **Dependencies.** Each controller takes the `DanceMusicController` services plus only what it
+  uses: the trackers for Diagnostics, Traffic and HTTP 4xx, the logger filter options for Logging.
+- **Views** are in `Areas/Admin/Views/{Controller}/`, with the area's own `_ViewImports` and
+  `_ViewStart` (the same layout choice as the site's). `_IndexPicker` and `_TempDataMessages`
+  are in `Areas/Admin/Views/Shared/`; `Results` and `Error` still come from `Views/Shared/`.
+- **Links.** Inside the area a link needs only the controller and action, because the `Admin` area
+  value carries over. A link out of the area must say `area = ""` (for example
+  `Html.ActionLink("…", "Details", "Song", new { area = "", id })`), or it would look for that
+  controller in the area and render an empty `href`. The layout's footer links do this, so they
+  work on admin pages too.
+- **Background jobs** started anywhere (here, or the song, playlist and shared-id controllers)
+  land on `/Admin/Status` through `DanceMusicController.RedirectToAdminStatus()`.
 
 ## Site & Data and Songs & Tags pages
 
-These are Razor pages on `AdminController` (`TagController` for Tags). Every action that changes
+These are Razor pages in the Admin area (`TagController` for Tags). Every action that changes
 state is a `POST` with an antiforgery token, and the destructive ones ask for confirmation.
 
 | Page | URL | What's on it |
 | --- | --- | --- |
-| Site Operations | `/Admin/Operations` (old `/Admin/InitializationTasks` redirects) | The current admin task, with Show status and Reset; the update warning banner; reload song stats (from the index or the cached file), reload dances, update the sitemap, export the cold-start fallbacks; the test keys toggle |
+| Site Operations | `/Admin/Operations` | The current admin task, with Show status (`/Admin/Status`) and Reset; the update warning banner; reload song stats (from the index or the cached file), reload dances, update the sitemap, export the cold-start fallbacks; the test keys toggle |
 | Search Index | `/Admin/SearchIndex` | One row per configured index: Azure name, active or not, song count, Artists field and coverage, schema refresh time. Per row: Make active and Clone from active (not on the active row), Add missing fields, Reload all songs, Reset. The schema upgrade button when a next version is configured, and the `ArtistIndex` flag state |
-| Backup & Restore | `/Admin/Backups` (old `/Admin/UploadBackup` redirects) | Back up the database (all tables, or one), back up an index; reload the database (Reload / Update / Admin), load an index (with "Reset the index first"), load usage data (non-production). See [data-layer § Admin backup files](../infrastructure/data-layer.md#admin-backup-files) |
-| Song Lookup | `/Admin/SongLookup` | Songs by modified or created date, songs modified by a user, songs from an uploaded id list |
-| Catalog Jobs | `/Admin/CatalogJobs` | An index picker with the BatchArtists (Report / Apply / ApplyChanged) and seasonal tag cleanup (Report / Apply) jobs ([bulk-operations](bulk-operations.md)) |
+| Backup & Restore | `/Admin/Backups` | Back up the database (all tables, or one), back up an index; reload the database (Reload / Update / Admin), load an index (with "Reset the index first"), load usage data (non-production). See [data-layer § Admin backup files](../infrastructure/data-layer.md#admin-backup-files) |
+| Admin Search | `/Admin/Songs/Search` | Songs edited by a user in a date range, and running a song modifier over them or re-indexing them ([bulk-operations](bulk-operations.md)) |
+| Song Lookup | `/Admin/Songs/Lookup` | Songs by modified or created date, songs modified by a user, songs from an uploaded id list |
+| Catalog Jobs | `/Admin/CatalogJobs` | An index picker with the individual-artists job (Report / Apply / ApplyChanged) and seasonal tag cleanup (Report / Apply) jobs ([bulk-operations](bulk-operations.md)) |
 | Upload Catalog | `/Admin/UploadCatalog[?preset=…]` | The catalog upload form, starting from a preset (`UploadCatalogPreset`): tab-separated with a header row, title - artist lines, album, or DWTS (with Season and Episode fields) |
-| Export Songs to CSV | `/Admin/ExportCsv` | A download: every song with a sample and a dance |
+| Export Songs to CSV | `/Admin/Songs/ExportCsv` | A download: every song with a sample and a dance |
 | Tags | `/Tag/List` | Tag groups with edit links, Clean up tags, the tag duplicates, and links to the index facets (`/Tag/Facets?set=…`) ([tag-system](../songs/tag-system.md)) |
 
 The index pickers are the `_IndexPicker` partial, which lists `GetAvailableIds()` with the active
@@ -70,7 +100,7 @@ index selected.
 
 ## Diagnostics pages
 
-Read-mostly Razor pages on `AdminController`, where you look when something's wrong. Everything
+Read-mostly Razor pages in the Admin area, where you look when something's wrong. Everything
 they show is in memory and starts over when the server restarts. Each action on them is a `POST`
 with an antiforgery token that redirects back to its own page with the result (`TempData`, shown
 by the `_TempDataMessages` partial), so it doesn't recompute the other pages.
@@ -78,8 +108,8 @@ by the `_TempDataMessages` partial), so it doesn't recompute the other pages.
 | Page | URL | What's on it |
 | --- | --- | --- |
 | Overview | `/Admin/Diagnostics` | The last hour at a glance (4xx responses, rate-limited requests, failed sign-ins, working set), each linking to its page; start time and uptime, environment, build flavor, App Configuration sentinel; the search index summary (`Enviroment` and `Active Index` are scraped by `reload-local-data.ps1`, so keep those labels); expiring credentials; feature flags; diagnostic counters and music service call counts; test hooks (Throw an exception, and Expire my Spotify connection outside Production) |
-| Traffic & Security | `/Admin/Traffic` | Rate limiting by hour and top IPs (each links to `RateLimitIpDetail`), the rate-limit logging toggle, Meta short-circuits, crawler throttle, authentication security, bot stats ([bot-and-abuse-defense](../security/bot-and-abuse-defense.md#admin-diagnostics)) |
-| HTTP 4xx Errors | `/Admin/Http4xx[?filter=…]` | The top 100 4xx URLs with the attack filters, and the CSV export (`/Admin/Http4xxExportCsv`). The old `/Admin/Diagnostics?http4xxFilter=…` redirects here |
+| Traffic & Security | `/Admin/Traffic` | Rate limiting by hour and top IPs (each links to its detail page, `/Admin/Traffic/IpDetail?ip=…`), the rate-limit logging toggle, Meta short-circuits, crawler throttle, authentication security, bot stats ([bot-and-abuse-defense](../security/bot-and-abuse-defense.md#admin-diagnostics)) |
+| HTTP 4xx Errors | `/Admin/Http4xx[?filter=…]` | The top 100 4xx URLs with the attack filters, and the CSV export (`/Admin/Http4xx/ExportCsv`) |
 | Memory | `/Admin/Memory` | A GC snapshot taken as the page loads; log a snapshot, force a GC, create, download and delete memory dumps ([logging-and-diagnostics](../observability/logging-and-diagnostics.md#memory-and-gc-diagnostics)) |
 | Logging | `/Admin/Logging` | The current minimum log level; set it (until the next restart) or emit a test log at each level. `None` turns off all logging, errors included, so it asks first |
 | Ranked Search | `/Admin/RankedSearch` | The ranked-list cache behind custom search pages ([custom-search-ranking](../search/custom-search-ranking.md)) |

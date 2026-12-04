@@ -99,10 +99,10 @@ else
     <footer>
         <p>
             &copy; @DateTime.Now.Year - Music4Dance.net -
-            @Html.ActionLink("Site Map", "sitemap", "Home") -
-            @Html.ActionLink("Terms of Service", "termsofservice", "Home") -
-            @Html.ActionLink("Privacy Policy", "privacypolicy", "Home") -
-            @Html.ActionLink("Credits", "credits", "Home") -
+            @Html.ActionLink("Site Map", "sitemap", "Home", new { area = "" }, null) -
+            @Html.ActionLink("Terms of Service", "termsofservice", "Home", new { area = "" }, null) -
+            @Html.ActionLink("Privacy Policy", "privacypolicy", "Home", new { area = "" }, null) -
+            @Html.ActionLink("Credits", "credits", "Home", new { area = "" }, null) -
             <a href="https://github.com/music4dance/music4dance" target="_blank">Code</a> -
             <a href="@help">Help</a>
         </p>

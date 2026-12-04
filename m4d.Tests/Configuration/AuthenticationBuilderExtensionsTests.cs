@@ -44,7 +44,7 @@ public class AuthenticationBuilderExtensionsTests
 
     [TestMethod]
     [DataRow(null)]
-    [DataRow("/Admin/SpotifyServiceAccountCallback")]
+    [DataRow("/Admin/SpotifyServiceAccount/Callback")]
     public void RemoteFailureRedirect_NoReturnUrl_IsThePlainLoginPath(string redirectUri)
     {
         Assert.AreEqual(

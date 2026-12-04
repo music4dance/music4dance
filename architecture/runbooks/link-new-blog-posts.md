@@ -45,7 +45,7 @@ is handled by the `music4dance-wp-handoff` skill.
      deploy ships it, the deployed copy is newer and takes over, so the upload never needs
      cleaning up.
 5. **Reload the site map:** **Admin → Site Operations → Update the sitemap**
-   (`AdminController.UpdateSitemap`). The parsed tree is cached in memory, so neither path takes
+   (`OperationsController.UpdateSitemap`). The parsed tree is cached in memory, so neither path takes
    effect until this runs, or until the app restarts.
 
 ## Verification

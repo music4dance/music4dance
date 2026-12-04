@@ -44,13 +44,13 @@ exports[`Admin index > Renders the admin index page 1`] = `
               <li class="mb-2"><a href="/Song/FilterSearch?filter=Advanced----------3">All Songs</a>
                 <div class="text-body-secondary small">The whole catalog, with the admin batch tools in the footer</div>
               </li>
-              <li class="mb-2"><a href="/Admin/AdminSearch">Admin Search</a>
+              <li class="mb-2"><a href="/Admin/Songs/Search">Admin Search</a>
                 <div class="text-body-secondary small">Find, modify or refresh songs by editor and date range</div>
               </li>
               <li class="mb-2"><a href="/Song/RawSearchForm">Raw Search</a>
                 <div class="text-body-secondary small">Query the search index directly with OData filters</div>
               </li>
-              <li class="mb-2"><a href="/Admin/SongLookup">Song Lookup</a>
+              <li class="mb-2"><a href="/Admin/Songs/Lookup">Song Lookup</a>
                 <div class="text-body-secondary small">Recently changed songs, songs by editor, songs from a list of ids</div>
               </li>
               <li class="mb-2"><a href="/SharedIds">Shared Song Ids</a>
@@ -62,7 +62,7 @@ exports[`Admin index > Renders the admin index page 1`] = `
               <li class="mb-2"><a href="/Admin/UploadCatalog">Upload Catalog</a>
                 <div class="text-body-secondary small">Add songs from a file or a pasted table, with presets</div>
               </li>
-              <li class="mb-2"><a href="/Admin/ExportCsv">Export Songs to CSV</a>
+              <li class="mb-2"><a href="/Admin/Songs/ExportCsv">Export Songs to CSV</a>
                 <div class="text-body-secondary small">Download every song with a sample and a dance as CSV</div>
               </li>
               <li class="mb-2"><a href="/Tag/List">Tags</a>

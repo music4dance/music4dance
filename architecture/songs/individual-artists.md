@@ -198,7 +198,7 @@ different keys.
 ## 4. Accuracy
 
 Both harnesses are manual-only MSTest classes in `m4dModels.Tests`, excluded from `Server: Test`,
-and read an `/Admin/IndexBackup` file named by `M4D_ARTIST_ANALYSIS_INDEX`. See
+and read an `/Admin/Backups/BackupIndex` file named by `M4D_ARTIST_ANALYSIS_INDEX`. See
 [§12 Analysis harnesses](#12-analysis-harnesses) for how to run them.
 
 ### 4.1 Coverage, against the 2026-09-16 backup
@@ -573,7 +573,7 @@ that file works:
 | | |
 | --- | --- |
 | Runtime snapshot | `AppData/artist-index.json` under the runtime data root (`/home/data/m4d` in Azure, `wwwroot` locally; see [hosting-and-identity § Runtime data root](../infrastructure/hosting-and-identity.md#runtime-data-root)), written after every successful build |
-| Fallback in source control | `ClientApp/src/assets/content/artist-index-fallback.json`, copied to `wwwroot/content/` by m4d's `assets` build target; refreshed by `/Admin/ExportFallbacks` ([runbook](../runbooks/refresh-fallback-snapshots.md)) |
+| Fallback in source control | `ClientApp/src/assets/content/artist-index-fallback.json`, copied to `wwwroot/content/` by m4d's `assets` build target; refreshed by `/Admin/Operations/ExportFallbacks` ([runbook](../runbooks/refresh-fallback-snapshots.md)) |
 
 Read order is runtime, then fallback. It buys three things:
 

@@ -129,7 +129,7 @@ function onPageClick(event: BvEvent, page: number): void {
   navigateTo(reviewPageUrl(page));
 }
 
-// The background tasks are form posts that land on /Admin/AdminStatus
+// The background tasks are form posts that land on /Admin/Status
 function confirmSubmit(event: Event, message: string): void {
   if (!window.confirm(message)) {
     event.preventDefault();

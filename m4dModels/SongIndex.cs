@@ -3103,7 +3103,7 @@ public class SongIndex
     /// Streams every full <see cref="Song"/> in this index using the same composite key-set
     /// pagination (Modified desc, SongId desc) as <see cref="BackupIndexStreamingAsync"/>, so it
     /// has no 100K limit on $skip the way <see cref="StreamAll"/> does. Used for full-index reload
-    /// passes (see AdminController.ReloadAllSongs) that need to re-read and re-save every row in
+    /// passes (see the Admin area's SearchIndexController.ReloadAllSongs) that need to re-read and re-save every row in
     /// place — e.g. to pick up a new Properties-field compression format or dictionary version on
     /// rows that haven't been edited since. Safe to write back to the same index while streaming:
     /// a save advances a row's Modified time to "now", which only ever moves it *above* the

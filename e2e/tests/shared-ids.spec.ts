@@ -87,12 +87,12 @@ async function makePair(page: Page, name: string): Promise<Pair> {
   return pair;
 }
 
-// Queue existing shared ids, which runs in the background and lands on /Admin/AdminStatus
+// Queue existing shared ids, which runs in the background and lands on /Admin/Status
 async function seed(page: Page): Promise<void> {
   await page.goto("/SharedIds");
   page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "Queue existing shared ids" }).click();
-  await page.waitForURL(/\/Admin\/AdminStatus/i);
+  await page.waitForURL(/\/Admin\/Status/i);
 }
 
 function clusterCard(page: Page, isrc: string): Locator {

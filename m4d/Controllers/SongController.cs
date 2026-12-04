@@ -1280,7 +1280,7 @@ public class SongController : ContentController
                     }
                 });
 
-            return RedirectToAction("AdminStatus", "Admin", AdminMonitor.Status);
+            return RedirectToAdminStatus();
         }
         catch (Exception e)
         {
@@ -1953,7 +1953,7 @@ public class SongController : ContentController
                         dms.Dispose();
                     }
                 });
-            return RedirectToAction("AdminStatus", "Admin", AdminMonitor.Status);
+            return RedirectToAdminStatus();
         }
         catch (Exception e)
         {

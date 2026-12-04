@@ -4,7 +4,7 @@
     production backups in local/ (backup-*.txt and index-*.txt).
 
 .DESCRIPTION
-    Drives the same /Admin/ReloadDatabase and /Admin/LoadIdx actions as the Backup & Restore page (/Admin/Backups),
+    Drives the same /Admin/Backups/ReloadDatabase and /Admin/Backups/LoadIndex actions as the Backup & Restore page (/Admin/Backups),
     against a dev server this script starts itself with a pinned, known-safe environment:
     local LocalDB connection string (PROD_DB/TEST_DB forced off) and SEARCHINDEX=SongIndexTest.
     It never talks to a server it didn't start, and refuses to load the index unless the server
@@ -13,7 +13,7 @@
     Steps (run separately so a failing step can be fixed and retried):
       start       build and start the dev server (restarts it if this script started one)
       reload-db   POST the newest backup-*.txt to ReloadDatabase (Reload mode)
-      load-index  POST the newest index-*.txt to LoadIdx with idxName=SongIndexTest
+      load-index  POST the newest index-*.txt to LoadIndex with idxName=SongIndexTest
       stop        stop the dev server this script started
       all         start, reload-db, load-index, stop
 #>
@@ -183,7 +183,7 @@ function Invoke-ReloadDatabase {
     $file = if ($BackupFile) { (Resolve-Path $BackupFile).Path } else { Get-NewestFile 'backup-*.txt' }
     $admin = Connect-Admin
     Write-Step "Reloading local database from $file"
-    $response = Invoke-WebRequest "$BaseUrl/Admin/ReloadDatabase" -Method Post -WebSession $admin.Session `
+    $response = Invoke-WebRequest "$BaseUrl/Admin/Backups/ReloadDatabase" -Method Post -WebSession $admin.Session `
         -SkipCertificateCheck -SkipHttpErrorCheck -TimeoutSec 3600 -Form @{
         FileUpload                   = Get-Item $file
         reloadDatabase               = 'Reload'
@@ -210,13 +210,13 @@ function Invoke-LoadIndex {
     $admin = Connect-Admin
     Assert-TestIndex $admin
     Write-Step "Loading $TestIndexId from $file"
-    $response = Invoke-WebRequest "$BaseUrl/Admin/LoadIdx" -Method Post -WebSession $admin.Session `
+    $response = Invoke-WebRequest "$BaseUrl/Admin/Backups/LoadIndex" -Method Post -WebSession $admin.Session `
         -SkipCertificateCheck -SkipHttpErrorCheck -TimeoutSec 7200 -Form @{
         FileUpload                 = Get-Item $file
         idxName                    = $TestIndexId
         __RequestVerificationToken = $admin.Token
     }
-    Read-AdminResult $response 'LoadIdx'
+    Read-AdminResult $response 'LoadIndex'
 }
 
 switch ($Step) {

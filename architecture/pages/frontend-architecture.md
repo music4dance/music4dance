@@ -181,7 +181,7 @@ Pages that need the dance catalog or the tag list ask for them with `danceEnviro
 - `ViewData["TagDatabase"]`: `DanceStats.GetJsonTagDatabse()`.
 
 Both strings are cached in static fields on `DanceMusicController`, but only when `DanceStats`
-was available (so a degraded start retries on the next request). `AdminController.ClearSongCache`
+was available (so a degraded start retries on the next request). `OperationsController.ClearSongCache`
 calls `DanceMusicController.ClearJsonCache()` to drop them. `_environmentWriter.cshtml` emits
 whichever is present as `var danceDatabaseJson = ...` and `var tagDatabaseJson = ...`.
 

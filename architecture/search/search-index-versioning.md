@@ -5,7 +5,7 @@
 **Last verified:** 2026-10-01
 **Code:** `m4dModels/SearchServiceInfo.cs` (`SearchServiceManager`), `m4dModels/SongIndex.cs`,
 `m4dModels/SongIndexNext.cs`, `m4dModels/SongFilter.cs`, `m4dModels/SongFilterNext.cs`,
-`m4d/Controllers/AdminController.cs` (`UpdateSearchIdx`, `SetSearchIdx`, `CloneIdx`), `m4d/appsettings.json`
+`m4d/Areas/Admin/Controllers/SearchIndexController.cs` (`Update`, `SetActive`, `Clone`), `m4d/appsettings.json`
 
 How music4dance makes breaking changes to the Azure AI Search schema. A new schema is tested in
 isolation, then production is cut over to a freshly built index with near-zero downtime. The

@@ -51,7 +51,7 @@ most recently when `CustomSearchController` picked up the same check in Septembe
   intent is to actually block/redirect rather than just to suppress logging.
 - `CreateBotReport()` snapshots the hit dictionary (+ `EmptyAgents`, `UpTime`) into
   `IEnumerable<BotHitModel>` (agent, hit count, hits/sec), rendered at `/Admin/Traffic` via
-  `Views/Shared/_botreport.cshtml` (`ViewBag.BotReport`, set in `AdminController.Traffic`).
+  `Views/Shared/_botreport.cshtml` (`ViewBag.BotReport`, set in `TrafficController.Index`).
   This is the entirety of the "tracking" half — an in-memory, per-instance, reset-on-restart
   hit-count-by-user-agent table for manual review, not a security event log like
   `RateLimitingTracker`.
@@ -281,7 +281,7 @@ the error body, which re-enters the middleware a second time — but that second
 status 200 (the `ErrorController` view rendering successfully), which falls outside the
 `[400, 500)` check and is correctly skipped. No double-counting.
 
-**Admin wiring**: `AdminController` takes `Http4xxTracker` as a constructor-injected singleton
+**Admin wiring**: `Http4xxController` (and `DiagnosticsController`, for the Overview's count) take `Http4xxTracker` as a constructor-injected singleton
 (alongside `AuthenticationTracker`/`RateLimitingTracker`). `Http4xx(Http4xxUrlFilter filter =
 All)` (`/Admin/Http4xx`) renders `_http4xxTracker.GetStats(100, filter)` in
 `Views/Admin/Http4xx.cshtml`, as a card + table — one row per (URL, status code), sorted by count,
@@ -290,7 +290,7 @@ Known Attacks Only / Excluding Known Attacks) re-run `Http4xx` with the filter a
 side, so the displayed "top 100" reflects the filter rather than being truncated first and
 filtered client-side.
 
-`AdminController.Http4xxExportCsv()` (`GET /Admin/Http4xxExportCsv`) exports the **complete**
+`Http4xxController.ExportCsv()` (`GET /Admin/Http4xx/ExportCsv`) exports the **complete**
 (uncapped — `GetStats(null, ExcludeKnownAttacks)`) unique-URL list as CSV via `CsvWriter`, always
 excluding known attacks — this is the feed intended for tracking real broken links/bugs over time
 without re-deriving the known-attack filter by hand each time.

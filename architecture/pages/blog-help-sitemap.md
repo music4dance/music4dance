@@ -92,7 +92,7 @@ category, alongside hand-coded static entries (About, FAQ, etc.):
 - `new SiteMapFile("blogmap", fileProvider, overrideDirectory, logger) { Title = "Blog", Reference = "blog" }`
 
 `overrideDirectory` is `AppDataPaths.AppData`, passed in by `HomeController` and
-`AdminController.UpdateSitemap`.
+`OperationsController.UpdateSitemap`.
 
 From there:
 
