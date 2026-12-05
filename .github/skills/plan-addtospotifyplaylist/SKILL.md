@@ -1,3 +1,8 @@
+---
+name: plan-addtospotifyplaylist
+description: plan-addToSpotifyPlaylist
+disable-model-invocation: true
+---
 # Add to Spotify Playlist Feature Implementation Plan
 
 **Issue**: [#82 - Add to Spotify Playlist](https://github.com/music4dance/music4dance/issues/82)
