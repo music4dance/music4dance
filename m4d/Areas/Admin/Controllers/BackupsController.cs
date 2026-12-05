@@ -243,7 +243,6 @@ public class BackupsController(
                     if (users != null && dances != null && tags != null)
                     {
                         AdminMonitor.UpdateTask("Wipe Database");
-                        // Full delete/reload worked locally - the second time???
                         await RestoreDb(userManager, roleManager, delete: true);
                     }
                 }
@@ -379,6 +378,16 @@ public class BackupsController(
 
             Logger.LogInformation($"Migrating to {targetMigration}");
             await migrator.MigrateAsync(targetMigration);
+
+            if (delete)
+            {
+                // The request-scoped context still tracks the rows read before the wipe, notably
+                // the signed-in user (DanceMusicController.OnActionExecutionAsync loads it). EF's
+                // FindAsync checks the tracker first, so LoadUsers' FindByIdAsync would return that
+                // stale user for its backup line, take the update path, and fail on SaveChanges
+                // with an FK violation inserting its logins or roles. Forget them all.
+                context.ChangeTracker.Clear();
+            }
         }
 
         await UserManagerHelpers.SeedData(userManager, roleManager, Configuration);

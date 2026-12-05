@@ -105,6 +105,7 @@ Known failure modes already fixed (check for regressions first):
 | Symptom | Cause | Fix |
 | --- | --- | --- |
 | `LoadIndex` returns HTTP 400 with no Results page, and nothing reaches the controller | The index file is over ASP.NET Core's default 128 MB `MultipartBodyLengthLimit`. The antiforgery filter's form read fails first. `[DisableRequestSizeLimit]` only lifts Kestrel's cap. | `[RequestFormLimits(MultipartBodyLengthLimit = int.MaxValue)]` on `LoadIndex` and `ReloadDatabase` (2026-10) |
+| Reload fails in `LoadUsers` with `DbUpdateException` "See the inner exception", only when signed in as an account that's in the backup; a retry works | Every action loads the signed-in user into the request-scoped context before the wipe. `FindByIdAsync` returned that stale tracked user, so `LoadUsers` took the update path and its login/role inserts hit an FK violation. The retry worked because the failed run left that user missing, so nothing was tracked. | `RestoreDb` clears the context's change tracker after the wipe (2026-12) |
 
 Add a row whenever you fix a new one.
 
