@@ -224,7 +224,9 @@ public class DanceMusicContext(DbContextOptions<DanceMusicContext> options) : Id
             // CORETODO: Figure out if we can get to better error handling
             Trace.WriteLineIf(
                 TraceLevels.General.TraceError,
-                $"Failed on SaveChanges {e.Message}");
+                e.InnerException == null
+                    ? $"Failed on SaveChanges {e.Message}"
+                    : $"Failed on SaveChanges {e.Message} {e.GetBaseException().Message}");
 
             //foreach (var err in e.EntityValidationErrors)
             //{
