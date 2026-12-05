@@ -418,6 +418,9 @@ def main():
         ok = r[STATUS].startswith("2") or r[STATUS] == "304"
         s["js"] += (k != "page" and ok) or r[JSCOOKIE] or r[AUTH]
         s["cookie"] += r[JSCOOKIE] or r[AUTH]
+        s["auth"] += r[AUTH]
+        if k == "page" and r[REFERER]:
+            s["ref"] += 1
         if k == "page" and referrer_source(r[REFERER]) not in (None, "(none/direct)"):
             s["extref"] += 1
         if k == "page" and r[STATUS] == "404":
@@ -433,6 +436,12 @@ def main():
         elif s["page"] == 0 and s["api"] >= 10:
             # Many API calls but never a page of its own: a rendering farm running our
             # scripts (it may carry _ga, since Google Analytics runs in its renderer too).
+            browser_group[client] = "headless"
+        elif s["page"] >= 20 and not s["ref"] and not s["auth"]:
+            # Ran our scripts, but 20+ pages and not one with a referrer: a person browsing
+            # follows links, which send an internal referrer. A rendering farm that loads
+            # each URL directly (2026-12-04: ~200 Shanghai263 IPs, 11,700 album pages a day,
+            # some carrying our cookies) looks like this.
             browser_group[client] = "headless"
         elif s["cookie"] or s["extref"] or s["page"] >= 2:
             browser_group[client] = "human"

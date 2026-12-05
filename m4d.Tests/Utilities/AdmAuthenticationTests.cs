@@ -1,5 +1,10 @@
+using System.Security.Claims;
+
 using m4d.Utilities;
 
+using m4dModels;
+
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.Configuration;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -22,5 +27,19 @@ public class AdmAuthenticationTests
         using var auth = new TestAuthentication();
 
         auth.Expire();
+    }
+
+    [TestMethod]
+    public async Task TryCreate_WithoutAnAccessToken_ReturnsNull()
+    {
+        // A user who signed in with email or Google has no Spotify token in the sign-in;
+        // the caller falls back to the app-level token (2026-12-04 log triage).
+        var ticket = new AuthenticationTicket(new ClaimsPrincipal(new ClaimsIdentity("Identity.Application")),
+            new AuthenticationProperties(), "Identity.Application");
+
+        var auth = await AdmAuthentication.TryCreate(new ConfigurationBuilder().Build(),
+            ServiceType.Spotify, AuthenticateResult.Success(ticket));
+
+        Assert.IsNull(auth);
     }
 }
