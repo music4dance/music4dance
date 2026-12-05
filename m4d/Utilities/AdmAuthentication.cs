@@ -366,7 +366,10 @@ public abstract class AdmAuthentication(IConfiguration configuration) : CoreAuth
         var accessToken = authResult.Properties.GetTokenValue("access_token");
         if (string.IsNullOrWhiteSpace(accessToken))
         {
-            Logger.LogWarning("Failed to fetch an access token");
+            // The usual case: a user who signed in with email or Google, not Spotify, so the
+            // auth cookie has no Spotify token and the caller falls back to the app-level token.
+            Logger.LogDebug("No {ServiceType} access token in the sign-in; using the app-level token",
+                serviceType);
             return null;
         }
 
