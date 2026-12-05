@@ -269,6 +269,32 @@ pages to 6,100.
 - Moz DotBot: 11,100 requests from one address, 6,200 of them apex redirects, 540 429s.
   Applebot fell to 3,900 (from 6,400). People: about 800 clients and 1,470 page views.
 
+#### A rendering farm that looks like people (2026-12-04/05)
+
+24 hours, 2026-12-04 01:00 to 12-05 01:00 UTC, from the app request log. 105,400 requests
+(77,900 pages), **1.3 server-hours**, but 17 minutes of that is one admin request (the
+`/UsageLog` summary query that timed out after 1,000 s; see the read-production-logs runbook).
+Without it, 1.0 server-hours (0.9 on 11-29/30). One `500`, that same request.
+
+- **A headless-Chrome farm on Shanghai263** (202.46.32.0/19, Shanghai): ~200 addresses, one
+  pinned user agent (`Chrome/133.0.6943.141`, Windows), started at 09:00 on 12-04 and held at
+  ~2,900 requests an hour: 40,200 requests in 12-04 to 12-05 01:30, 11,700 `/song/album`
+  (every query distinct), 6,900 `/song/details`, 1,200 `/song/artist`, 20,300 `/api/health/*`
+  from running our scripts, and 4 `robots.txt` fetches. No referrer on any page, and only a few
+  requests with our cookies. About 20 server-minutes a day, a quarter of the total. The
+  analyzer counted it as people (it runs JS and views many pages), so it now puts a client
+  with 20+ pages and no referrer on any of them in the headless group. With that, people are
+  ~840 clients and 1,350 page views, as on 11-29/30.
+  Its per-address rate is a person's (at most 3 requests in 10 s, 5 a minute), so a per-IP
+  rate limit can't separate it, and the Free plan can't count a whole range. On 2026-12-05 a
+  Cloudflare WAF custom rule on `ip.src in {202.46.32.0/19}` went in instead. In the 12 days
+  before, 436 of the range's 439 requests already carried the farm's user agent.
+- **The AI crawlers fell back**: ShapBot 6,500 requests (from 28,300; 517 `429`s), Meta 13,700
+  (from 20,500). Applebot rose to 7,200 and PetalBot to 9,800 (cheap: 2.8 server-minutes).
+  Moz DotBot unchanged at 6,900 from one address.
+- Bingbot fetched ~550 `/UsageLog` and `/UsageLog/IdLog?usageId=…` URLs a day with no
+  referrer, each a `302` to the login page; robots.txt now disallows `/UsageLog`.
+
 ### 1.2 What a public page costs
 
 The sizes below were measured with `curl` against production.
