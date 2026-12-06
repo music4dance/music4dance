@@ -368,7 +368,8 @@ also fills `window.danceDatabaseJson` and `window.tagDatabaseJson` from the chec
   however active the visitor was; a plain `<form>` post from a page loaded before that moment
   got a bare `400` (an admin's Dismiss on `/PartnerKeys/Unmatched`). Plain form posts have no
   retry, so the lifetime is what protects them. `AntiforgeryFailureHeaderFilter` also logs every
-  `[ValidateAntiForgeryToken]` rejection as a Warning now.
+  `[ValidateAntiForgeryToken]` rejection now: a Warning when the user is signed in or the request
+  carried a token, Information for an anonymous post with no token (bots).
 
 ## Related
 

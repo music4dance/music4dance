@@ -46,21 +46,33 @@ public class AntiforgeryFailureTests
         Assert.AreEqual("1", response.Headers[AntiforgeryFailure.HeaderName].ToString());
     }
 
+    // An antiforgery rejection of a POST to path, with the logger (and other services) to see it
+    private static (ResultExecutingContext, CapturingLogger) Rejected(string path) => Rejected(path, _ => { });
+
+    private static (ResultExecutingContext, CapturingLogger) Rejected(string path, Action<IServiceCollection> services)
+    {
+        var logger = new CapturingLogger();
+        var (context, _) = Executing(new AntiforgeryValidationFailedResult());
+        var collection = new ServiceCollection().AddSingleton(logger.Object);
+        services(collection);
+        var httpContext = context.HttpContext;
+        httpContext.RequestServices = collection.BuildServiceProvider();
+        httpContext.Request.Method = "POST";
+        httpContext.Request.Path = path;
+        return (context, logger);
+    }
+
+    private static void PostForm(HttpContext httpContext, string tokenField = "__RequestVerificationToken") =>
+        httpContext.Features.Set<IFormFeature>(new FormFeature(new FormCollection(
+            new Dictionary<string, StringValues> { [tokenField] = "t", ["id"] = "3" })));
+
     [TestMethod]
     public void Filter_LogsTheRejectionAsAWarning()
     {
         // A plain form post whose antiforgery cookie had expired: the token came, the cookie didn't
-        var logger = new CapturingLogger();
-        var (context, _) = Executing(new AntiforgeryValidationFailedResult());
-        var httpContext = context.HttpContext;
-        httpContext.RequestServices = new ServiceCollection()
-            .AddSingleton(logger.Object)
-            .BuildServiceProvider();
-        httpContext.Request.Method = "POST";
-        httpContext.Request.Path = "/PartnerKeys/DismissUnmatched";
-        httpContext.Request.QueryString = new QueryString("?secret=1");
-        httpContext.Features.Set<IFormFeature>(new FormFeature(new FormCollection(
-            new Dictionary<string, StringValues> { ["__RequestVerificationToken"] = "t", ["id"] = "3" })));
+        var (context, logger) = Rejected("/PartnerKeys/DismissUnmatched");
+        context.HttpContext.Request.QueryString = new QueryString("?secret=1");
+        PostForm(context.HttpContext);
 
         new AntiforgeryFailureHeaderFilter().OnResultExecuting(context);
 
@@ -69,6 +81,44 @@ public class AntiforgeryFailureTests
         StringAssert.Contains(message, "POST /PartnerKeys/DismissUnmatched.");
         StringAssert.Contains(message, "HasAntiforgeryCookie=False, HasFormToken=True");
         Assert.DoesNotContain("secret", message);
+    }
+
+    [TestMethod]
+    public void Filter_LogsAnAnonymousPostWithNoTokenAsInformation()
+    {
+        // A bot posting to the login page: no cookie, no token, nobody signed in
+        var (context, logger) = Rejected("/Identity/Account/Login");
+
+        new AntiforgeryFailureHeaderFilter().OnResultExecuting(context);
+
+        Assert.AreEqual(LogLevel.Information, logger.Entries.Single().Level);
+    }
+
+    [TestMethod]
+    public void Filter_KeepsControlCharactersInThePathOffTheLog()
+    {
+        // The path arrives percent-decoded, so %0A would otherwise start a forged log line
+        var (context, logger) = Rejected("/Song/Edit/x\n2026-12-06 Warning: fake");
+        PostForm(context.HttpContext);
+
+        new AntiforgeryFailureHeaderFilter().OnResultExecuting(context);
+
+        var message = logger.Entries.Single().Message;
+        Assert.DoesNotContain("\n", message);
+        StringAssert.Contains(message, "/Song/Edit/x?2026-12-06 Warning: fake");
+    }
+
+    [TestMethod]
+    public void Filter_LooksForTheConfiguredCookie()
+    {
+        var (context, logger) = Rejected("/PartnerKeys/DismissUnmatched",
+            services => services.AddAntiforgery(o => o.Cookie.Name = "__Host-af"));
+        context.HttpContext.Request.Headers.Cookie = "__Host-af=c; .AspNetCore.Antiforgery.other=x";
+        PostForm(context.HttpContext);
+
+        new AntiforgeryFailureHeaderFilter().OnResultExecuting(context);
+
+        StringAssert.Contains(logger.Entries.Single().Message, "HasAntiforgeryCookie=True");
     }
 
     [TestMethod]

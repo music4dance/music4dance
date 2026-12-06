@@ -29,9 +29,10 @@ public static class AntiforgeryFailure
 
 /// <summary>
 /// Adds <see cref="AntiforgeryFailure.HeaderName"/> to the 400 that [ValidateAntiForgeryToken]
-/// returns, and logs it as a warning. That rejection short-circuits as an authorization filter, so only an always-run
-/// result filter sees it. It has to run before [ApiController]'s ClientErrorResultFilter
-/// (Order -2000), which replaces the antiforgery result with a ProblemDetails one.
+/// returns, and logs it (as a warning unless it's an anonymous post with no token). That rejection
+/// short-circuits as an authorization filter, so only an always-run result filter sees it. It has
+/// to run before [ApiController]'s ClientErrorResultFilter (Order -2000), which replaces the
+/// antiforgery result with a ProblemDetails one.
 /// </summary>
 public class AntiforgeryFailureHeaderFilter : IAlwaysRunResultFilter, IOrderedFilter
 {
@@ -47,7 +48,9 @@ public class AntiforgeryFailureHeaderFilter : IAlwaysRunResultFilter, IOrderedFi
     }
 
     // The framework logs the rejection at Information, which production doesn't keep, so a plain
-    // form post's 400 left no trace of why. Path only: a query string can carry search text.
+    // form post's 400 left no trace of why. A post with no token from an anonymous visitor is a bot
+    // or a scanner, not a page that went stale, so it stays at Information rather than filling the
+    // warnings. Path only: a query string can carry search text.
     private static void LogFailure(HttpContext httpContext)
     {
         var services = httpContext.RequestServices;
@@ -59,18 +62,28 @@ public class AntiforgeryFailureHeaderFilter : IAlwaysRunResultFilter, IOrderedFi
 
         var options = services.GetService<IOptions<AntiforgeryOptions>>()?.Value ?? new AntiforgeryOptions();
         var request = httpContext.Request;
-        var hasCookie = request.Cookies.Keys
-            .Any(k => k.StartsWith(".AspNetCore.Antiforgery", StringComparison.Ordinal));
+        // The configured name is set at startup; without it, any cookie of the default prefix
+        var cookieName = options.Cookie.Name;
+        var hasCookie = cookieName != null
+            ? request.Cookies.ContainsKey(cookieName)
+            : request.Cookies.Keys.Any(k => k.StartsWith(DefaultCookiePrefix, StringComparison.Ordinal));
         // The form is already read by the validation; this never reads the body itself
         var form = httpContext.Features.Get<IFormFeature>()?.Form;
         var hasFormToken = form?.ContainsKey(options.FormFieldName) == true;
         var hasHeaderToken = options.HeaderName != null && request.Headers.ContainsKey(options.HeaderName);
-        logger.LogWarning(
+        var authenticated = httpContext.User.Identity?.IsAuthenticated == true;
+        var level = authenticated || hasFormToken || hasHeaderToken ? LogLevel.Warning : LogLevel.Information;
+        logger.Log(level,
             "Antiforgery validation failed for {Method} {Path}. HasAntiforgeryCookie={HasAntiforgeryCookie}, " +
             "HasFormToken={HasFormToken}, HasHeaderToken={HasHeaderToken}, Authenticated={Authenticated}",
-            request.Method, request.Path.Value, hasCookie, hasFormToken, hasHeaderToken,
-            httpContext.User.Identity?.IsAuthenticated == true);
+            request.Method, LoggablePath(request.Path), hasCookie, hasFormToken, hasHeaderToken, authenticated);
     }
+
+    private const string DefaultCookiePrefix = ".AspNetCore.Antiforgery";
+
+    // The path is percent-decoded, so an encoded newline would start a forged line in the text log
+    private static string LoggablePath(PathString path) =>
+        string.Concat((path.Value ?? string.Empty).Select(c => char.IsControl(c) ? '?' : c));
 
     public void OnResultExecuted(ResultExecutedContext context)
     {
