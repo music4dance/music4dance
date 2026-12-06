@@ -131,9 +131,12 @@ FAMILIES = [
     (r"node-fetch|axios/|undici|^node", "Node", "tool"),
     (r"libwww-perl|^perl", "Perl", "tool"),
     (r"scrapy", "Scrapy", "tool"),
-    # Browser-shaped strings whose comment says it's a script ("research script",
-    # "privater-Musikbibliothek-Abgleich") but with no bot/spider/crawler token.
-    (r"research script|musikbibliothek", "Self-described script", "tool"),
+    # Browser-shaped strings whose comment says it's a script but with no bot/spider/crawler
+    # token. The library matcher ("privater-Musikbibliothek-Abgleich; langsam, 1 Anfrage/8s")
+    # paces itself and runs about weekly, so it gets its own name: the digest's POLITE_AGENTS
+    # leaves it out of the group checks.
+    (r"musikbibliothek", "Music-library matcher", "tool"),
+    (r"research script", "Self-described script", "tool"),
     (r"headlesschrome|phantomjs|puppeteer|playwright|selenium|lightpanda", "Headless browser", "tool"),
 ]
 FAMILY_RES = [(re.compile(p), f, g) for p, f, g in FAMILIES]
