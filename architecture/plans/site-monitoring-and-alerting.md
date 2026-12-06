@@ -3,12 +3,14 @@
 **Type:** Plan
 **Status:** Partially implemented: phase 1a (Azure Monitor metric alerts) created 2026-11-20 and
 recorded in [service-resilience](../infrastructure/service-resilience.md#site-slow-or-down-azure-monitor-metric-alerts);
-the uptime monitor (1b) and phases 2 and 3 not started
-**Last verified:** 2026-11-20
+phase 2 (daily digest) built 2026-12-05, installed once its [runbook](../runbooks/daily-traffic-digest-mac-mini.md)
+setup is done; the uptime monitor (1b) and phase 3 not started
+**Last verified:** 2026-12-05
 **Code:** (none yet) touches `m4d/Middleware/RequestLogFieldsMiddleware.cs`,
 `m4d/Services/ServiceHealth/ServiceHealthNotifier.cs`, `m4d/Views/Admin/Traffic.cshtml`,
 `m4d/Security/` (`AuthenticationTracker`, `RateLimitingTracker`),
-`.claude/skills/analyze-logs/fetch_logs.py`, `.claude/skills/analyze-traffic/analyze_http_logs.py`
+`.claude/skills/analyze-logs/fetch_logs.py`, `.claude/skills/analyze-traffic/analyze_http_logs.py`,
+`.claude/skills/analyze-traffic/daily_traffic_job.py`, `.claude/skills/analyze-traffic/traffic_digest.py`
 
 Today, finding out that the site is struggling depends on someone noticing. Log analysis runs
 only when someone asks for the `analyze-traffic` or `analyze-logs` skill. Nothing tells the

@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Rendered by install.sh; the __PLACEHOLDERS__ are filled in there. Don't edit the copy in
+     ~/Library/LaunchAgents by hand: change this template and run install.sh again. -->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.music4dance.traffic-digest</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>__PYTHON__</string>
+        <string>-I</string>
+        <string>__REPO__/.claude/skills/analyze-traffic/daily_traffic_job.py</string>
+    </array>
+    <!-- The job uses paths relative to the repo (local/, m4d/appsettings.json). -->
+    <key>WorkingDirectory</key>
+    <string>__REPO__</string>
+    <!-- launchd runs this at 06:00 local time, or as soon as the Mac wakes if it was asleep
+         then. Unlike cron, it doesn't skip a run when the machine was off. -->
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Hour</key>
+        <integer>6</integer>
+        <key>Minute</key>
+        <integer>0</integer>
+    </dict>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+        <key>HOME</key>
+        <string>__HOME__</string>
+        <!-- The job's own Azure sign-in (the service principal), kept apart from your personal
+             az login so the two never replace each other. -->
+        <key>AZURE_CONFIG_DIR</key>
+        <string>__HOME__/.azure-m4d-traffic</string>
+    </dict>
+    <!-- launchd can't create files on the DATA volume (it fails with exit 78), so its log goes
+         to your home folder. The job's own reports stay under local/logs/reports/. -->
+    <key>StandardOutPath</key>
+    <string>__HOME__/Library/Logs/m4d-traffic/job.log</string>
+    <key>StandardErrorPath</key>
+    <string>__HOME__/Library/Logs/m4d-traffic/job.log</string>
+    <key>RunAtLoad</key>
+    <false/>
+</dict>
+</plist>

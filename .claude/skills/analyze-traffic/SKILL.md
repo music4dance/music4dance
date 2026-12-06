@@ -104,6 +104,8 @@ python -I .claude/skills/analyze-traffic/analyze_http_logs.py local/logs/request
   --since <UTC start, e.g. 2026-11-19T00:00> > local/logs/reports/traffic-<date>.md
 ```
 
+Add `--json local/logs/reports/traffic-<date>.json` to also write the counts the daily digest
+compares (`traffic_digest.py`; see the runbook in `architecture/runbooks/daily-traffic-digest-mac-mini.md`).
 Pass `local/logs/http` instead for the platform log (one source per run). Pass
 `--since`/`--until` to pick the window, since the folders keep everything downloaded
 earlier. Runs in seconds for a day (~200k requests). The

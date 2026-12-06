@@ -384,12 +384,80 @@ def table(headers, rows, aligns=None):
         print("| " + " | ".join(str(c).replace("|", "\\|") for c in r) + " |")
 
 
+def percentile(values, p):
+    """Nearest-rank percentile of a non-empty list."""
+    ordered = sorted(values)
+    return ordered[min(len(ordered) - 1, int(round(p * (len(ordered) - 1))))]
+
+
+def daily_summary(rows, kinds, groups, source):
+    """The numbers the daily digest compares (analyze-traffic's --json). Counts and user
+    agents only: no IPs, paths with query strings, or referrers."""
+    day = rows[0][T][:10]
+    pages = [r for r, k in zip(rows, kinds) if k == "page"]
+    g_req, g_page, g_ms, g_ips = Counter(), Counter(), Counter(), defaultdict(set)
+    for r, k, (fam, g) in zip(rows, kinds, groups):
+        g_req[g] += 1
+        g_ms[g] += r[TAKEN]
+        g_ips[g].add(r[IP])
+        if k == "page":
+            g_page[g] += 1
+    status = {"429": 0, "499": 0, "5xx": 0}
+    for r in rows:
+        if r[STATUS] in status:
+            status[r[STATUS]] += 1
+        elif r[STATUS].startswith("5"):
+            status["5xx"] += 1
+
+    # Page latency: all page requests, and the worst minute with enough pages to mean something.
+    page_ms = [r[TAKEN] for r in pages]
+    minutes = defaultdict(list)
+    for r in pages:
+        minutes[r[T][:16]].append(r[TAKEN])
+    scored = [(percentile(v, 0.95), m, len(v)) for m, v in minutes.items() if len(v) >= 20]
+    worst = max(scored) if scored else None
+
+    agents = defaultdict(lambda: {"requests": 0, "pages": 0, "server_ms": 0, "ips": set(), "cookieless": 0})
+    for r, k, (fam, g) in zip(rows, kinds, groups):
+        a = agents[(fam, g)]
+        a["requests"] += 1
+        a["pages"] += k == "page"
+        a["server_ms"] += r[TAKEN]
+        a["ips"].add(r[IP])
+        a["cookieless"] += not (r[JSCOOKIE] or r[AUTH])
+    human_pages = sum(1 for r, k, (fam, g) in zip(rows, kinds, groups)
+                      if g == "human" and k == "page" and r[METHOD] == "GET")
+
+    return {
+        "date": day,
+        "source": source,
+        "window": [rows[0][T], rows[-1][T]],
+        "requests": len(rows),
+        "pages": len(pages),
+        "groups": {g: {"requests": g_req[g], "pages": g_page[g], "server_ms": g_ms[g],
+                       "ips": len(g_ips[g])} for g in GROUP_ORDER if g_req[g]},
+        "status": status,
+        "page_ms": {"p50": percentile(page_ms, 0.5), "p95": percentile(page_ms, 0.95)} if page_ms else None,
+        "worst_minute": {"minute": worst[1], "pages": worst[2], "p95_ms": worst[0]} if worst else None,
+        "minutes_over_3s": sum(1 for p95, _, _ in scored if p95 > 3000),
+        "people_page_views": human_pages,
+        "agents": sorted(
+            [{"agent": fam, "group": g, "requests": a["requests"], "pages": a["pages"],
+              "server_ms": a["server_ms"], "ips": len(a["ips"]),
+              "cookieless_pct": round(100 * a["cookieless"] / a["requests"], 1)}
+             for (fam, g), a in agents.items()],
+            key=lambda a: -a["server_ms"]),
+    }
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("log_dir")
     ap.add_argument("--top", type=int, default=20)
     ap.add_argument("--since", help="UTC, e.g. 2026-10-30T00:00")
     ap.add_argument("--until", help="UTC, exclusive")
+    ap.add_argument("--json", metavar="PATH",
+                    help="also write the daily summary the traffic digest compares (counts only)")
     ap.add_argument("--settings", default="m4d/appsettings.json",
                     help="appsettings.json to read CrawlerThrottle defaults from")
     ap.add_argument("--bot-fragments", default="spider;bot",
@@ -630,6 +698,11 @@ def main():
 
     # --- CrawlerThrottle replay -------------------------------------------------
     throttle_replay(rows, groups, args)
+
+    if args.json:
+        summary = daily_summary(rows, kinds, groups, "platform" if HAS_BYTES else "app")
+        Path(args.json).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.json).write_text(json.dumps(summary, indent=1) + "\n", encoding="utf-8")
 
 
 def host_report(rows, kinds, groups):
