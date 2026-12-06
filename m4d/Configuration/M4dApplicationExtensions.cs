@@ -380,9 +380,17 @@ public static class M4dApplicationExtensions
         // the 4xx triage log in architecture/runbooks/triage-4xx.md - confirmed from
         // production logs: 20 of 24 sampled antiforgery failures were
         // "required antiforgery cookie ... is not present" with the request token present.
-        // Giving the cookie a lifetime matching the identity cookie removes that particular
-        // mismatch window.
-        services.AddAntiforgery(options => options.Cookie.Expiration = TimeSpan.FromDays(1));
+        // Giving the cookie a lifetime removes that particular mismatch window.
+        //
+        // The lifetime is long and fixed, not a day: antiforgery sets its cookie only when it
+        // mints a new cookie token, so unlike the sliding identity cookie it never renews, and
+        // a one-day cookie expired 24 hours after it was set however active the visitor was.
+        // Every page loaded before that moment then failed its next post (2026-12-06: an admin
+        // form post, after a song page reissued the cookie). A year matches Django's CSRF
+        // cookie default. It doesn't weaken CSRF protection: the cookie validates nothing
+        // without the request token, which another site can't read, and the token is bound to
+        // the signed-in user, so signing out still invalidates a signed-in page's forms.
+        services.AddAntiforgery(options => options.Cookie.Expiration = TimeSpan.FromDays(365));
 
         services.Configure<KestrelServerOptions>(options =>
         {

@@ -37,7 +37,7 @@ Before starting, re-check two things:
 - The forwarded-header handling (`KnownProxies` / `KnownNetworks` aren't restricted today), so
   that the client IP used by rate limiting comes from Front Door's `X-Forwarded-For` / `X-Azure-ClientIp`.
 - The antiforgery-token interaction with cached anonymous pages, which is the reason the
-  antiforgery cookie lasts a day.
+  antiforgery cookie has an explicit lifetime (a day until 2026-12-06, a year since).
 
 ## 2. A low-maintenance setup that stays in Azure (2026-10-31)
 

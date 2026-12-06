@@ -6,6 +6,7 @@ using m4d.Utilities;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Abstractions;
 using Microsoft.AspNetCore.Mvc.ApplicationParts;
@@ -15,7 +16,11 @@ using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Primitives;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+using Moq;
 
 namespace m4d.Tests.Utilities;
 
@@ -39,6 +44,60 @@ public class AntiforgeryFailureTests
         new AntiforgeryFailureHeaderFilter().OnResultExecuting(context);
 
         Assert.AreEqual("1", response.Headers[AntiforgeryFailure.HeaderName].ToString());
+    }
+
+    [TestMethod]
+    public void Filter_LogsTheRejectionAsAWarning()
+    {
+        // A plain form post whose antiforgery cookie had expired: the token came, the cookie didn't
+        var logger = new CapturingLogger();
+        var (context, _) = Executing(new AntiforgeryValidationFailedResult());
+        var httpContext = context.HttpContext;
+        httpContext.RequestServices = new ServiceCollection()
+            .AddSingleton(logger.Object)
+            .BuildServiceProvider();
+        httpContext.Request.Method = "POST";
+        httpContext.Request.Path = "/PartnerKeys/DismissUnmatched";
+        httpContext.Request.QueryString = new QueryString("?secret=1");
+        httpContext.Features.Set<IFormFeature>(new FormFeature(new FormCollection(
+            new Dictionary<string, StringValues> { ["__RequestVerificationToken"] = "t", ["id"] = "3" })));
+
+        new AntiforgeryFailureHeaderFilter().OnResultExecuting(context);
+
+        var (level, message) = logger.Entries.Single();
+        Assert.AreEqual(LogLevel.Warning, level);
+        StringAssert.Contains(message, "POST /PartnerKeys/DismissUnmatched.");
+        StringAssert.Contains(message, "HasAntiforgeryCookie=False, HasFormToken=True");
+        Assert.DoesNotContain("secret", message);
+    }
+
+    [TestMethod]
+    public void Filter_LogsNothingForOtherBadRequests()
+    {
+        var logger = new CapturingLogger();
+        var (context, _) = Executing(new BadRequestObjectResult("Invalid dances"));
+        context.HttpContext.RequestServices = new ServiceCollection()
+            .AddSingleton(logger.Object)
+            .BuildServiceProvider();
+
+        new AntiforgeryFailureHeaderFilter().OnResultExecuting(context);
+
+        Assert.IsEmpty(logger.Entries);
+    }
+
+    // The level and formatted message of each Log call
+    private sealed class CapturingLogger
+    {
+        private readonly Mock<ILogger<AntiforgeryFailureHeaderFilter>> _mock = new();
+
+        public ILogger<AntiforgeryFailureHeaderFilter> Object => _mock.Object;
+
+        public List<(LogLevel Level, string Message)> Entries =>
+        [
+            .. _mock.Invocations
+                .Where(i => i.Method.Name == nameof(ILogger.Log))
+                .Select(i => (i.Arguments[0] is LogLevel level ? level : LogLevel.None, $"{i.Arguments[2]}")),
+        ];
     }
 
     [TestMethod]
