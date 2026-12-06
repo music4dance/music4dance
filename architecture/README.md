@@ -145,6 +145,7 @@ into `runbooks/` as its area is consolidated.
 | Refresh the cold-start dance and artist fallback snapshots | [runbooks/refresh-fallback-snapshots](runbooks/refresh-fallback-snapshots.md) |
 | Refresh the page search index (run the weekly Page index workflow, or crawl locally) | [runbooks/refresh-page-index](runbooks/refresh-page-index.md) |
 | Read production logs (app logs and HTTP request logs) | [runbooks/read-production-logs](runbooks/read-production-logs.md) |
+| Set up or check the daily traffic digest on the Mac mini (launchd, service principal, email) | [runbooks/daily-traffic-digest-mac-mini](runbooks/daily-traffic-digest-mac-mini.md) |
 | Upload / download files on the App Service (Kudu; FTP is off) | [runbooks/transfer-files-to-app-service](runbooks/transfer-files-to-app-service.md) |
 | Capture memory diagnostics / dumps | [runbooks/capture-memory-diagnostics](runbooks/capture-memory-diagnostics.md) |
 | Analyze usage logs | [runbooks/analyze-usage-logs](runbooks/analyze-usage-logs.md) |
