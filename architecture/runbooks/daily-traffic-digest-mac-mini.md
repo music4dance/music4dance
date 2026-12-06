@@ -119,7 +119,8 @@ wakes, so a sleeping machine delays the email rather than skipping it.
 ## Changing it
 
 - Thresholds and flags live in `traffic_digest.py` (`check()`); the plan's table is the
-  starting point, and the first weeks of digests are how they get tuned.
+  starting point, and the first weeks of digests are how they get tuned. Each flag's suggested
+  next step is written beside it in `check()`, so change the two together.
 - To remove the schedule: `.claude/skills/analyze-traffic/mac-mini/install.sh --uninstall`.
 - To change the time: edit the `StartCalendarInterval` in the template and run `install.sh` again.
 - Known gap: the job uses the analyzer's default `IsSpider` lists and throttle settings from
