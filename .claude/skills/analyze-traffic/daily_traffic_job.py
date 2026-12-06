@@ -29,6 +29,7 @@ REPO = SKILL.parents[2]              # .claude/skills/analyze-traffic -> repo ro
 REPORTS = REPO / "local/logs/reports"
 PY = sys.executable
 BASELINE_HOURS = 16 * 24
+COMPLETE_AFTER = timedelta(hours=2)  # how long after a UTC day ends its request log is complete
 
 
 def run(*cmd, cwd=REPO, capture=False):
@@ -58,6 +59,21 @@ def fetch():
     # downloaded, so the normal run costs little). The platform log only needs the new day.
     run(PY, "-I", SKILL / "../analyze-logs/fetch_logs.py", "requests", "--hours", str(BASELINE_HOURS))
     run(PY, "-I", SKILL / "../analyze-logs/fetch_logs.py", "http", "--hours", "26")
+
+
+def needs_summary(day):
+    """True when the day has no summary, or has one written before its logs could be complete.
+
+    The app request log reaches blob storage up to about an hour late, so a summary written
+    before COMPLETE_AFTER past the day's end may cover only part of it (a manual run during
+    the day, or the first install run). Rebuild those rather than compare a partial day.
+    """
+    summary = REPORTS / f"traffic-{day}.json"
+    if not summary.exists():
+        return True
+    written = datetime.fromtimestamp(summary.stat().st_mtime, timezone.utc)
+    day_end = datetime(day.year, day.month, day.day, tzinfo=timezone.utc) + timedelta(days=1)
+    return written < day_end + COMPLETE_AFTER
 
 
 def summarize(day):
@@ -94,13 +110,13 @@ def main():
     # began 2026-11-17, and the digest says how many days it compared against).
     for back in range(14, 0, -1):
         d = day - timedelta(days=back)
-        if not (REPORTS / f"traffic-{d}.json").exists():
+        if needs_summary(d):
             print(f"Summarizing baseline day {d}", flush=True)
             try:
                 summarize(d)
             except RuntimeError as skipped:
                 print(f"Skipping {d}: {skipped}", flush=True)
-    if not (REPORTS / f"traffic-{day}.json").exists():
+    if needs_summary(day):
         print(f"Summarizing {day}", flush=True)
         summarize(day)   # raises if the request log has no records for the day
 

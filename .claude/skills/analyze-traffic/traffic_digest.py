@@ -24,14 +24,23 @@ from pathlib import Path
 BASELINE_DAYS = 14
 MIN_BASELINE = 3          # fewer prior days than this and the ratio checks are skipped
 TOP_AGENTS = 20           # "new agent" is judged on the day's top 20 by server time
-DISTRIBUTED_IPS = 1000    # one user agent from this many IPs: the residential-proxy signature
-GROUP_RATIO = 2.0         # group pages or server time above this multiple of the median
+DISTRIBUTED_IPS = 1000    # one user agent from this many IPs: the residential-proxy signature ...
+GROUP_RATIO = 2.0         # ... and above this multiple of its median IPs; also the multiple for
+                          # group pages or server time above the median ...
+GROUP_MIN = {"pages": 500, "server_ms": 60_000}  # ... by at least this much, so a group that
+                          # usually costs seconds doesn't flag over a few more seconds
 ERROR_RATIO = 3.0         # 499 or 5xx above this multiple of the median ...
 ERROR_MIN = 10            # ... and at least this many, so a quiet baseline of 0 doesn't cry wolf
 PEOPLE_FLOOR = 0.5        # people page views below this fraction of the median
 PAGE_P95_MS = 1000
 VERIFIED_GROUPS = {"platform", "search", "ai", "seo", "social"}
 MINUTE_P95_MS = 3000
+# Known, self-paced callers (agent, group) left out of the new-agent and group checks: their
+# runs are expected and cheap, but they land in small groups whose medians are near zero.
+# Names are analyze_http_logs.py's FAMILIES names. They still appear in the email's tables.
+POLITE_AGENTS = {
+    ("Music-library matcher", "tool"),   # private library matcher, 1 request/8s, about weekly
+}
 
 REPORTS = Path("local/logs/reports")
 
@@ -61,6 +70,19 @@ def agent_key(a):
     return (a["agent"], a["group"])
 
 
+def group_without_polite(summary, group, field):
+    """A group's pages or server time for one day, less what POLITE_AGENTS contributed."""
+    total = summary["groups"].get(group, {}).get(field, 0)
+    polite = sum(a.get(field, 0) for a in summary["agents"]
+                 if a["group"] == group and agent_key(a) in POLITE_AGENTS)
+    return total - polite
+
+
+def agent_ips(summary, key):
+    """IPs one agent used that day; 0 when it didn't appear (the summary lists every agent)."""
+    return next((a["ips"] for a in summary["agents"] if agent_key(a) == key), 0)
+
+
 def check(today, prior):
     """Return (flags, notes, actions). Each flag is one line for the top of the email; each
     action is the suggested next step for a flag, listed once, in the order they fired."""
@@ -80,7 +102,7 @@ def check(today, prior):
     seen = {agent_key(a) for s in prior for a in s["agents"]}
     if prior:
         for a in today["agents"][:TOP_AGENTS]:
-            if agent_key(a) not in seen:
+            if agent_key(a) not in seen and agent_key(a) not in POLITE_AGENTS:
                 flag(f"New agent in the top {TOP_AGENTS}: \"{a['agent']}\" ({a['group']}), "
                      f"{a['requests']:,} requests from {a['ips']:,} IPs",
                      f"New agent \"{a['agent']}\": find it in the Top {TOP_AGENTS} table of {report}. "
@@ -88,24 +110,34 @@ def check(today, prior):
                      "App Configuration (CrawlerThrottle or IsSpider). If it's a person's browser, no action.")
 
     # One user agent from a crowd of IPs. Search, AI and SEO crawlers legitimately use many
-    # IPs, so only the groups that aren't identified as crawlers are judged.
+    # IPs, so only the groups that aren't identified as crawlers are judged. Thousands of IPs
+    # behind "Chrome desktop" is every day's background, so with a baseline the crowd must
+    # also be GROUP_RATIO times that agent's usual size.
     for a in today["agents"]:
-        if a["ips"] > DISTRIBUTED_IPS and a["group"] not in VERIFIED_GROUPS:
-            flag(f"Distributed agent: \"{a['agent']}\" ({a['group']}) from {a['ips']:,} IPs "
-                 f"({a['requests']:,} requests, {a['cookieless_pct']}% without cookies)",
-                 f"Distributed agent \"{a['agent']}\": check the subnet table in {report} to see whether "
-                 "the IPs cluster. Per-IP rate limits won't catch many IPs making one or two requests each. "
-                 "Try a Cloudflare WAF rule in Log mode on the paths it hits first, then challenge or block "
-                 "if the log matches. Single IPs that dominate the Top 20 IPs table can be blocked directly.")
+        if a["ips"] <= DISTRIBUTED_IPS or a["group"] in VERIFIED_GROUPS:
+            continue
+        usual = ""
+        if have_baseline:
+            med = median([agent_ips(s, agent_key(a)) for s in prior])
+            if a["ips"] <= GROUP_RATIO * med:
+                continue
+            usual = f", {a['ips'] / med:.1f}x the 14-day median of {med:,.0f}" if med else ", new"
+        flag(f"Distributed agent: \"{a['agent']}\" ({a['group']}) from {a['ips']:,} IPs{usual} "
+             f"({a['requests']:,} requests, {a['cookieless_pct']}% without cookies)",
+             f"Distributed agent \"{a['agent']}\": check the subnet table in {report} to see whether "
+             "the IPs cluster. Per-IP rate limits won't catch many IPs making one or two requests each. "
+             "Try a Cloudflare WAF rule in Log mode on the paths it hits first, then challenge or block "
+             "if the log matches. Single IPs that dominate the Top 20 IPs table can be blocked directly.")
 
     # Groups whose pages or server time jumped.
-    for g, now in today["groups"].items():
+    for g in today["groups"]:
         if not have_baseline:
             break
         for field, label in (("pages", "pages"), ("server_ms", "server time")):
-            med = median([s["groups"].get(g, {}).get(field, 0) for s in prior])
-            if med and now[field] > GROUP_RATIO * med:
-                flag(f"{g}: {label} {now[field]:,} is {now[field] / med:.1f}x the 14-day median "
+            now = group_without_polite(today, g, field)
+            med = median([group_without_polite(s, g, field) for s in prior])
+            if med and now > GROUP_RATIO * med and now - med >= GROUP_MIN[field]:
+                flag(f"{g}: {label} {now:,} is {now / med:.1f}x the 14-day median "
                      f"({med:,.0f})",
                      "A group's pages or server time jumped: see \"Page paths by group\" and the hourly table in "
                      f"{report} for which paths and hours. If it's a crawler, tighten its throttle. If it's "

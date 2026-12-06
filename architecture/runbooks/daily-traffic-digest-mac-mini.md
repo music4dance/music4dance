@@ -112,6 +112,9 @@ Work through these in order. Steps 1 to 3 need the owner; the rest is scripted.
   and when it last ran.
 - Run it by hand for any day: `python -I .claude/skills/analyze-traffic/daily_traffic_job.py --day 2026-12-04 --no-send`
   (drop `--no-send` to send). Add `--skip-fetch` to use the logs already on disk.
+- A day's summary written less than two hours after that UTC day ended (a run during the day,
+  or the first install run) may cover only part of it, so the job rebuilds it on its next run
+  rather than reuse it.
 
 The Mac mini must be awake at 06:00 to send on time. launchd runs a missed job when the Mac
 wakes, so a sleeping machine delays the email rather than skipping it.
