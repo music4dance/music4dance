@@ -3,6 +3,8 @@
 
 Reads the JSON that analyze_http_logs.py --json writes (local/logs/reports/traffic-<date>.json)
 and flags what needs attention. Counts and user agents only: no IPs or query strings.
+Each flag comes with a suggested next step (plain text, no model call), so the email says
+what to look at and where in the Mac mini's full report.
 
     python -I .claude/skills/analyze-traffic/traffic_digest.py --day 2026-12-04 [--send]
 
@@ -60,8 +62,16 @@ def agent_key(a):
 
 
 def check(today, prior):
-    """Return (flags, notes). Each flag is one line for the top of the email."""
-    flags, notes = [], []
+    """Return (flags, notes, actions). Each flag is one line for the top of the email; each
+    action is the suggested next step for a flag, listed once, in the order they fired."""
+    flags, notes, actions = [], [], []
+    report = f"local/logs/reports/traffic-{today['date']}.md"
+
+    def flag(text, action):
+        flags.append(text)
+        if action not in actions:
+            actions.append(action)
+
     have_baseline = len(prior) >= MIN_BASELINE
     if not have_baseline:
         notes.append(f"Baseline has {len(prior)} prior day(s); ratio checks wait for {MIN_BASELINE}.")
@@ -71,15 +81,22 @@ def check(today, prior):
     if prior:
         for a in today["agents"][:TOP_AGENTS]:
             if agent_key(a) not in seen:
-                flags.append(f"New agent in the top {TOP_AGENTS}: \"{a['agent']}\" ({a['group']}), "
-                             f"{a['requests']:,} requests from {a['ips']:,} IPs")
+                flag(f"New agent in the top {TOP_AGENTS}: \"{a['agent']}\" ({a['group']}), "
+                     f"{a['requests']:,} requests from {a['ips']:,} IPs",
+                     f"New agent \"{a['agent']}\": find it in the Top {TOP_AGENTS} table of {report}. "
+                     "If it's a crawler the throttle or spider list doesn't cover, add it to "
+                     "App Configuration (CrawlerThrottle or IsSpider). If it's a person's browser, no action.")
 
     # One user agent from a crowd of IPs. Search, AI and SEO crawlers legitimately use many
     # IPs, so only the groups that aren't identified as crawlers are judged.
     for a in today["agents"]:
         if a["ips"] > DISTRIBUTED_IPS and a["group"] not in VERIFIED_GROUPS:
-            flags.append(f"Distributed agent: \"{a['agent']}\" ({a['group']}) from {a['ips']:,} IPs "
-                         f"({a['requests']:,} requests, {a['cookieless_pct']}% without cookies)")
+            flag(f"Distributed agent: \"{a['agent']}\" ({a['group']}) from {a['ips']:,} IPs "
+                 f"({a['requests']:,} requests, {a['cookieless_pct']}% without cookies)",
+                 f"Distributed agent \"{a['agent']}\": check the subnet table in {report} to see whether "
+                 "the IPs cluster. Per-IP rate limits won't catch many IPs making one or two requests each. "
+                 "Try a Cloudflare WAF rule in Log mode on the paths it hits first, then challenge or block "
+                 "if the log matches. Single IPs that dominate the Top 20 IPs table can be blocked directly.")
 
     # Groups whose pages or server time jumped.
     for g, now in today["groups"].items():
@@ -88,17 +105,25 @@ def check(today, prior):
         for field, label in (("pages", "pages"), ("server_ms", "server time")):
             med = median([s["groups"].get(g, {}).get(field, 0) for s in prior])
             if med and now[field] > GROUP_RATIO * med:
-                flags.append(f"{g}: {label} {now[field]:,} is {now[field] / med:.1f}x the 14-day median "
-                             f"({med:,.0f})")
+                flag(f"{g}: {label} {now[field]:,} is {now[field] / med:.1f}x the 14-day median "
+                     f"({med:,.0f})",
+                     "A group's pages or server time jumped: see \"Page paths by group\" and the hourly table in "
+                     f"{report} for which paths and hours. If it's a crawler, tighten its throttle. If it's "
+                     "people, check referrers.")
 
     # Latency.
     p95 = (today.get("page_ms") or {}).get("p95")
     if p95 is not None and p95 > PAGE_P95_MS:
-        flags.append(f"Page p95 {p95:,} ms for the day (over {PAGE_P95_MS:,} ms)")
+        flag(f"Page p95 {p95:,} ms for the day (over {PAGE_P95_MS:,} ms)",
+             f"Page p95 is high for the day: see \"Slowest page paths\" in {report}. Then run analyze-logs "
+             "for the same day and look for exceptions or slow database calls.")
     worst = today.get("worst_minute")
     if worst and worst["p95_ms"] > MINUTE_P95_MS:
-        flags.append(f"Worst minute {worst['minute']}: page p95 {worst['p95_ms']:,} ms over "
-                     f"{worst['pages']:,} pages (over {MINUTE_P95_MS:,} ms)")
+        flag(f"Worst minute {worst['minute']}: page p95 {worst['p95_ms']:,} ms over "
+             f"{worst['pages']:,} pages (over {MINUTE_P95_MS:,} ms)",
+             f"Slow minute {worst['minute']} UTC: run analyze-logs for that minute (the app request log and "
+             "the App Service log for the same time) to see whether it's exceptions, timeouts, or a burst "
+             "of traffic on the same paths.")
 
     # Client give-ups and server errors.
     if have_baseline:
@@ -106,23 +131,27 @@ def check(today, prior):
             now = today["status"].get(key, 0)
             med = median([s["status"].get(key, 0) for s in prior])
             if now >= ERROR_MIN and now > ERROR_RATIO * med:
-                flags.append(f"{label}: {now:,} against a 14-day median of {med:,.0f}")
+                flag(f"{label}: {now:,} against a 14-day median of {med:,.0f}",
+                     f"{label} is up: run analyze-logs for the day to group the errors and match them to "
+                     f"their requests; the status table in {report} shows which groups got them.")
 
         # People being blocked or throttled.
         now = today["people_page_views"]
         med = median([s["people_page_views"] for s in prior])
         if med and now < PEOPLE_FLOOR * med:
-            flags.append(f"People page views {now:,} are under half the 14-day median ({med:,.0f}): "
-                         f"check for blocking or throttling")
+            flag(f"People page views {now:,} are under half the 14-day median ({med:,.0f}): "
+                 f"check for blocking or throttling",
+                 "People views dropped: check Cloudflare Security Events for blocks on the paths real visitors "
+                 "use, and check whether CrawlerThrottle is catching real browsers (the replay in the report).")
 
-    return flags, notes
+    return flags, notes, actions
 
 
 def fmt_ms(ms):
     return f"{ms / 3.6e6:.2f} h" if ms >= 3.6e6 else f"{ms / 6e4:,.1f} min"
 
 
-def render(today, flags, notes, prior):
+def render(today, flags, notes, actions):
     day = today["date"]
     lines = []
     if flags:
@@ -131,6 +160,11 @@ def render(today, flags, notes, prior):
     else:
         lines.append("No flags. Nothing new or abnormal in the day's traffic.")
     lines += [""] + [f"Note: {n}" for n in notes] + ([""] if notes else [])
+
+    if actions:
+        lines.append("Suggested next steps:")
+        lines += [f"  {i}. {a}" for i, a in enumerate(actions, 1)]
+        lines.append("")
 
     p = today.get("page_ms") or {}
     lines += [
@@ -159,9 +193,9 @@ def build(day):
     if today is None:
         raise SystemExit(f"No summary for {day}: run analyze_http_logs.py --json first")
     prior = baseline(day)
-    flags, notes = check(today, prior)
+    flags, notes, actions = check(today, prior)
     subject = "[m4d traffic] INCIDENT" if flags else "[m4d traffic] daily"
-    return subject, render(today, flags, notes, prior), flags
+    return subject, render(today, flags, notes, actions), flags
 
 
 def main():
