@@ -160,6 +160,13 @@ derived from personal data. Rows for signed-in users do carry `UserName`.
   since Front Door was never deployed. **Fix:** `AddAntiforgery(o => o.Cookie.Expiration =
   TimeSpan.FromDays(1))`, matching the identity cookie. The explicit logging stays, to confirm
   the fix.
+- 2026-12-06: **The one-day cookie was itself a cause.** Unlike the sliding identity cookie,
+  the antiforgery cookie is set only when a new token is minted, so it expired 24 hours after it
+  was set even for an active visitor. The request log showed it: a signed-in admin's
+  `.AspNetCore.Antiforgery…` cookie vanished between two requests 20 minutes apart while every
+  other cookie stayed, and a form loaded before that failed. The lifetime is now a year (Django's
+  CSRF default). Some "cookie gone" failures in the triage tables, such as 2026-12-01, may be
+  this rather than a dropped session cookie.
 - 2026-10-01: Consolidated from `client-side-usage-logging.md`, `usage-log-analysis-plan.md` and
   `server-side-testing-analysis.md`.
 
