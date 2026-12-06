@@ -35,8 +35,7 @@ public class StorageUnmatchedSink(QueueClient queue) : IUnmatchedSink
 }
 
 /// <summary>
-/// Collects the lookups that didn't match exactly (ambiguous, none, and fuzzy with an id to
-/// attach; see <see cref="UnmatchedTracks.Queues"/>) and sends one
+/// Collects the lookups that didn't match exactly (ambiguous, fuzzy and none) and sends one
 /// message per track and client every flush, with how many times it was looked up. Nothing here
 /// is on the request path: Record only touches memory, and a Storage failure keeps the tracks for
 /// the next flush, like the usage meter.
@@ -53,7 +52,7 @@ public class UnmatchedRecorder(IUnmatchedSink sink, ILogger<UnmatchedRecorder> l
 
     public void Record(string clientId, ResolveRequest request, ResolveResult result)
     {
-        if (!UnmatchedTracks.Queues(result.Match, request.AppleMusicId, request.SpotifyId))
+        if (!UnmatchedTracks.Queues(result.Match))
         {
             return;
         }

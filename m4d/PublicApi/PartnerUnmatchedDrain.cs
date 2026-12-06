@@ -246,6 +246,15 @@ public class PartnerUnmatchedDrain(
             row.CandidateSongIds = Cut(string.Join(",", (message.Candidates ?? []).Select(c => c.SongId)), 200);
         }
 
+        // Until an admin resolves it, the latest lookup decides whether there's anything to do: a
+        // fuzzy match with no Apple Music or Spotify id has nothing to attach
+        if (row.IsOpen)
+        {
+            row.Status = row.Match == "fuzzy" && !row.HasTrackId
+                ? PartnerUnmatchedStatus.Found
+                : PartnerUnmatchedStatus.Pending;
+        }
+
         return 1;
     }
 

@@ -160,6 +160,61 @@ public class PartnerUnmatchedDrainTests
     }
 
     [TestMethod]
+    [DataRow(null, DisplayName = "title and artist")]
+    [DataRow("USWB19902946", DisplayName = "ISRC only")]
+    public async Task Drain_MarksAFuzzyTrackWithNothingToAttachFound(string isrc)
+    {
+        var queue = new FakeQueue().Add(Message("fuzzy", isrc: isrc!, apple: null!,
+            candidates: new UnmatchedCandidate(SongA.ToString(), null)));
+
+        _ = await Drain().Drain(queue, 1, CancellationToken.None);
+
+        var row = await _dms.Context.PartnerUnmatchedTracks.SingleAsync();
+        Assert.AreEqual(PartnerUnmatchedStatus.Found, row.Status);
+        Assert.AreEqual(1, row.Requests);
+        CollectionAssert.AreEqual(new[] { SongA }, row.Candidates.ToList());
+    }
+
+    [TestMethod]
+    public async Task Drain_MovesAnOpenTrackBetweenPendingAndFoundByItsLatestLookup()
+    {
+        // A miss by ISRC; the song is added (without that ISRC), so the next lookups find it by
+        // title; then it's gone again
+        var steps = new[]
+        {
+            ("none", PartnerUnmatchedStatus.Pending),
+            ("fuzzy", PartnerUnmatchedStatus.Found),
+            ("none", PartnerUnmatchedStatus.Pending),
+        };
+        foreach (var ((match, expected), i) in steps.Select((s, i) => (s, i)))
+        {
+            var candidates = match == "fuzzy" ? new[] { new UnmatchedCandidate(SongA.ToString(), null) } : [];
+            _ = await Drain().Drain(new FakeQueue().Add(Message(match, apple: null!, seen: Seen.AddHours(i),
+                candidates: candidates)), 1, CancellationToken.None);
+
+            var row = await _dms.Context.PartnerUnmatchedTracks.AsNoTracking().SingleAsync();
+            Assert.AreEqual(expected, row.Status, $"after {match}");
+            Assert.AreEqual(i + 1, row.Requests);
+        }
+    }
+
+    [TestMethod]
+    public async Task Drain_LeavesADismissedTrackDismissedWhenItsFound()
+    {
+        _ = await Drain().Drain(new FakeQueue().Add(Message("none", apple: null!)), 1, CancellationToken.None);
+        var row = await _dms.Context.PartnerUnmatchedTracks.SingleAsync();
+        row.Status = PartnerUnmatchedStatus.Dismissed;
+        _ = await _dms.Context.SaveChangesAsync();
+
+        _ = await Drain().Drain(new FakeQueue().Add(Message("fuzzy", apple: null!, seen: Seen.AddHours(1))),
+            1, CancellationToken.None);
+
+        row = await _dms.Context.PartnerUnmatchedTracks.AsNoTracking().SingleAsync();
+        Assert.AreEqual(PartnerUnmatchedStatus.Dismissed, row.Status);
+        Assert.AreEqual("fuzzy", row.Match);
+    }
+
+    [TestMethod]
     public async Task Drain_SendsAnAmbiguousResultToTheSharedIdQueue()
     {
         var queue = new FakeQueue().Add(Message("ambiguous",

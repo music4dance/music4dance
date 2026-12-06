@@ -12,10 +12,15 @@
 
 <p>
     Tracks partners looked up through the partner API that came back as a <strong>fuzzy</strong>
-    match (found by title and artist, though the lookup carried an Apple Music or Spotify id) or
-    <strong>none</strong>, most requested first. Attach the
+    match (title and artist only) or <strong>none</strong>, most requested first. Attach the
     partner's ids to the right song, add the song, or dismiss the track. Once a track's ids are on a
     song, the next lookup is an exact match.
+</p>
+<p>
+    A fuzzy lookup with no Apple Music or Spotify id has nothing to attach, so it's listed under
+    <strong>found by title</strong> instead of pending, still counted as demand. Check that the
+    most requested ones found the right song; dismiss one once checked. If its next lookup finds
+    nothing, it's pending again.
 </p>
 <p>
     Lookups whose ids pointed at <em>different</em> songs (<strong>ambiguous</strong>) go to
@@ -42,17 +47,20 @@
     <div class="alert alert-danger">@Model.Error</div>
 }
 
-<p>
-    @Model.PendingCount pending.
-    @if (Model.ShowAll)
-    {
-        @Html.ActionLink("Show pending only", "Unmatched", "PartnerKeys")
-    }
-    else
-    {
-        @Html.ActionLink("Show resolved too", "Unmatched", "PartnerKeys", new { all = true })
-    }
-</p>
+<ul class="nav nav-pills mb-3">
+    <li class="nav-item">
+        <a class="nav-link @(Model.Show == PartnerUnmatchedModel.Pending ? "active" : "")"
+           href="@Url.Action("Unmatched", "PartnerKeys")">Pending (@Model.PendingCount)</a>
+    </li>
+    <li class="nav-item">
+        <a class="nav-link @(Model.Show == PartnerUnmatchedModel.Found ? "active" : "")"
+           href="@Url.Action("Unmatched", "PartnerKeys", new { show = PartnerUnmatchedModel.Found })">Found by title (@Model.FoundCount)</a>
+    </li>
+    <li class="nav-item">
+        <a class="nav-link @(Model.Show == PartnerUnmatchedModel.All ? "active" : "")"
+           href="@Url.Action("Unmatched", "PartnerKeys", new { show = PartnerUnmatchedModel.All })">All</a>
+    </li>
+</ul>
 
 <div class="table-responsive">
     <table class="table table-sm align-top">
@@ -110,7 +118,7 @@
                                     <a href="/song/details?id=@song.SongId" target="_blank" rel="noopener">@song.Title</a>
                                     <span>by @song.Artist</span>
                                     <span class="text-muted">(@Length(song.Length))</span>
-                                    @if (track.Status == PartnerUnmatchedStatus.Pending && track.HasTrackId)
+                                    @if (track.IsOpen && track.HasTrackId)
                                     {
                                         @using (Html.BeginForm("AttachUnmatched", "PartnerKeys", FormMethod.Post, new { style = "display:inline" }))
                                         {
@@ -129,7 +137,7 @@
                         }
                     </td>
                     <td class="small">
-                        @if (track.Status != PartnerUnmatchedStatus.Pending)
+                        @if (!track.IsOpen)
                         {
                             <span class="badge bg-secondary">@track.Status</span>
                             <div class="text-muted">@track.ResolvedBy, @track.ResolvedAt?.UtcDateTime.ToString("MMM d")</div>
@@ -159,6 +167,10 @@
                                         <button type="submit" class="btn btn-link btn-sm p-0 ms-2">mark added</button>
                                     }
                                 </div>
+                            }
+                            else if (track.Status == PartnerUnmatchedStatus.Found)
+                            {
+                                <div class="text-muted mb-1">Found by title and artist: nothing to attach.</div>
                             }
                             else
                             {

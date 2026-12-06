@@ -162,6 +162,7 @@ public class DanceMusicContext(DbContextOptions<DanceMusicContext> options) : Id
         _ = builder.Entity<PartnerUnmatchedTrack>().Property(t => t.ResolvedBy).HasMaxLength(256);
         _ = builder.Entity<PartnerUnmatchedTrack>().Ignore(t => t.HasIds);
         _ = builder.Entity<PartnerUnmatchedTrack>().Ignore(t => t.HasTrackId);
+        _ = builder.Entity<PartnerUnmatchedTrack>().Ignore(t => t.IsOpen);
         _ = builder.Entity<PartnerUnmatchedTrack>().Ignore(t => t.Candidates);
 
         // Offers: partner codes and perks for subscribers (architecture/users-admin/offers-and-codes.md)

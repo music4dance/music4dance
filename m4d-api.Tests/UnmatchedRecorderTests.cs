@@ -63,30 +63,6 @@ public class UnmatchedRecorderTests
     }
 
     [TestMethod]
-    public async Task Resolve_SkipsFuzzyMatchesWithNoIdToAttach()
-    {
-        // Title and artist only, then an ISRC: the review page can attach neither
-        await Resolve(new FakeSearch().Returns(Song("a", dances: ("WCS", 3, 120, null))),
-            "{\"title\":\"Moon River\",\"artist\":\"Andy Williams\"}");
-        await Resolve(new FakeSearch().Returns().Returns(Song("a", dances: ("WCS", 3, 120, null))),
-            "{\"isrc\":\"USWB19902945\",\"title\":\"Moon River\",\"artist\":\"Andy Williams\"}");
-        await _partners.Unmatched.Flush(CancellationToken.None);
-
-        Assert.IsEmpty(_partners.Queue.Messages);
-    }
-
-    [TestMethod]
-    [DataRow("ambiguous", null, null, true)]
-    [DataRow("none", null, null, true)]
-    [DataRow("fuzzy", null, null, false)]
-    [DataRow("fuzzy", "123", null, true)]
-    [DataRow("fuzzy", null, "4uLU6hMCjMI75M1A2tKUQC", true)]
-    [DataRow("fuzzy", " ", "", false)]
-    [DataRow("exact", "123", null, false)]
-    public void Queues_FuzzyOnlyWithAnIdToAttach(string match, string apple, string spotify, bool expected) =>
-        Assert.AreEqual(expected, UnmatchedTracks.Queues(match, apple, spotify));
-
-    [TestMethod]
     public async Task Resolve_QueuesAmbiguousCandidatesWithTheIdsEachHolds()
     {
         await Resolve(new FakeSearch().Returns(
@@ -106,7 +82,7 @@ public class UnmatchedRecorderTests
     [TestMethod]
     public async Task Flush_SendsOneMessagePerTrackWithItsCount()
     {
-        var request = new ResolveRequest("USWB19902946", "123", null, "Song", "Band", null);
+        var request = new ResolveRequest("USWB19902946", null, null, "Song", "Band", null);
         _partners.Unmatched.Record("c", request, Result("none"));
         _partners.Time.Advance(TimeSpan.FromMinutes(1));
         _partners.Unmatched.Record("c", request with { Isrc = "uswb19902946" }, Result("fuzzy", Candidate("a")));

@@ -11,14 +11,20 @@ public enum PartnerUnmatchedStatus
     Added = 2,
 
     // Nothing to do (not a song we want, or nothing to attach)
-    Dismissed = 3
+    Dismissed = 3,
+
+    // Set by the drain, not an admin: the latest lookup found the song by title and artist and
+    // carried no Apple Music or Spotify id, so there's nothing to attach. Kept, and counted, as
+    // demand; a later miss moves it back to Pending
+    Found = 4
 }
 
 /// <summary>
 /// A track a partner looked up through the partner API (m4d-api) that came back fuzzy or not
 /// at all, drained from the API's unmatched queue for an admin to attach the partner's ids to a
 /// song, add the song, or dismiss it. One row per track, keyed by its normalized ids (or its
-/// title and artist when it has none), with a request count as the demand signal. Ambiguous
+/// title and artist when it has none), with a request count as the demand signal. A fuzzy track
+/// with nothing to attach is <see cref="PartnerUnmatchedStatus.Found"/> rather than Pending. Ambiguous
 /// results go to SharedIdCandidates instead. See the Reviewing unmatched ids section of
 /// architecture/plans/partner-api-standalone-host.md.
 /// </summary>
@@ -59,6 +65,9 @@ public class PartnerUnmatchedTrack
 
     // Attach and Add look up a service track, which needs an Apple Music or Spotify id
     public bool HasTrackId => !string.IsNullOrEmpty(AppleMusicId) || !string.IsNullOrEmpty(SpotifyId);
+
+    // Not yet resolved by an admin, so the drain still sets its status and the actions still apply
+    public bool IsOpen => Status is PartnerUnmatchedStatus.Pending or PartnerUnmatchedStatus.Found;
 
     public IReadOnlyList<Guid> Candidates =>
         [.. (CandidateSongIds ?? string.Empty)

@@ -252,11 +252,13 @@ public class PartnerKeysController(
     }
 
     //
-    // GET: /PartnerKeys/Unmatched
-    // Partner lookups that came back fuzzy or not at all, most requested first. Drains the API's
-    // unmatched queue first, so the list is current; ambiguous lookups go to /SharedIds.
+    // GET: /PartnerKeys/Unmatched?show=found|all
+    // Partner lookups that came back fuzzy or not at all, most requested first: the pending ones,
+    // the ones found by title and artist with nothing to attach (show=found), or every one
+    // (show=all). Drains the API's unmatched queue first, so the list is current; ambiguous
+    // lookups go to /SharedIds.
     [Authorize(Roles = AdminRole)]
-    public async Task<ActionResult> Unmatched([FromServices] IPartnerUnmatchedQueue queue, bool all = false,
+    public async Task<ActionResult> Unmatched([FromServices] IPartnerUnmatchedQueue queue, string show = null,
         string message = null, string error = null)
     {
         PartnerDrainResult drained = null;
@@ -277,8 +279,15 @@ public class PartnerKeysController(
             }
         }
 
+        var view = show is PartnerUnmatchedModel.Found or PartnerUnmatchedModel.All ? show : PartnerUnmatchedModel.Pending;
         var tracks = Database.Context.PartnerUnmatchedTracks.AsNoTracking();
-        var shown = await (all ? tracks : tracks.Where(t => t.Status == PartnerUnmatchedStatus.Pending))
+        var filtered = view switch
+        {
+            PartnerUnmatchedModel.All => tracks,
+            PartnerUnmatchedModel.Found => tracks.Where(t => t.Status == PartnerUnmatchedStatus.Found),
+            _ => tracks.Where(t => t.Status == PartnerUnmatchedStatus.Pending),
+        };
+        var shown = await filtered
             .OrderByDescending(t => t.Requests).ThenByDescending(t => t.LastSeen)
             .Take(UnmatchedPageSize)
             .ToListAsync();
@@ -302,9 +311,10 @@ public class PartnerKeysController(
             Tracks = shown,
             Songs = songs,
             PendingCount = await tracks.CountAsync(t => t.Status == PartnerUnmatchedStatus.Pending),
+            FoundCount = await tracks.CountAsync(t => t.Status == PartnerUnmatchedStatus.Found),
             PendingPairs = await Database.Context.SharedIdCandidates.CountAsync(
                 c => c.Status == SharedIdStatus.Pending && c.Source.StartsWith(source)),
-            ShowAll = all,
+            Show = view,
             Connected = queue.IsConnected,
             Drained = drained,
             Message = message,
@@ -406,7 +416,8 @@ public class PartnerKeysController(
     }
 
     // The track, or the response for one that's gone or already resolved (a double submit, or a
-    // stale tab after another admin acted), so an action never runs twice
+    // stale tab after another admin acted), so an action never runs twice. A Found track is still
+    // open: dismissing it records that its match was checked
     private async Task<(PartnerUnmatchedTrack Track, ActionResult Stale)> PendingTrack(int id)
     {
         var track = await Database.Context.PartnerUnmatchedTracks.FindAsync(id);
@@ -415,7 +426,7 @@ public class PartnerKeysController(
             return (null, NotFound());
         }
 
-        return track.Status == PartnerUnmatchedStatus.Pending
+        return track.IsOpen
             ? (track, null)
             : (null, UnmatchedBack(error:
                 $"{track.Title ?? track.TrackKey} was already marked {track.Status} by {track.ResolvedBy}; nothing changed."));

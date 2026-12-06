@@ -157,7 +157,7 @@ public class PartnerKeysControllerTests
         var track = new PartnerUnmatchedTrack
         {
             TrackKey = "I:123", AppleMusicId = "123", Title = "Blue Bayou", Requests = 1, Status = status,
-            ResolvedBy = status == PartnerUnmatchedStatus.Pending ? null : "other-admin",
+            ResolvedBy = status is PartnerUnmatchedStatus.Pending or PartnerUnmatchedStatus.Found ? null : "other-admin",
         };
         _ = context.PartnerUnmatchedTracks.Add(track);
         _ = await context.SaveChangesAsync();
@@ -165,11 +165,14 @@ public class PartnerKeysControllerTests
     }
 
     [TestMethod]
-    public async Task DismissUnmatched_ResolvesAPendingTrack()
+    [DataRow(PartnerUnmatchedStatus.Pending)]
+    [DataRow(PartnerUnmatchedStatus.Found)]
+    public async Task DismissUnmatched_ResolvesAnOpenTrack(PartnerUnmatchedStatus status)
     {
+        // A Found track is dismissed once its match has been checked
         var setup = await Create();
         SignIn(setup.Controller, DanceMusicCoreService.SiteAdminRole);
-        var track = await AddTrack(setup.Context);
+        var track = await AddTrack(setup.Context, status);
 
         var result = await setup.Controller.DismissUnmatched(track.Id);
 
