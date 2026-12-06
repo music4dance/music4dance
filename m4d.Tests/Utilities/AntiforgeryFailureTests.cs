@@ -1,5 +1,6 @@
 using System.Net;
 using System.Reflection;
+using System.Security.Claims;
 
 using m4d.Utilities;
 
@@ -69,9 +70,10 @@ public class AntiforgeryFailureTests
     [TestMethod]
     public void Filter_LogsTheRejectionAsAWarning()
     {
-        // A plain form post whose antiforgery cookie had expired: the token came, the cookie didn't
+        // An admin's form post whose antiforgery cookie had expired: the token came, the cookie didn't
         var (context, logger) = Rejected("/PartnerKeys/DismissUnmatched");
         context.HttpContext.Request.QueryString = new QueryString("?secret=1");
+        context.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Name, "admin")], "test"));
         PostForm(context.HttpContext);
 
         new AntiforgeryFailureHeaderFilter().OnResultExecuting(context);
@@ -84,10 +86,16 @@ public class AntiforgeryFailureTests
     }
 
     [TestMethod]
-    public void Filter_LogsAnAnonymousPostWithNoTokenAsInformation()
+    [DataRow(false, DisplayName = "no token")]
+    [DataRow(true, DisplayName = "token scraped from the form")]
+    public void Filter_LogsAnAnonymousPostWithNoCookieAsInformation(bool scrapedToken)
     {
-        // A bot posting to the login page: no cookie, no token, nobody signed in
+        // A bot posting to the login page: no cookie, nobody signed in
         var (context, logger) = Rejected("/Identity/Account/Login");
+        if (scrapedToken)
+        {
+            PostForm(context.HttpContext);
+        }
 
         new AntiforgeryFailureHeaderFilter().OnResultExecuting(context);
 
@@ -97,15 +105,17 @@ public class AntiforgeryFailureTests
     [TestMethod]
     public void Filter_KeepsControlCharactersInThePathOffTheLog()
     {
-        // The path arrives percent-decoded, so %0A would otherwise start a forged log line
-        var (context, logger) = Rejected("/Song/Edit/x\n2026-12-06 Warning: fake");
+        // The path arrives percent-decoded, so %0A (or %E2%80%A8, a line separator) would
+        // otherwise start a forged log line
+        var (context, logger) = Rejected("/Song/Edit/x\n2026-12-06 Warning: fake\u2028y");
         PostForm(context.HttpContext);
 
         new AntiforgeryFailureHeaderFilter().OnResultExecuting(context);
 
         var message = logger.Entries.Single().Message;
         Assert.DoesNotContain("\n", message);
-        StringAssert.Contains(message, "/Song/Edit/x?2026-12-06 Warning: fake");
+        Assert.DoesNotContain("\u2028", message);
+        StringAssert.Contains(message, "/Song/Edit/x?2026-12-06 Warning: fake?y");
     }
 
     [TestMethod]
@@ -118,7 +128,10 @@ public class AntiforgeryFailureTests
 
         new AntiforgeryFailureHeaderFilter().OnResultExecuting(context);
 
-        StringAssert.Contains(logger.Entries.Single().Message, "HasAntiforgeryCookie=True");
+        // Anonymous, but the cookie came: a real mismatch, so a warning
+        var (level, message) = logger.Entries.Single();
+        Assert.AreEqual(LogLevel.Warning, level);
+        StringAssert.Contains(message, "HasAntiforgeryCookie=True");
     }
 
     [TestMethod]

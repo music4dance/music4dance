@@ -369,7 +369,7 @@ also fills `window.danceDatabaseJson` and `window.tagDatabaseJson` from the chec
   got a bare `400` (an admin's Dismiss on `/PartnerKeys/Unmatched`). Plain form posts have no
   retry, so the lifetime is what protects them. `AntiforgeryFailureHeaderFilter` also logs every
   `[ValidateAntiForgeryToken]` rejection now: a Warning when the user is signed in or the request
-  carried a token, Information for an anonymous post with no token (bots).
+  carried the cookie, Information for an anonymous post with no cookie (bots).
 
 ## Related
 

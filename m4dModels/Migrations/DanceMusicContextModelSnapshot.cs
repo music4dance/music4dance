@@ -928,6 +928,7 @@ namespace m4dModels.Migrations
                         .HasColumnType("nvarchar(22)");
 
                     b.Property<int>("Status")
+                        .IsConcurrencyToken()
                         .HasColumnType("int");
 
                     b.Property<string>("Title")

@@ -31,7 +31,7 @@ public class PartnerUnmatchedModel
     // Shared-id pairs that came from ambiguous partner lookups and are still pending
     public int PendingPairs { get; init; }
 
-    // Which tracks the page lists: one of UnmatchedModel's view names
+    // Which tracks the page lists: Pending, Found or All above
     public string Show { get; init; } = PartnerUnmatchedModel.Pending;
 
     /// <summary>False when PartnerApi:UnmatchedQueueUri isn't set, so nothing arrives.</summary>

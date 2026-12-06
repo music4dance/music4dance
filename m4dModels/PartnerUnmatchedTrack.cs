@@ -16,7 +16,11 @@ public enum PartnerUnmatchedStatus
     // Set by the drain, not an admin: the latest lookup found the song by title and artist and
     // carried no Apple Music or Spotify id, so there's nothing to attach. Kept, and counted, as
     // demand; a later miss moves it back to Pending
-    Found = 4
+    Found = 4,
+
+    // A Found track whose match an admin confirmed. Unlike Dismissed, it isn't final: if a later
+    // lookup finds nothing (the song was deleted, say), the drain moves it back to Pending
+    Checked = 5
 }
 
 /// <summary>
@@ -24,8 +28,10 @@ public enum PartnerUnmatchedStatus
 /// at all, drained from the API's unmatched queue for an admin to attach the partner's ids to a
 /// song, add the song, or dismiss it. One row per track, keyed by its normalized ids (or its
 /// title and artist when it has none), with a request count as the demand signal. A fuzzy track
-/// with nothing to attach is <see cref="PartnerUnmatchedStatus.Found"/> rather than Pending. Ambiguous
-/// results go to SharedIdCandidates instead. See the Reviewing unmatched ids section of
+/// with nothing to attach is <see cref="PartnerUnmatchedStatus.Found"/> rather than Pending.
+/// Status is a concurrency token: the drain and the admin actions both write it, from different
+/// contexts, so neither can overwrite the other's change unseen. Ambiguous results go to
+/// SharedIdCandidates instead. See the Reviewing unmatched ids section of
 /// architecture/plans/partner-api-standalone-host.md.
 /// </summary>
 public class PartnerUnmatchedTrack

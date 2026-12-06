@@ -55,6 +55,7 @@ public class PartnerUnmatchedDrainTests
     private static readonly DateTimeOffset Seen = DateTimeOffset.Parse("2026-11-29T12:00:00Z");
 
     private DanceMusicCoreService _dms = null!;
+    private DbContextOptions<DanceMusicContext> _options = null!;
 
     // Every song is current unless a test says otherwise
     private Dictionary<Guid, Guid?> _current = null!;
@@ -62,9 +63,10 @@ public class PartnerUnmatchedDrainTests
     [TestInitialize]
     public void Initialize()
     {
-        var context = new DanceMusicContext(new DbContextOptionsBuilder<DanceMusicContext>()
+        _options = new DbContextOptionsBuilder<DanceMusicContext>()
             .UseInMemoryDatabase($"partner-unmatched-{Guid.NewGuid()}")
-            .Options);
+            .Options;
+        var context = new DanceMusicContext(_options);
         _dms = new DanceMusicCoreService(context, null, null);
         _current = [];
     }
@@ -212,6 +214,48 @@ public class PartnerUnmatchedDrainTests
         row = await _dms.Context.PartnerUnmatchedTracks.AsNoTracking().SingleAsync();
         Assert.AreEqual(PartnerUnmatchedStatus.Dismissed, row.Status);
         Assert.AreEqual("fuzzy", row.Match);
+    }
+
+    [TestMethod]
+    [DataRow("none", PartnerUnmatchedStatus.Pending, DisplayName = "a miss reopens it")]
+    [DataRow("fuzzy", PartnerUnmatchedStatus.Checked, DisplayName = "a match keeps it checked")]
+    public async Task Drain_ReopensACheckedTrackOnlyWhenALookupMisses(string match, PartnerUnmatchedStatus expected)
+    {
+        _ = await Drain().Drain(new FakeQueue().Add(Message("fuzzy", apple: null!)), 1, CancellationToken.None);
+        var row = await _dms.Context.PartnerUnmatchedTracks.SingleAsync();
+        row.Status = PartnerUnmatchedStatus.Checked;
+        row.ResolvedBy = "admin";
+        row.ResolvedAt = Seen;
+        _ = await _dms.Context.SaveChangesAsync();
+
+        _ = await Drain().Drain(new FakeQueue().Add(Message(match, apple: null!, seen: Seen.AddHours(1))),
+            1, CancellationToken.None);
+
+        row = await _dms.Context.PartnerUnmatchedTracks.AsNoTracking().SingleAsync();
+        Assert.AreEqual(expected, row.Status);
+        Assert.AreEqual(expected == PartnerUnmatchedStatus.Checked ? "admin" : null, row.ResolvedBy);
+    }
+
+    [TestMethod]
+    public async Task Drain_KeepsAnAdminsResolutionMadeAfterItReadTheRow()
+    {
+        // The drain's context still holds the row as Pending when an admin dismisses it elsewhere
+        _ = await Drain().Drain(new FakeQueue().Add(Message("none", apple: null!)), 1, CancellationToken.None);
+        _ = await _dms.Context.PartnerUnmatchedTracks.SingleAsync();
+        await using (var admin = new DanceMusicContext(_options))
+        {
+            var row = await admin.PartnerUnmatchedTracks.SingleAsync();
+            row.Status = PartnerUnmatchedStatus.Dismissed;
+            _ = await admin.SaveChangesAsync();
+        }
+
+        var result = await Drain().Drain(new FakeQueue().Add(Message("fuzzy", apple: null!, count: 2,
+            seen: Seen.AddHours(1))), 1, CancellationToken.None);
+
+        Assert.AreEqual(1, result.Tracks);
+        var saved = await _dms.Context.PartnerUnmatchedTracks.AsNoTracking().SingleAsync();
+        Assert.AreEqual(PartnerUnmatchedStatus.Dismissed, saved.Status);
+        Assert.AreEqual(3, saved.Requests);
     }
 
     [TestMethod]

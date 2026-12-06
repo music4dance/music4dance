@@ -19,8 +19,9 @@
 <p>
     A fuzzy lookup with no Apple Music or Spotify id has nothing to attach, so it's listed under
     <strong>found by title</strong> instead of pending, still counted as demand. Check that the
-    most requested ones found the right song; dismiss one once checked. If its next lookup finds
-    nothing, it's pending again.
+    most requested ones found the right song, and mark each <strong>match checked</strong>; if a
+    later lookup finds nothing, it's pending again. <strong>Dismiss</strong> is final: use it for
+    a track that isn't a song we want.
 </p>
 <p>
     Lookups whose ids pointed at <em>different</em> songs (<strong>ambiguous</strong>) go to
@@ -123,6 +124,7 @@
                                         @using (Html.BeginForm("AttachUnmatched", "PartnerKeys", FormMethod.Post, new { style = "display:inline" }))
                                         {
                                             @Html.AntiForgeryToken()
+                                            <input type="hidden" name="show" value="@Model.Show" />
                                             <input type="hidden" name="id" value="@track.Id" />
                                             <input type="hidden" name="songId" value="@song.SongId" />
                                             <button type="submit" class="btn btn-link btn-sm p-0 ms-1">attach ids</button>
@@ -153,6 +155,7 @@
                                 @using (Html.BeginForm("AttachUnmatched", "PartnerKeys", FormMethod.Post, new { @class = "d-flex gap-1 mb-1" }))
                                 {
                                     @Html.AntiForgeryToken()
+                                    <input type="hidden" name="show" value="@Model.Show" />
                                     <input type="hidden" name="id" value="@track.Id" />
                                     <label class="visually-hidden" for="song-@track.Id">Song id</label>
                                     <input class="form-control form-control-sm" id="song-@track.Id" name="songId" placeholder="Song id" required style="width: 10rem" />
@@ -163,6 +166,7 @@
                                     @using (Html.BeginForm("MarkUnmatchedAdded", "PartnerKeys", FormMethod.Post, new { style = "display:inline" }))
                                     {
                                         @Html.AntiForgeryToken()
+                                        <input type="hidden" name="show" value="@Model.Show" />
                                         <input type="hidden" name="id" value="@track.Id" />
                                         <button type="submit" class="btn btn-link btn-sm p-0 ms-2">mark added</button>
                                     }
@@ -171,6 +175,13 @@
                             else if (track.Status == PartnerUnmatchedStatus.Found)
                             {
                                 <div class="text-muted mb-1">Found by title and artist: nothing to attach.</div>
+                                @using (Html.BeginForm("CheckUnmatched", "PartnerKeys", FormMethod.Post, new { style = "display:inline" }))
+                                {
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="show" value="@Model.Show" />
+                                    <input type="hidden" name="id" value="@track.Id" />
+                                    <button type="submit" class="btn btn-sm btn-outline-primary me-1">Match checked</button>
+                                }
                             }
                             else
                             {
@@ -181,6 +192,7 @@
                             @using (Html.BeginForm("DismissUnmatched", "PartnerKeys", FormMethod.Post, new { style = "display:inline" }))
                             {
                                 @Html.AntiForgeryToken()
+                                <input type="hidden" name="show" value="@Model.Show" />
                                 <input type="hidden" name="id" value="@track.Id" />
                                 <button type="submit" class="btn btn-sm btn-outline-secondary">Dismiss</button>
                             }
