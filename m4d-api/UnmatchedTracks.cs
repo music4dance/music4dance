@@ -45,8 +45,18 @@ public static class UnmatchedTracks
     // is cut to fit
     public const int MaxKeyLength = 200;
 
-    // Results that queue a track; exact matches never do
-    public static bool Queues(string match) => match is "ambiguous" or "fuzzy" or "none";
+    /// <summary>
+    /// Whether a lookup's result goes to the review queue. Exact matches never do. A fuzzy match
+    /// does only when the lookup carried an Apple Music or Spotify id, the ids the review page can
+    /// attach to the matched song: a title-and-artist (or ISRC-only) lookup that found the song
+    /// leaves nothing to do. A miss always does, as demand for a song the catalog lacks.
+    /// </summary>
+    public static bool Queues(string match, string appleMusicId, string spotifyId) => match switch
+    {
+        "ambiguous" or "none" => true,
+        "fuzzy" => !string.IsNullOrWhiteSpace(appleMusicId) || !string.IsNullOrWhiteSpace(spotifyId),
+        _ => false,
+    };
 
     public static string NormalizeIsrc(string isrc) =>
         string.IsNullOrWhiteSpace(isrc) ? null : isrc.Replace("-", string.Empty).Trim().ToUpperInvariant();

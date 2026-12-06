@@ -446,8 +446,9 @@ The third-party app decides whether to show a result, ask "Is this the song?", o
   than medium." The `evidence` fields are stable, so the partner can apply its own rule and we
   can change ours.
 
-When the result is `ambiguous`, `fuzzy` or `none`, enqueue the recognized identifiers as
-unmatched (below); for `ambiguous`, a reviewer decides which song each id belongs to.
+When the result is `ambiguous` or `none`, or `fuzzy` with an Apple Music or Spotify id, enqueue
+the recognized identifiers as unmatched (below); for `ambiguous`, a reviewer decides which song
+each id belongs to.
 Record the fuzzy candidate ids alongside the unmatched identifiers. A reviewer can then
 attach the ISRC or Apple id to the right song in one step. If the partner ever reports which
 candidate the user accepted, that becomes a much stronger signal (see open questions).
@@ -535,8 +536,8 @@ All of this goes to the function's own Storage account, never SQL:
   their counts add up. This is the self-verifying volume number for a tiered-fee settlement. It
   has no sampling problem, unlike deriving counts from Application Insights. There are no
   per-subscriber ids; settlement uses these volumes or the partner's own sales reporting.
-- **Unmatched identifiers** (`UnmatchedQueue.cs`). Misses, ambiguous results and fuzzy-only
-  results are collected in memory per track and client and sent to the Storage queue
+- **Unmatched identifiers** (`UnmatchedQueue.cs`). Misses, ambiguous results and fuzzy results
+  with an Apple Music or Spotify id to attach are collected in memory per track and client and sent to the Storage queue
   `unmatched` every 5 minutes, one message per track with how many lookups it had in that
   interval. Messages never expire (the default is 7 days), so the queue just grows while the web
   app is down. See [Reviewing unmatched ids](#reviewing-unmatched-ids-reuse-the-shared-id-queue-where-it-fits-pr-5).
@@ -605,9 +606,10 @@ pair of songs, so it reuses that queue for that one and adds a small queue for t
 | Result | What the reviewer decides | Where it goes |
 | --- | --- | --- |
 | `ambiguous` | The partner's ids for one track (say its ISRC and its Apple id) point at different catalog songs. Are those songs the same recording? | `SharedIdCandidates`, as is |
-| `fuzzy` with ids | Which candidate, if any, should carry the partner's ids | New unmatched-track queue |
+| `fuzzy` with an Apple Music or Spotify id | Which candidate, if any, should carry the partner's ids | New unmatched-track queue |
 | `none` with ids | Whether to add the song | New unmatched-track queue |
-| `fuzzy` or `none` with only title and artist | Nothing to attach; it only counts demand | Counted in the unmatched-track queue, or dropped |
+| `none` with only title and artist | Nothing to attach; it only counts demand | Counted in the unmatched-track queue |
+| `fuzzy` with only title and artist, or an ISRC | Nothing: the song was found, and attach needs an Apple Music or Spotify id | Not queued |
 
 **`ambiguous` fits as is.** The resolver groups songs that share a supplied id as duplicates of
 one recording, which the shared-id seed already queues. It reports `ambiguous` only when the
@@ -663,8 +665,10 @@ The page for it can borrow the shared-id page's song cards. Its two actions reus
 
 **As built (PR 5, 2026-11-29):**
 
-- **Function.** `UnmatchedRecorder` (`m4d-api/UnmatchedQueue.cs`) takes every `ambiguous`,
-  `fuzzy` and `none` result after it's counted. It only touches memory on the request path. It
+- **Function.** `UnmatchedRecorder` (`m4d-api/UnmatchedQueue.cs`) takes every `ambiguous` and
+  `none` result after it's counted, and a `fuzzy` one only when the lookup carried an Apple Music
+  or Spotify id (`UnmatchedTracks.Queues`; a title-and-artist lookup that found the song left a
+  review row with nothing to attach). It only touches memory on the request path. It
   keeps one entry per track and client, with the latest lookup's result and candidates and a
   count, and `UnmatchedFlusher` sends them every 5 minutes and on shutdown. A popular miss is one
   message per interval per instance, not one per call. A Storage failure keeps the entries for
