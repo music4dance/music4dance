@@ -607,7 +607,8 @@ pair of songs, so it reuses that queue for that one and adds a small queue for t
 | `ambiguous` | The partner's ids for one track (say its ISRC and its Apple id) point at different catalog songs. Are those songs the same recording? | `SharedIdCandidates`, as is |
 | `fuzzy` with ids | Which candidate, if any, should carry the partner's ids | New unmatched-track queue |
 | `none` with ids | Whether to add the song | New unmatched-track queue |
-| `fuzzy` or `none` with only title and artist | Nothing to attach; it only counts demand | Counted in the unmatched-track queue, or dropped |
+| `none` with only title and artist | Nothing to attach; it only counts demand | Counted in the unmatched-track queue |
+| `fuzzy` with only title and artist, or an ISRC | Nothing to attach; whether the song found is the right one, for the most requested | Counted in the unmatched-track queue as `Found`, apart from the pending rows |
 
 **`ambiguous` fits as is.** The resolver groups songs that share a supplied id as duplicates of
 one recording, which the shared-id seed already queues. It reports `ambiguous` only when the
@@ -634,7 +635,8 @@ follows the same conventions:
 - One row per track, keyed by its normalized ids, plus the title, artist and duration.
 - A request count, plus first and last seen, as a demand signal for what to add first.
 - The candidate song ids at the last lookup, and the client.
-- `Status` (`Pending`, `Attached`, `Added`, `Dismissed`), with `ResolvedBy` and `ResolvedAt`.
+- `Status` (`Pending`, `Attached`, `Added`, `Dismissed`, `Found`, which the drain sets rather
+  than an admin, and `Checked`), with `ResolvedBy` and `ResolvedAt`.
 
 The page for it can borrow the shared-id page's song cards. Its two actions reuse existing paths:
 
@@ -676,8 +678,10 @@ The page for it can borrow the shared-id page's song cards. Its two actions reus
   client, result, the partner's ids (ISRC normalized to uppercase without dashes), title, artist,
   duration, the candidates (song id and, for `ambiguous`, `MatchedBy`), the count, and first and
   last seen. Base64-encoded JSON, with no expiry. A track's **key** is its ids
-  (`R:…,I:…,S:…`), or `T:title|artist` when it has none. Title-and-artist-only lookups are
-  queued too, as a demand signal; they can only be dismissed.
+  (`R:…,I:…,S:…`), or `T:title|artist` when it has none. Lookups with no Apple Music or
+  Spotify id are queued too, as a demand signal, even when they found the song (see `Found`
+  below): a title search can find the wrong song, so dropping them would hide demand for a song
+  the catalog lacks.
 - **Drain** (`m4d/PublicApi/PartnerUnmatchedDrain.cs`). `PartnerUnmatchedDrainService` runs
   every 15 minutes on a web app with `PartnerApi:UnmatchedQueueUri` set, and the review page
   drains up to 5 batches of 32 when it opens. A message is deleted only after its rows are
@@ -701,10 +705,22 @@ The page for it can borrow the shared-id page's song cards. Its two actions reus
     unique on the key. A repeat adds its count to `Requests`, the latest lookup's result,
     candidates and client win, and missing ids fill in. A resolved row keeps counting but keeps
     its status.
+  - An open row's status follows its latest lookup: `Found` when that was `fuzzy` with no Apple
+    Music or Spotify id (nothing to attach), `Pending` otherwise. So a miss whose song is added
+    later moves to `Found` on its own when partners next look it up, and goes back to `Pending`
+    if a lookup misses again. A `Checked` row goes back to `Pending` (unresolved) when a lookup
+    misses; `Dismissed`, `Attached` and `Added` are final.
+  - `Status` is a concurrency token, since the drain and the admin actions write it from
+    different contexts. When an admin resolved the row after the drain read it, the drain's save
+    fails; it reads the row again and retries once, so the admin's status stands. Migration
+    `PartnerUnmatchedFound` (2026-12-06) set it, and moved the pending `fuzzy` rows with no
+    Apple Music or Spotify id to `Found`.
 - **Review page** `/PartnerKeys/Unmatched` (`siteAdmin`, linked from the admin index and the
-  clients page): pending tracks, most requested first (100 at a time; **Show resolved too** for
-  the rest), with the ids, lookups, dates and candidate songs, and a count of pending partner
-  pairs on `/SharedIds`. Actions:
+  clients page): pending tracks, most requested first, 100 at a time. **Found by title**
+  (`?show=found`) lists the `Found` rows the same way, as the demand roll-up for songs matched
+  only by title and artist; **All** (`?show=all`) includes the resolved ones. Each row has the
+  ids, lookups, dates and candidate songs, and the page shows a count of pending partner pairs on
+  `/SharedIds`. Each action returns to the view it was taken from. Actions:
   - **attach ids** on a candidate, or **Attach** to any song id: looks up the partner's Apple
     Music and Spotify ids as service tracks and calls `MusicServiceManager.AttachTracksToSong`,
     which adds their ISRCs and runs the `SharedIdLog.CheckIds` guard.
@@ -714,8 +730,10 @@ The page for it can borrow the shared-id page's song cards. Its two actions reus
     when exactly one song holds it (compilations and remasters often share one). It refuses when
     more than one song matches, and points to Attach instead. The plan's `CreateSong` route would have
     saved a song with no dances, which the partner can't use.
-  - **Dismiss.**
-  - Every action refuses a track that's no longer pending (a double submit, or a stale tab after
+  - **Match checked**, on a `Found` row: the title-and-artist match is the right song. It becomes
+    `Checked`, with that song, and reopens if a later lookup misses.
+  - **Dismiss**: final, for a track that isn't a song we want.
+  - Every action refuses a track that's no longer open (`Pending` or `Found`) (a double submit, or a stale tab after
     another admin acted), so it never runs twice or overwrites who resolved it.
   - A track with only an ISRC has no service track to look up, so it can only be added by hand
     or dismissed.

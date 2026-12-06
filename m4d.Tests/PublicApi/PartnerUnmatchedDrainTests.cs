@@ -55,6 +55,7 @@ public class PartnerUnmatchedDrainTests
     private static readonly DateTimeOffset Seen = DateTimeOffset.Parse("2026-11-29T12:00:00Z");
 
     private DanceMusicCoreService _dms = null!;
+    private DbContextOptions<DanceMusicContext> _options = null!;
 
     // Every song is current unless a test says otherwise
     private Dictionary<Guid, Guid?> _current = null!;
@@ -62,9 +63,10 @@ public class PartnerUnmatchedDrainTests
     [TestInitialize]
     public void Initialize()
     {
-        var context = new DanceMusicContext(new DbContextOptionsBuilder<DanceMusicContext>()
+        _options = new DbContextOptionsBuilder<DanceMusicContext>()
             .UseInMemoryDatabase($"partner-unmatched-{Guid.NewGuid()}")
-            .Options);
+            .Options;
+        var context = new DanceMusicContext(_options);
         _dms = new DanceMusicCoreService(context, null, null);
         _current = [];
     }
@@ -157,6 +159,103 @@ public class PartnerUnmatchedDrainTests
         var row = await _dms.Context.PartnerUnmatchedTracks.SingleAsync();
         Assert.AreEqual("T:blue bayou|linda ronstadt", row.TrackKey);
         Assert.IsFalse(row.HasIds);
+    }
+
+    [TestMethod]
+    [DataRow(null, DisplayName = "title and artist")]
+    [DataRow("USWB19902946", DisplayName = "ISRC only")]
+    public async Task Drain_MarksAFuzzyTrackWithNothingToAttachFound(string isrc)
+    {
+        var queue = new FakeQueue().Add(Message("fuzzy", isrc: isrc!, apple: null!,
+            candidates: new UnmatchedCandidate(SongA.ToString(), null)));
+
+        _ = await Drain().Drain(queue, 1, CancellationToken.None);
+
+        var row = await _dms.Context.PartnerUnmatchedTracks.SingleAsync();
+        Assert.AreEqual(PartnerUnmatchedStatus.Found, row.Status);
+        Assert.AreEqual(1, row.Requests);
+        CollectionAssert.AreEqual(new[] { SongA }, row.Candidates.ToList());
+    }
+
+    [TestMethod]
+    public async Task Drain_MovesAnOpenTrackBetweenPendingAndFoundByItsLatestLookup()
+    {
+        // A miss by ISRC; the song is added (without that ISRC), so the next lookups find it by
+        // title; then it's gone again
+        var steps = new[]
+        {
+            ("none", PartnerUnmatchedStatus.Pending),
+            ("fuzzy", PartnerUnmatchedStatus.Found),
+            ("none", PartnerUnmatchedStatus.Pending),
+        };
+        foreach (var ((match, expected), i) in steps.Select((s, i) => (s, i)))
+        {
+            var candidates = match == "fuzzy" ? new[] { new UnmatchedCandidate(SongA.ToString(), null) } : [];
+            _ = await Drain().Drain(new FakeQueue().Add(Message(match, apple: null!, seen: Seen.AddHours(i),
+                candidates: candidates)), 1, CancellationToken.None);
+
+            var row = await _dms.Context.PartnerUnmatchedTracks.AsNoTracking().SingleAsync();
+            Assert.AreEqual(expected, row.Status, $"after {match}");
+            Assert.AreEqual(i + 1, row.Requests);
+        }
+    }
+
+    [TestMethod]
+    public async Task Drain_LeavesADismissedTrackDismissedWhenItsFound()
+    {
+        _ = await Drain().Drain(new FakeQueue().Add(Message("none", apple: null!)), 1, CancellationToken.None);
+        var row = await _dms.Context.PartnerUnmatchedTracks.SingleAsync();
+        row.Status = PartnerUnmatchedStatus.Dismissed;
+        _ = await _dms.Context.SaveChangesAsync();
+
+        _ = await Drain().Drain(new FakeQueue().Add(Message("fuzzy", apple: null!, seen: Seen.AddHours(1))),
+            1, CancellationToken.None);
+
+        row = await _dms.Context.PartnerUnmatchedTracks.AsNoTracking().SingleAsync();
+        Assert.AreEqual(PartnerUnmatchedStatus.Dismissed, row.Status);
+        Assert.AreEqual("fuzzy", row.Match);
+    }
+
+    [TestMethod]
+    [DataRow("none", PartnerUnmatchedStatus.Pending, DisplayName = "a miss reopens it")]
+    [DataRow("fuzzy", PartnerUnmatchedStatus.Checked, DisplayName = "a match keeps it checked")]
+    public async Task Drain_ReopensACheckedTrackOnlyWhenALookupMisses(string match, PartnerUnmatchedStatus expected)
+    {
+        _ = await Drain().Drain(new FakeQueue().Add(Message("fuzzy", apple: null!)), 1, CancellationToken.None);
+        var row = await _dms.Context.PartnerUnmatchedTracks.SingleAsync();
+        row.Status = PartnerUnmatchedStatus.Checked;
+        row.ResolvedBy = "admin";
+        row.ResolvedAt = Seen;
+        _ = await _dms.Context.SaveChangesAsync();
+
+        _ = await Drain().Drain(new FakeQueue().Add(Message(match, apple: null!, seen: Seen.AddHours(1))),
+            1, CancellationToken.None);
+
+        row = await _dms.Context.PartnerUnmatchedTracks.AsNoTracking().SingleAsync();
+        Assert.AreEqual(expected, row.Status);
+        Assert.AreEqual(expected == PartnerUnmatchedStatus.Checked ? "admin" : null, row.ResolvedBy);
+    }
+
+    [TestMethod]
+    public async Task Drain_KeepsAnAdminsResolutionMadeAfterItReadTheRow()
+    {
+        // The drain's context still holds the row as Pending when an admin dismisses it elsewhere
+        _ = await Drain().Drain(new FakeQueue().Add(Message("none", apple: null!)), 1, CancellationToken.None);
+        _ = await _dms.Context.PartnerUnmatchedTracks.SingleAsync();
+        await using (var admin = new DanceMusicContext(_options))
+        {
+            var row = await admin.PartnerUnmatchedTracks.SingleAsync();
+            row.Status = PartnerUnmatchedStatus.Dismissed;
+            _ = await admin.SaveChangesAsync();
+        }
+
+        var result = await Drain().Drain(new FakeQueue().Add(Message("fuzzy", apple: null!, count: 2,
+            seen: Seen.AddHours(1))), 1, CancellationToken.None);
+
+        Assert.AreEqual(1, result.Tracks);
+        var saved = await _dms.Context.PartnerUnmatchedTracks.AsNoTracking().SingleAsync();
+        Assert.AreEqual(PartnerUnmatchedStatus.Dismissed, saved.Status);
+        Assert.AreEqual(3, saved.Requests);
     }
 
     [TestMethod]

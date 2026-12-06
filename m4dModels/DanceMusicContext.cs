@@ -150,6 +150,8 @@ public class DanceMusicContext(DbContextOptions<DanceMusicContext> options) : Id
         _ = builder.Entity<PartnerUnmatchedTrack>().ToTable("PartnerUnmatchedTracks");
         _ = builder.Entity<PartnerUnmatchedTrack>().HasIndex(t => t.TrackKey).IsUnique();
         _ = builder.Entity<PartnerUnmatchedTrack>().HasIndex(t => t.Status);
+        // The drain (in the background) and an admin's action both set it; see PartnerUnmatchedTrack
+        _ = builder.Entity<PartnerUnmatchedTrack>().Property(t => t.Status).IsConcurrencyToken();
         _ = builder.Entity<PartnerUnmatchedTrack>().Property(t => t.TrackKey).HasMaxLength(200).IsRequired();
         _ = builder.Entity<PartnerUnmatchedTrack>().Property(t => t.Isrc).HasMaxLength(12);
         _ = builder.Entity<PartnerUnmatchedTrack>().Property(t => t.AppleMusicId).HasMaxLength(20);
@@ -162,6 +164,7 @@ public class DanceMusicContext(DbContextOptions<DanceMusicContext> options) : Id
         _ = builder.Entity<PartnerUnmatchedTrack>().Property(t => t.ResolvedBy).HasMaxLength(256);
         _ = builder.Entity<PartnerUnmatchedTrack>().Ignore(t => t.HasIds);
         _ = builder.Entity<PartnerUnmatchedTrack>().Ignore(t => t.HasTrackId);
+        _ = builder.Entity<PartnerUnmatchedTrack>().Ignore(t => t.IsOpen);
         _ = builder.Entity<PartnerUnmatchedTrack>().Ignore(t => t.Candidates);
 
         // Offers: partner codes and perks for subscribers (architecture/users-admin/offers-and-codes.md)

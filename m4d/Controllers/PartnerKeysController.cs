@@ -252,12 +252,14 @@ public class PartnerKeysController(
     }
 
     //
-    // GET: /PartnerKeys/Unmatched
-    // Partner lookups that came back fuzzy or not at all, most requested first. Drains the API's
-    // unmatched queue first, so the list is current; ambiguous lookups go to /SharedIds.
+    // GET: /PartnerKeys/Unmatched?show=found|all
+    // Partner lookups that came back fuzzy or not at all, most requested first: the pending ones,
+    // the ones found by title and artist with nothing to attach (show=found), or every one
+    // (show=all; the older all=true still works). Drains the API's unmatched queue first, so the
+    // list is current; ambiguous lookups go to /SharedIds.
     [Authorize(Roles = AdminRole)]
-    public async Task<ActionResult> Unmatched([FromServices] IPartnerUnmatchedQueue queue, bool all = false,
-        string message = null, string error = null)
+    public async Task<ActionResult> Unmatched([FromServices] IPartnerUnmatchedQueue queue, string show = null,
+        bool all = false, string message = null, string error = null)
     {
         PartnerDrainResult drained = null;
         if (queue.IsConnected)
@@ -277,8 +279,15 @@ public class PartnerKeysController(
             }
         }
 
+        var view = UnmatchedView(all && show == null ? PartnerUnmatchedModel.All : show);
         var tracks = Database.Context.PartnerUnmatchedTracks.AsNoTracking();
-        var shown = await (all ? tracks : tracks.Where(t => t.Status == PartnerUnmatchedStatus.Pending))
+        var filtered = view switch
+        {
+            PartnerUnmatchedModel.All => tracks,
+            PartnerUnmatchedModel.Found => tracks.Where(t => t.Status == PartnerUnmatchedStatus.Found),
+            _ => tracks.Where(t => t.Status == PartnerUnmatchedStatus.Pending),
+        };
+        var shown = await filtered
             .OrderByDescending(t => t.Requests).ThenByDescending(t => t.LastSeen)
             .Take(UnmatchedPageSize)
             .ToListAsync();
@@ -302,9 +311,10 @@ public class PartnerKeysController(
             Tracks = shown,
             Songs = songs,
             PendingCount = await tracks.CountAsync(t => t.Status == PartnerUnmatchedStatus.Pending),
+            FoundCount = await tracks.CountAsync(t => t.Status == PartnerUnmatchedStatus.Found),
             PendingPairs = await Database.Context.SharedIdCandidates.CountAsync(
                 c => c.Status == SharedIdStatus.Pending && c.Source.StartsWith(source)),
-            ShowAll = all,
+            Show = view,
             Connected = queue.IsConnected,
             Drained = drained,
             Message = message,
@@ -320,9 +330,9 @@ public class PartnerKeysController(
     [HttpPost]
     [ValidateAntiForgeryToken]
     [Authorize(Roles = AdminRole)]
-    public async Task<ActionResult> AttachUnmatched(int id, string songId)
+    public async Task<ActionResult> AttachUnmatched(int id, string songId, string show = null)
     {
-        var (track, stale) = await PendingTrack(id);
+        var (track, stale) = await OpenTrack(id, show);
         if (track == null)
         {
             return stale;
@@ -331,19 +341,18 @@ public class PartnerKeysController(
         if (!Guid.TryParse(songId?.Trim(), out var gid) ||
             !(await Database.SongIndex.FindCurrentSongs([gid])).TryGetValue(gid, out var song))
         {
-            return UnmatchedBack(error: $"No song with id {songId}.");
+            return UnmatchedBack(show, error: $"No song with id {songId}.");
         }
 
         var tracks = await ServiceTracks(track);
         if (tracks.Count == 0)
         {
-            return UnmatchedBack(error: "Neither the Apple Music nor the Spotify id found a track to attach.");
+            return UnmatchedBack(show, error: "Neither the Apple Music nor the Spotify id found a track to attach.");
         }
 
         await MusicServiceManager.AttachTracksToSong(Database, song, tracks);
-        Resolve(track, PartnerUnmatchedStatus.Attached, song.SongId);
-        _ = await Database.Context.SaveChangesAsync();
-        return UnmatchedBack($"Attached {string.Join(", ", tracks.Select(t => $"{t.Service} {t.TrackId}"))} to {song.Title}.");
+        return await SaveResolution(track, PartnerUnmatchedStatus.Attached, song.SongId, show,
+            $"Attached {string.Join(", ", tracks.Select(t => $"{t.Service} {t.TrackId}"))} to {song.Title}.");
     }
 
     //
@@ -355,9 +364,9 @@ public class PartnerKeysController(
     [HttpPost]
     [ValidateAntiForgeryToken]
     [Authorize(Roles = AdminRole)]
-    public async Task<ActionResult> MarkUnmatchedAdded(int id)
+    public async Task<ActionResult> MarkUnmatchedAdded(int id, string show = null)
     {
-        var (track, stale) = await PendingTrack(id);
+        var (track, stale) = await OpenTrack(id, show);
         if (track == null)
         {
             return stale;
@@ -375,39 +384,63 @@ public class PartnerKeysController(
         switch (holders.Count)
         {
             case 0:
-                return UnmatchedBack(error: "No song holds this track's ids yet. Add it first, or dismiss it.");
+                return UnmatchedBack(show, error: "No song holds this track's ids yet. Add it first, or dismiss it.");
             case > 1:
-                return UnmatchedBack(error:
+                return UnmatchedBack(show, error:
                     $"{holders.Count} songs hold this track's ids, so it's not clear which was added. Use Attach with the song's id.");
         }
 
         var song = holders[0];
-        Resolve(track, PartnerUnmatchedStatus.Added, song.SongId);
-        _ = await Database.Context.SaveChangesAsync();
-        return UnmatchedBack($"Recorded {song.Title} by {song.Artist} as added.");
+        return await SaveResolution(track, PartnerUnmatchedStatus.Added, song.SongId, show,
+            $"Recorded {song.Title} by {song.Artist} as added.");
     }
 
     //
-    // POST: /PartnerKeys/DismissUnmatched
+    // POST: /PartnerKeys/CheckUnmatched
+    // Confirms that a Found track's title-and-artist match is the right song. Unlike Dismiss, the
+    // drain reopens it if a later lookup finds nothing.
     [HttpPost]
     [ValidateAntiForgeryToken]
     [Authorize(Roles = AdminRole)]
-    public async Task<ActionResult> DismissUnmatched(int id)
+    public async Task<ActionResult> CheckUnmatched(int id, string show = null)
     {
-        var (track, stale) = await PendingTrack(id);
+        var (track, stale) = await OpenTrack(id, show);
         if (track == null)
         {
             return stale;
         }
 
-        Resolve(track, PartnerUnmatchedStatus.Dismissed, null);
-        _ = await Database.Context.SaveChangesAsync();
-        return UnmatchedBack($"Dismissed {track.Title ?? track.TrackKey}.");
+        if (track.Status != PartnerUnmatchedStatus.Found)
+        {
+            return UnmatchedBack(show, error: $"{track.Title ?? track.TrackKey} isn't a title-and-artist match; nothing changed.");
+        }
+
+        var candidate = track.Candidates.Count > 0 ? track.Candidates[0] : (Guid?)null;
+        return await SaveResolution(track, PartnerUnmatchedStatus.Checked, candidate, show,
+            $"Marked the match for {track.Title ?? track.TrackKey} as checked.");
+    }
+
+    //
+    // POST: /PartnerKeys/DismissUnmatched
+    // Final: not a song we want. A Found track whose match is right is checked instead.
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    [Authorize(Roles = AdminRole)]
+    public async Task<ActionResult> DismissUnmatched(int id, string show = null)
+    {
+        var (track, stale) = await OpenTrack(id, show);
+        if (track == null)
+        {
+            return stale;
+        }
+
+        return await SaveResolution(track, PartnerUnmatchedStatus.Dismissed, null, show,
+            $"Dismissed {track.Title ?? track.TrackKey}.");
     }
 
     // The track, or the response for one that's gone or already resolved (a double submit, or a
-    // stale tab after another admin acted), so an action never runs twice
-    private async Task<(PartnerUnmatchedTrack Track, ActionResult Stale)> PendingTrack(int id)
+    // stale tab after another admin acted), so an action never runs twice. Found is still open.
+    private async Task<(PartnerUnmatchedTrack Track, ActionResult Stale)> OpenTrack(int id, string show)
     {
         var track = await Database.Context.PartnerUnmatchedTracks.FindAsync(id);
         if (track == null)
@@ -415,11 +448,47 @@ public class PartnerKeysController(
             return (null, NotFound());
         }
 
-        return track.Status == PartnerUnmatchedStatus.Pending
-            ? (track, null)
-            : (null, UnmatchedBack(error:
-                $"{track.Title ?? track.TrackKey} was already marked {track.Status} by {track.ResolvedBy}; nothing changed."));
+        return track.IsOpen ? (track, null) : (null, AlreadyResolved(track, show));
     }
+
+    private RedirectToActionResult AlreadyResolved(PartnerUnmatchedTrack track, string show) =>
+        UnmatchedBack(show, error:
+            $"{track.Title ?? track.TrackKey} was already marked {track.Status} by {track.ResolvedBy}; nothing changed.");
+
+    // Status is a concurrency token, so a save fails if the drain or another admin changed it since
+    // the track was read. The drain only moves an open track between Pending and Found, which
+    // doesn't change the admin's decision, so that's applied again; another admin's resolution stands.
+    private async Task<ActionResult> SaveResolution(PartnerUnmatchedTrack track, PartnerUnmatchedStatus status,
+        Guid? songId, string show, string message)
+    {
+        Resolve(track, status, songId);
+        try
+        {
+            _ = await Database.Context.SaveChangesAsync();
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            var entry = Database.Context.Entry(track);
+            await entry.ReloadAsync();
+            if (entry.State == EntityState.Detached)
+            {
+                return NotFound();
+            }
+
+            if (!track.IsOpen)
+            {
+                return AlreadyResolved(track, show);
+            }
+
+            Resolve(track, status, songId);
+            _ = await Database.Context.SaveChangesAsync();
+        }
+
+        return UnmatchedBack(show, message);
+    }
+
+    private static string UnmatchedView(string show) =>
+        show is PartnerUnmatchedModel.Found or PartnerUnmatchedModel.All ? show : PartnerUnmatchedModel.Pending;
 
     // The page drains a few batches; the background drain catches up on anything larger
     private const int UnmatchedPageBatches = 5;
@@ -453,8 +522,13 @@ public class PartnerKeysController(
         track.ResolvedAt = DateTimeOffset.UtcNow;
     }
 
-    private RedirectToActionResult UnmatchedBack(string message = null, string error = null) =>
-        RedirectToAction(nameof(Unmatched), new { message, error });
+    // Back to the view the admin acted from; the default view needs no parameter
+    private RedirectToActionResult UnmatchedBack(string show, string message = null, string error = null)
+    {
+        var view = UnmatchedView(show);
+        return RedirectToAction(nameof(Unmatched),
+            new { show = view == PartnerUnmatchedModel.Pending ? null : view, message, error });
+    }
 
     private async Task<bool> CanManage(string clientId)
     {

@@ -113,10 +113,16 @@ public class PartnerUnmatchedDrain(
         PartnerDrainResult result;
         try
         {
-            result = message.Match == "ambiguous"
-                ? new PartnerDrainResult(1, 0, await RecordPairs(message), 0, 0)
-                : new PartnerDrainResult(1, await RecordTrack(message), 0, 0, 0);
-            _ = await Context.SaveChangesAsync(cancellationToken);
+            try
+            {
+                result = await Record(message, cancellationToken);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                // An admin resolved the track after it was read: read it again, so their status stands
+                Context.ChangeTracker.Clear();
+                result = await Record(message, cancellationToken);
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
@@ -152,6 +158,15 @@ public class PartnerUnmatchedDrain(
         // Saved: the message is done from here, even if deleting it fails
         _ = await TryDelete(queue, received);
         return (result, false);
+    }
+
+    private async Task<PartnerDrainResult> Record(UnmatchedMessage message, CancellationToken cancellationToken)
+    {
+        var result = message.Match == "ambiguous"
+            ? new PartnerDrainResult(1, 0, await RecordPairs(message), 0, 0)
+            : new PartnerDrainResult(1, await RecordTrack(message), 0, 0, 0);
+        _ = await Context.SaveChangesAsync(cancellationToken);
+        return result;
     }
 
     private async Task<PartnerDrainResult> Drop(IPartnerUnmatchedQueue queue, ReceivedUnmatched received) =>
@@ -244,6 +259,22 @@ public class PartnerUnmatchedDrain(
             row.Artist = Cut(message.Artist, 300) ?? row.Artist;
             row.DurationSeconds = message.DurationSeconds ?? row.DurationSeconds;
             row.CandidateSongIds = Cut(string.Join(",", (message.Candidates ?? []).Select(c => c.SongId)), 200);
+        }
+
+        // Until an admin resolves it, the latest lookup decides whether there's anything to do: a
+        // fuzzy match with no Apple Music or Spotify id has nothing to attach. A checked match
+        // that now finds nothing is open again
+        if (row.IsOpen)
+        {
+            row.Status = row.Match == "fuzzy" && !row.HasTrackId
+                ? PartnerUnmatchedStatus.Found
+                : PartnerUnmatchedStatus.Pending;
+        }
+        else if (row.Status == PartnerUnmatchedStatus.Checked && row.Match == "none")
+        {
+            row.Status = PartnerUnmatchedStatus.Pending;
+            row.ResolvedBy = null;
+            row.ResolvedAt = null;
         }
 
         return 1;

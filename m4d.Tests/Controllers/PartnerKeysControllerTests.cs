@@ -31,13 +31,15 @@ public class PartnerKeysControllerTests
 {
     private sealed record Setup(
         PartnerKeysController Controller, UserManager<ApplicationUser> Users,
-        RoleManager<IdentityRole> Roles, ApplicationUser Developer, DanceMusicContext Context);
+        RoleManager<IdentityRole> Roles, ApplicationUser Developer, DanceMusicContext Context,
+        DbContextOptions<DanceMusicContext> Options);
 
     private static async Task<Setup> Create()
     {
-        var context = new DanceMusicContext(new DbContextOptionsBuilder<DanceMusicContext>()
+        var options = new DbContextOptionsBuilder<DanceMusicContext>()
             .UseInMemoryDatabase($"partner-keys-controller-{Guid.NewGuid()}")
-            .Options);
+            .Options;
+        var context = new DanceMusicContext(options);
         var normalizer = new UpperInvariantLookupNormalizer();
         var users = new UserManager<ApplicationUser>(
             new UserStore<ApplicationUser>(context), Options.Create(new IdentityOptions()),
@@ -64,7 +66,7 @@ public class PartnerKeysControllerTests
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
         };
 
-        return new Setup(controller, users, roles, developer, context);
+        return new Setup(controller, users, roles, developer, context, options);
     }
 
     private static string RouteValue(ActionResult result, string key) =>
@@ -157,7 +159,8 @@ public class PartnerKeysControllerTests
         var track = new PartnerUnmatchedTrack
         {
             TrackKey = "I:123", AppleMusicId = "123", Title = "Blue Bayou", Requests = 1, Status = status,
-            ResolvedBy = status == PartnerUnmatchedStatus.Pending ? null : "other-admin",
+            ResolvedBy = status is PartnerUnmatchedStatus.Pending or PartnerUnmatchedStatus.Found ? null : "other-admin",
+            CandidateSongIds = "00000000-0000-0000-0000-00000000000a",
         };
         _ = context.PartnerUnmatchedTracks.Add(track);
         _ = await context.SaveChangesAsync();
@@ -165,11 +168,14 @@ public class PartnerKeysControllerTests
     }
 
     [TestMethod]
-    public async Task DismissUnmatched_ResolvesAPendingTrack()
+    [DataRow(PartnerUnmatchedStatus.Pending)]
+    [DataRow(PartnerUnmatchedStatus.Found)]
+    public async Task DismissUnmatched_ResolvesAnOpenTrack(PartnerUnmatchedStatus status)
     {
+        // A Found track is dismissed once its match has been checked
         var setup = await Create();
         SignIn(setup.Controller, DanceMusicCoreService.SiteAdminRole);
-        var track = await AddTrack(setup.Context);
+        var track = await AddTrack(setup.Context, status);
 
         var result = await setup.Controller.DismissUnmatched(track.Id);
 
@@ -179,8 +185,91 @@ public class PartnerKeysControllerTests
     }
 
     [TestMethod]
+    public async Task UnmatchedActions_ReturnToTheViewActedFrom()
+    {
+        var setup = await Create();
+        SignIn(setup.Controller, DanceMusicCoreService.SiteAdminRole);
+        var track = await AddTrack(setup.Context, PartnerUnmatchedStatus.Found);
+
+        var result = await setup.Controller.DismissUnmatched(track.Id, "found");
+
+        Assert.AreEqual("found", RouteValue(result, "show"));
+        // An unknown view is the default one, which needs no parameter
+        Assert.IsNull(RouteValue(await setup.Controller.DismissUnmatched(track.Id, "bogus"), "show"));
+    }
+
+    [TestMethod]
+    public async Task CheckUnmatched_ConfirmsAFoundMatch()
+    {
+        var setup = await Create();
+        SignIn(setup.Controller, DanceMusicCoreService.SiteAdminRole);
+        var track = await AddTrack(setup.Context, PartnerUnmatchedStatus.Found);
+
+        var result = await setup.Controller.CheckUnmatched(track.Id, "found");
+
+        Assert.IsNull(RouteValue(result, "error"));
+        Assert.AreEqual(PartnerUnmatchedStatus.Checked, track.Status);
+        Assert.AreEqual(Guid.Parse("00000000-0000-0000-0000-00000000000a"), track.SongId);
+        Assert.AreEqual("someone", track.ResolvedBy);
+    }
+
+    [TestMethod]
+    public async Task CheckUnmatched_RefusesAPendingTrack()
+    {
+        var setup = await Create();
+        SignIn(setup.Controller, DanceMusicCoreService.SiteAdminRole);
+        var track = await AddTrack(setup.Context);
+
+        StringAssert.Contains(RouteValue(await setup.Controller.CheckUnmatched(track.Id), "error"), "nothing changed");
+        Assert.AreEqual(PartnerUnmatchedStatus.Pending, track.Status);
+    }
+
+    // The drain changes the track's status in its own context after the action read it
+    private static async Task ChangeStatusElsewhere(Setup setup, int id, PartnerUnmatchedStatus status)
+    {
+        await using var other = new DanceMusicContext(setup.Options);
+        var row = await other.PartnerUnmatchedTracks.FindAsync(id);
+        row.Status = status;
+        row.ResolvedBy = status == PartnerUnmatchedStatus.Dismissed ? "other-admin" : null;
+        _ = await other.SaveChangesAsync();
+    }
+
+    [TestMethod]
+    public async Task DismissUnmatched_StillAppliesAfterTheDrainMovedTheTrack()
+    {
+        // Read as Pending; the drain makes it Found before the save. The admin's decision stands
+        var setup = await Create();
+        SignIn(setup.Controller, DanceMusicCoreService.SiteAdminRole);
+        var track = await AddTrack(setup.Context);
+        await ChangeStatusElsewhere(setup, track.Id, PartnerUnmatchedStatus.Found);
+
+        var result = await setup.Controller.DismissUnmatched(track.Id);
+
+        Assert.IsNull(RouteValue(result, "error"));
+        await using var check = new DanceMusicContext(setup.Options);
+        Assert.AreEqual(PartnerUnmatchedStatus.Dismissed, (await check.PartnerUnmatchedTracks.FindAsync(track.Id)).Status);
+    }
+
+    [TestMethod]
+    public async Task CheckUnmatched_LeavesAnotherAdminsResolutionAlone()
+    {
+        // Read as Found; another admin dismisses it before the save
+        var setup = await Create();
+        SignIn(setup.Controller, DanceMusicCoreService.SiteAdminRole);
+        var track = await AddTrack(setup.Context, PartnerUnmatchedStatus.Found);
+        await ChangeStatusElsewhere(setup, track.Id, PartnerUnmatchedStatus.Dismissed);
+
+        var result = await setup.Controller.CheckUnmatched(track.Id);
+
+        StringAssert.Contains(RouteValue(result, "error"), "already marked Dismissed");
+        await using var check = new DanceMusicContext(setup.Options);
+        Assert.AreEqual(PartnerUnmatchedStatus.Dismissed, (await check.PartnerUnmatchedTracks.FindAsync(track.Id)).Status);
+    }
+
+    [TestMethod]
     [DataRow(PartnerUnmatchedStatus.Attached)]
     [DataRow(PartnerUnmatchedStatus.Dismissed)]
+    [DataRow(PartnerUnmatchedStatus.Checked)]
     public async Task UnmatchedActions_LeaveAResolvedTrackAlone(PartnerUnmatchedStatus status)
     {
         // A double submit, or a stale tab after another admin acted
@@ -191,6 +280,7 @@ public class PartnerKeysControllerTests
         foreach (var result in new[]
                  {
                      await setup.Controller.DismissUnmatched(track.Id),
+                     await setup.Controller.CheckUnmatched(track.Id),
                      await setup.Controller.MarkUnmatchedAdded(track.Id),
                      await setup.Controller.AttachUnmatched(track.Id, Guid.NewGuid().ToString()),
                  })

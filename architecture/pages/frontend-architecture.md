@@ -363,6 +363,13 @@ also fills `window.danceDatabaseJson` and `window.tagDatabaseJson` from the chec
 - 2026-12-03: an antiforgery `400` carries `X-Antiforgery-Failed`, and `axiosXsrf` fetches a new
   token and retries once. On 2026-12-01 a visitor whose session cookie had gone kept failing on
   live search for 9 minutes with a kept token that was still under an hour old.
+- 2026-12-06: the antiforgery cookie lasts a year instead of a day. Antiforgery sets the cookie
+  only when it mints a new token, so it never renewed, and expired 24 hours after it was set
+  however active the visitor was; a plain `<form>` post from a page loaded before that moment
+  got a bare `400` (an admin's Dismiss on `/PartnerKeys/Unmatched`). Plain form posts have no
+  retry, so the lifetime is what protects them. `AntiforgeryFailureHeaderFilter` also logs every
+  `[ValidateAntiForgeryToken]` rejection now: a Warning when the user is signed in or the request
+  carried the cookie, Information for an anonymous post with no cookie (bots).
 
 ## Related
 

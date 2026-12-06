@@ -17,6 +17,13 @@
     song, the next lookup is an exact match.
 </p>
 <p>
+    A fuzzy lookup with no Apple Music or Spotify id has nothing to attach, so it's listed under
+    <strong>found by title</strong> instead of pending, still counted as demand. Check that the
+    most requested ones found the right song, and mark each <strong>match checked</strong>; if a
+    later lookup finds nothing, it's pending again. <strong>Dismiss</strong> is final: use it for
+    a track that isn't a song we want.
+</p>
+<p>
     Lookups whose ids pointed at <em>different</em> songs (<strong>ambiguous</strong>) go to
     @Html.ActionLink("Shared Song Ids", "Index", "SharedIds") instead, with the source
     <code>Partner API (client)</code>: @Model.PendingPairs pending.
@@ -41,17 +48,20 @@
     <div class="alert alert-danger">@Model.Error</div>
 }
 
-<p>
-    @Model.PendingCount pending.
-    @if (Model.ShowAll)
-    {
-        @Html.ActionLink("Show pending only", "Unmatched", "PartnerKeys")
-    }
-    else
-    {
-        @Html.ActionLink("Show resolved too", "Unmatched", "PartnerKeys", new { all = true })
-    }
-</p>
+<ul class="nav nav-pills mb-3">
+    <li class="nav-item">
+        <a class="nav-link @(Model.Show == PartnerUnmatchedModel.Pending ? "active" : "")"
+           href="@Url.Action("Unmatched", "PartnerKeys")">Pending (@Model.PendingCount)</a>
+    </li>
+    <li class="nav-item">
+        <a class="nav-link @(Model.Show == PartnerUnmatchedModel.Found ? "active" : "")"
+           href="@Url.Action("Unmatched", "PartnerKeys", new { show = PartnerUnmatchedModel.Found })">Found by title (@Model.FoundCount)</a>
+    </li>
+    <li class="nav-item">
+        <a class="nav-link @(Model.Show == PartnerUnmatchedModel.All ? "active" : "")"
+           href="@Url.Action("Unmatched", "PartnerKeys", new { show = PartnerUnmatchedModel.All })">All</a>
+    </li>
+</ul>
 
 <div class="table-responsive">
     <table class="table table-sm align-top">
@@ -109,11 +119,12 @@
                                     <a href="/song/details?id=@song.SongId" target="_blank" rel="noopener">@song.Title</a>
                                     <span>by @song.Artist</span>
                                     <span class="text-muted">(@Length(song.Length))</span>
-                                    @if (track.Status == PartnerUnmatchedStatus.Pending && track.HasTrackId)
+                                    @if (track.IsOpen && track.HasTrackId)
                                     {
                                         @using (Html.BeginForm("AttachUnmatched", "PartnerKeys", FormMethod.Post, new { style = "display:inline" }))
                                         {
                                             @Html.AntiForgeryToken()
+                                            <input type="hidden" name="show" value="@Model.Show" />
                                             <input type="hidden" name="id" value="@track.Id" />
                                             <input type="hidden" name="songId" value="@song.SongId" />
                                             <button type="submit" class="btn btn-link btn-sm p-0 ms-1">attach ids</button>
@@ -128,7 +139,7 @@
                         }
                     </td>
                     <td class="small">
-                        @if (track.Status != PartnerUnmatchedStatus.Pending)
+                        @if (!track.IsOpen)
                         {
                             <span class="badge bg-secondary">@track.Status</span>
                             <div class="text-muted">@track.ResolvedBy, @track.ResolvedAt?.UtcDateTime.ToString("MMM d")</div>
@@ -144,6 +155,7 @@
                                 @using (Html.BeginForm("AttachUnmatched", "PartnerKeys", FormMethod.Post, new { @class = "d-flex gap-1 mb-1" }))
                                 {
                                     @Html.AntiForgeryToken()
+                                    <input type="hidden" name="show" value="@Model.Show" />
                                     <input type="hidden" name="id" value="@track.Id" />
                                     <label class="visually-hidden" for="song-@track.Id">Song id</label>
                                     <input class="form-control form-control-sm" id="song-@track.Id" name="songId" placeholder="Song id" required style="width: 10rem" />
@@ -154,10 +166,22 @@
                                     @using (Html.BeginForm("MarkUnmatchedAdded", "PartnerKeys", FormMethod.Post, new { style = "display:inline" }))
                                     {
                                         @Html.AntiForgeryToken()
+                                        <input type="hidden" name="show" value="@Model.Show" />
                                         <input type="hidden" name="id" value="@track.Id" />
                                         <button type="submit" class="btn btn-link btn-sm p-0 ms-2">mark added</button>
                                     }
                                 </div>
+                            }
+                            else if (track.Status == PartnerUnmatchedStatus.Found)
+                            {
+                                <div class="text-muted mb-1">Found by title and artist: nothing to attach.</div>
+                                @using (Html.BeginForm("CheckUnmatched", "PartnerKeys", FormMethod.Post, new { style = "display:inline" }))
+                                {
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="show" value="@Model.Show" />
+                                    <input type="hidden" name="id" value="@track.Id" />
+                                    <button type="submit" class="btn btn-sm btn-outline-primary me-1">Match checked</button>
+                                }
                             }
                             else
                             {
@@ -168,6 +192,7 @@
                             @using (Html.BeginForm("DismissUnmatched", "PartnerKeys", FormMethod.Post, new { style = "display:inline" }))
                             {
                                 @Html.AntiForgeryToken()
+                                <input type="hidden" name="show" value="@Model.Show" />
                                 <input type="hidden" name="id" value="@track.Id" />
                                 <button type="submit" class="btn btn-sm btn-outline-secondary">Dismiss</button>
                             }

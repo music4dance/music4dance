@@ -13,6 +13,11 @@ public class PartnerKeysModel
 /// <summary>The partner unmatched-track review page.</summary>
 public class PartnerUnmatchedModel
 {
+    // The page's views (?show=): pending tracks, tracks found with nothing to attach, or every one
+    public const string Pending = "pending";
+    public const string Found = "found";
+    public const string All = "all";
+
     public IReadOnlyList<PartnerUnmatchedTrack> Tracks { get; init; } = [];
 
     // Candidate songs by id, for the tracks above; a song that's gone isn't here
@@ -20,10 +25,14 @@ public class PartnerUnmatchedModel
 
     public int PendingCount { get; init; }
 
+    // Found by title and artist with nothing to attach (PartnerUnmatchedStatus.Found)
+    public int FoundCount { get; init; }
+
     // Shared-id pairs that came from ambiguous partner lookups and are still pending
     public int PendingPairs { get; init; }
 
-    public bool ShowAll { get; init; }
+    // Which tracks the page lists: Pending, Found or All above
+    public string Show { get; init; } = PartnerUnmatchedModel.Pending;
 
     /// <summary>False when PartnerApi:UnmatchedQueueUri isn't set, so nothing arrives.</summary>
     public bool Connected { get; init; }
