@@ -25,6 +25,10 @@ stdout) is in `architecture/observability/logging-and-diagnostics.md`. The
 Read that table before you investigate anything, so you don't re-derive a known
 cause.
 
+**Morning triage without downloading.** To run this skill and the other log skill together
+on the logs the Mac mini's 06:00 job already fetched (no `az`, no prompts), use the
+`triage-logs` skill instead.
+
 ## Step 1: Azure access
 
 ```powershell

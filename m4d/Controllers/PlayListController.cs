@@ -853,6 +853,9 @@ public class PlayListController(
         // a 404 anywhere else is an ordinary failure
         catch (Exception e) when (e is not PlaylistNotFoundException)
         {
+            // The batch summary keeps only the message; log the exception so the stack trace
+            // reaches the production logs
+            Logger.LogWarning(e, "UpdateSongsFromSpotify {PlaylistId} failed", playlist.Id);
             return PlaylistUpdateResult.Failure($"UpdateSongsFromSpotify {playlist.Id}: Failed={e.Message}");
         }
     }

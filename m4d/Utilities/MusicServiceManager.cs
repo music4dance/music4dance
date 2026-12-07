@@ -837,7 +837,10 @@ public class MusicServiceManager(IConfiguration configuration)
             tracks = t;
         }
 
-        if (tracks == null || tracks.Count == 0)
+        // With an oldTrackList the caller only wants the new tracks, so none is an answer (nothing
+        // new), not a failure: return the playlist with no tracks. Returning null here made the
+        // daily SongsFromSpotify batch report every unchanged playlist as "Unable to load playlist".
+        if (tracks == null || (tracks.Count == 0 && oldTrackList == null))
         {
             return null;
         }

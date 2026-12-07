@@ -2,11 +2,11 @@
 
 **Type:** Runbook
 **Status:** Current (set up 2026-12-05 on the Mac mini; the launchd agent is installed once the steps below are done)
-**Last verified:** 2026-12-05
+**Last verified:** 2026-12-07
 **Code:** `.claude/skills/analyze-traffic/daily_traffic_job.py`, `.claude/skills/analyze-traffic/traffic_digest.py`, `.claude/skills/analyze-traffic/traffic_mail.py`, `.claude/skills/analyze-traffic/mac-mini/install.sh`
 
-Every morning at about 06:00 the Mac mini downloads the last day of production request logs,
-summarizes the previous UTC day, compares it with the 14 days before, and emails the admins.
+Every morning at about 06:00 the Mac mini downloads the last day of production request logs
+(and the app log's warnings and errors, for the morning triage below), summarizes the previous UTC day, compares it with the 14 days before, and emails the admins.
 The email is `[m4d traffic] INCIDENT` when something is new or abnormal, and a plain
 `[m4d traffic] daily` on Mondays otherwise. Design and thresholds: [site-monitoring-and-alerting § 3](../plans/site-monitoring-and-alerting.md#3-daily-traffic-digest-on-the-mac-mini-phase-2).
 
@@ -14,7 +14,7 @@ The email is `[m4d traffic] INCIDENT` when something is new or abnormal, and a p
 
 | Path | What |
 | --- | --- |
-| `local/logs/requests/`, `local/logs/http/` | Downloaded logs (gitignored; kept by `fetch_logs.py`) |
+| `local/logs/requests/`, `local/logs/http/`, `local/logs/msc4dnc/LogFiles/Application/` | Downloaded logs (gitignored; kept by `fetch_logs.py`) |
 | `local/logs/reports/traffic-<date>.md` | The full daily report (the analyzer's Markdown) |
 | `local/logs/reports/traffic-<date>.json` | The counts the digest compares (no IPs, no query strings) |
 | `local/logs/reports/digest-<date>.txt` | The email as it was built, whether or not it was sent |
@@ -119,8 +119,33 @@ Work through these in order. Steps 1 to 3 need the owner; the rest is scripted.
 The Mac mini must be awake at 06:00 to send on time. launchd runs a missed job when the Mac
 wakes, so a sleeping machine delays the email rather than skipping it.
 
+## Morning triage from a remote session
+
+The job leaves every source on disk: the request log, the platform HTTP log, and the app log
+(warnings and errors, `fetch_logs.py app-log --days 2`, read with the job's service principal).
+So a Claude Code session on the Mac mini can triage them without signing in to Azure:
+
+- **Ask for it:** "triage this morning's logs" (or `/triage-logs`). The `triage-logs` skill runs
+  the analyze-logs and analyze-traffic passes on what's on disk, never downloads, reports
+  mitigations for both, and opens one PR for any fixes or doc updates.
+- **No prompts:** `.claude/settings.local.json` on the Mac mini (gitignored) sets
+  `"permissions": {"defaultMode": "auto"}`, so sessions started in the repo begin in auto mode.
+  Start the detached session from the repo root (`claude`, or `claude --permission-mode auto`
+  explicitly). A session that was already running keeps its mode: restart it, or press
+  Shift+Tab to cycle to auto. The first time, Claude Code asks once to opt in to auto mode;
+  accept it at the terminal. The committed `.claude/settings.json` also allows the skills'
+  scripts, the git and `gh pr` commands a triage needs, builds and tests, and read-only `az`
+  queries, and it denies force pushes, pushes to `main`, and writes to App Configuration and
+  app settings.
+- If the job didn't run (no digest that morning), the triage says so. Fetch with the commands in
+  the analyze skills, or run the job by hand (above).
+
 ## Changing it
 
+- A slow minute only flags (INCIDENT) above 30 s p95, and a group's page jump only when the
+  group also cost a server-minute; below that each is a `Note:` line. Azure Search pauses
+  twice a day put a 5 to 20 s minute in almost every day, and scanner bursts are thousands of
+  404s at no cost, so until 2026-12-07 every digest was an INCIDENT.
 - Thresholds and flags live in `traffic_digest.py` (`check()`); the plan's table is the
   starting point, and the first weeks of digests are how they get tuned. Each flag's suggested
   next step is written beside it in `check()`, so change the two together.

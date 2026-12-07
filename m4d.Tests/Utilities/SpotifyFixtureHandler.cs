@@ -23,6 +23,7 @@ internal sealed class SpotifyFixtureHandler : HttpMessageHandler
     public const string TrackId = "11dFghVXANMlKmJXsNCbNl";
     public const string AlbumId = "0tGPJ0bkWOUmH7MEOR77qc";
     public const string ArtistId = "6sFIWsNpZYqfjUpaCgueju";
+    public const string PlaylistId = "37i9fixturePlaylist0001";
 
     /// <summary>The track's length in seconds, as ParseTrackResults rounds duration_ms.</summary>
     public const int TrackSeconds = 208;
@@ -44,6 +45,7 @@ internal sealed class SpotifyFixtureHandler : HttpMessageHandler
             ("api.spotify.com", "audio-features", not null) => AudioFeaturesJson,
             ("api.spotify.com", "albums", AlbumId) => AlbumJson,
             ("api.spotify.com", "artists", ArtistId) => ArtistJson,
+            ("api.spotify.com", "playlists", PlaylistId) => PlaylistJson,
             _ => null,
         };
 
@@ -145,6 +147,26 @@ internal sealed class SpotifyFixtureHandler : HttpMessageHandler
             "href": "https://api.spotify.com/v1/search",
             "items": [ {{TrackJson}} ],
             "limit": 20,
+            "next": null,
+            "offset": 0,
+            "previous": null,
+            "total": 1
+          }
+        }
+        """;
+
+    // A one-track playlist in the shape GET /v1/playlists/{id} returns it (trimmed): the items wrap
+    // the track, under "tracks"
+    private static readonly string PlaylistJson = $$"""
+        {
+          "id": "{{PlaylistId}}",
+          "name": "Fixture Playlist",
+          "description": "A playlist with one track",
+          "owner": { "id": "fixture-owner", "display_name": "Fixture Owner" },
+          "tracks": {
+            "href": "https://api.spotify.com/v1/playlists/{{PlaylistId}}/tracks",
+            "items": [ { "added_at": "2026-12-01T00:00:00Z", "track": {{TrackJson}} } ],
+            "limit": 100,
             "next": null,
             "offset": 0,
             "previous": null,

@@ -34,7 +34,11 @@ ERROR_MIN = 10            # ... and at least this many, so a quiet baseline of 0
 PEOPLE_FLOOR = 0.5        # people page views below this fraction of the median
 PAGE_P95_MS = 1000
 VERIFIED_GROUPS = {"platform", "search", "ai", "seo", "social"}
-MINUTE_P95_MS = 3000
+MINUTE_P95_MS = 3000      # a minute slower than this is reported ...
+MINUTE_FLAG_MS = 30_000   # ... but only flagged above this. Azure Search pauses for a few seconds
+                          # about every 12 hours (the runbook's `took Ns` row), which puts a
+                          # 5-20 s minute in almost every day; the scraper waves that hurt reached
+                          # 60-100 s and came with 5xx (flagged on their own)
 # Known, self-paced callers (agent, group) left out of the new-agent and group checks: their
 # runs are expected and cheap, but they land in small groups whose medians are near zero.
 # Names are analyze_http_logs.py's FAMILIES names. They still appear in the email's tables.
@@ -137,8 +141,14 @@ def check(today, prior):
             now = group_without_polite(today, g, field)
             med = median([group_without_polite(s, g, field) for s in prior])
             if med and now > GROUP_RATIO * med and now - med >= GROUP_MIN[field]:
-                flag(f"{g}: {label} {now:,} is {now / med:.1f}x the 14-day median "
-                     f"({med:,.0f})",
+                text = f"{g}: {label} {now:,} is {now / med:.1f}x the 14-day median ({med:,.0f})"
+                # More pages that cost the server almost nothing (a scanner's burst of 404s, a
+                # crawler's 308s) are worth a line, not an incident
+                if field == "pages" and group_without_polite(today, g, "server_ms") < GROUP_MIN["server_ms"]:
+                    notes.append(f"{text}, but only {fmt_ms(group_without_polite(today, g, 'server_ms'))} "
+                                 "of server time")
+                    continue
+                flag(text,
                      "A group's pages or server time jumped: see \"Page paths by group\" and the hourly table in "
                      f"{report} for which paths and hours. If it's a crawler, tighten its throttle. If it's "
                      "people, check referrers.")
@@ -150,9 +160,12 @@ def check(today, prior):
              f"Page p95 is high for the day: see \"Slowest page paths\" in {report}. Then run analyze-logs "
              "for the same day and look for exceptions or slow database calls.")
     worst = today.get("worst_minute")
-    if worst and worst["p95_ms"] > MINUTE_P95_MS:
+    if worst and MINUTE_P95_MS < worst["p95_ms"] <= MINUTE_FLAG_MS:
+        notes.append(f"Worst minute {worst['minute']}: page p95 {worst['p95_ms']:,} ms over "
+                     f"{worst['pages']:,} pages (usually a Search pause; flagged over {MINUTE_FLAG_MS:,} ms)")
+    elif worst and worst["p95_ms"] > MINUTE_FLAG_MS:
         flag(f"Worst minute {worst['minute']}: page p95 {worst['p95_ms']:,} ms over "
-             f"{worst['pages']:,} pages (over {MINUTE_P95_MS:,} ms)",
+             f"{worst['pages']:,} pages (over {MINUTE_FLAG_MS:,} ms)",
              f"Slow minute {worst['minute']} UTC: run analyze-logs for that minute (the app request log and "
              "the App Service log for the same time) to see whether it's exceptions, timeouts, or a burst "
              "of traffic on the same paths.")
