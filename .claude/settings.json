@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Bash(python -I .claude/skills/*)",
+      "Bash(python3 -I .claude/skills/*)",
+      "Bash(local/traffic-venv/bin/python3 -I .claude/skills/*)",
+      "Bash(git status*)",
+      "Bash(git diff*)",
+      "Bash(git log*)",
+      "Bash(git show*)",
+      "Bash(git fetch*)",
+      "Bash(git branch --show-current)",
+      "Bash(git branch --list*)",
+      "Bash(git checkout -b *)",
+      "Bash(git switch -c *)",
+      "Bash(git add *)",
+      "Bash(git commit *)",
+      "Bash(git push -u origin *)",
+      "Bash(gh pr create *)",
+      "Bash(gh pr view *)",
+      "Bash(gh pr checks *)",
+      "Bash(gh run list*)",
+      "Bash(gh run view *)",
+      "Bash(dotnet build *)",
+      "Bash(dotnet test m4d.Tests/m4d.Tests.csproj *)",
+      "Bash(dotnet test m4dModels.Tests/m4dModels.Tests.csproj *)",
+      "Bash(dotnet test DanceTests/DanceLibrary.Tests.csproj *)",
+      "Bash(dotnet test m4d-api.Tests/m4d-api.Tests.csproj *)",
+      "Bash(az account show*)",
+      "Bash(az appconfig kv list *)",
+      "Bash(az appconfig kv show *)",
+      "Bash(az webapp show *)",
+      "Bash(az storage blob list *)"
+    ],
+    "deny": [
+      "Bash(git push --force*)",
+      "Bash(git push -f*)",
+      "Bash(git push * --force*)",
+      "Bash(git push * -f*)",
+      "Bash(git push * main*)",
+      "Bash(git push *:main*)",
+      "Bash(git push *+main*)",
+      "Bash(git push *:refs/heads/main*)",
+      "Bash(az appconfig kv set *)",
+      "Bash(az appconfig kv delete *)",
+      "Bash(az webapp config *)",
+      "Bash(dotnet test *SelfCrawler*)"
+    ]
+  }
+}

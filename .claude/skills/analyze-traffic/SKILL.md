@@ -33,6 +33,10 @@ exceptions use the `analyze-logs` skill instead. Both skills use the same fetche
 `.claude/skills/analyze-logs/fetch_logs.py`, and the same tree, so a download made
 for one is reused by the other.
 
+**Morning triage without downloading.** To run this skill and the other log skill together
+on the logs the Mac mini's 06:00 job already fetched (no `az`, no prompts), use the
+`triage-logs` skill instead.
+
 ## Step 1: Azure access
 
 ```bash

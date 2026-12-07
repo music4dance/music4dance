@@ -765,6 +765,9 @@ public class MusicServiceManager(IConfiguration configuration)
 
     internal ConcurrentDictionary<string, Lazy<Task<ServiceTrack>>> TrackCache { get; init; } = s_sharedTrackCache;
 
+    private static bool AllTracksKnown(int? totalTracks, IEnumerable<string> oldTrackList) =>
+        oldTrackList != null && totalTracks is > 0 && totalTracks.Value <= oldTrackList.Count();
+
     public async Task<GenericPlaylist> LookupPlaylist(MusicService service, string url,
         IEnumerable<string> oldTrackList = null, IPrincipal principal = null,
         int? maxTracks = null)
@@ -837,7 +840,13 @@ public class MusicServiceManager(IConfiguration configuration)
             tracks = t;
         }
 
-        if (tracks == null || tracks.Count == 0)
+        // With an oldTrackList the caller only wants the new tracks, so none can be an answer
+        // (nothing new) rather than a failure: return the playlist with no tracks. Returning null
+        // made the daily SongsFromSpotify batch report every unchanged playlist as "Unable to load
+        // playlist". Only when the service's own count says every track is one already known,
+        // though: no items from a playlist that reports more tracks than that (a changed response
+        // shape, a page we couldn't read) is still a failure to load.
+        if (tracks == null || (tracks.Count == 0 && !AllTracksKnown(totalTracks, oldTrackList)))
         {
             return null;
         }

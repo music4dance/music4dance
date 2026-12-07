@@ -295,6 +295,32 @@ Without it, 1.0 server-hours (0.9 on 11-29/30). One `500`, that same request.
 - Bingbot fetched ~550 `/UsageLog` and `/UsageLog/IdLog?usageId=…` URLs a day with no
   referrer, each a `302` to the login page; robots.txt now disallows `/UsageLog`.
 
+#### The Shanghai263 farm gone, Meta on top (2026-12-06/07)
+
+2026-12-06 (24 hours) and 12-07 00:00 to 21:25 UTC, from the app request log. 12-06: 70,200
+requests (61,300 pages), **0.6 server-hours**, no 5xx, 303 `429`s. 12-07 so far: 55,100
+requests, 0.5 server-hours. Production still runs the 12-04 19:28 deploy.
+
+- **The WAF rule on 202.46.32.0/19 worked**: the headless group fell from 2,900 pages on 12-05
+  to 800 on 12-06 and 600 on 12-07.
+- **Meta's AI crawler is the costliest agent**: 12,600 requests on 12-06 from 93 addresses,
+  41% of server time (14 minutes), mostly `/song/details` and `/song/album`. The throttle
+  (10 a minute) caught 27 of them: it's steady, not bursty. ShapBot fell to 2,100 requests
+  (151 `429`s). `/song/album` is still 47% of server time (p95 360 ms).
+- **The no-JS residential-proxy crowd is back up**: "Chrome desktop" with no JS from 4,950
+  addresses on 12-06 and 6,750 on 12-07 so far (4.6 server-minutes, 17%), walking
+  `/song/details`, `/song/album` and `/identity/account/*` with no referrer, the `Chrome/145`
+  Mac user agent again in front. Still cheap per page.
+- **Cheap noise that made every digest an INCIDENT**: a Google Cloud scanner sent ~1,700
+  requests in one minute each day (`/.git/HEAD`, `/.config/gcloud`, `wp-content`; all
+  `404`/`308` at 0 ms), and the twice-daily Search pause gave a 15 to 20 s minute (01:35 on
+  12-06, 01:43 on 12-07). The digest now lists both as notes (see the Mac mini runbook).
+- Moz DotBot: 13,700 requests from one address, 11,700 of them `308`s from the apex to `www`
+  (0.3 server-minutes). A Cloudflare redirect rule for the apex would keep them off the origin.
+- Bingbot still fetches ~470 `/UsageLog` URLs a day: the robots.txt `Disallow` from #471
+  (12-05) isn't deployed yet (the live file has no `/UsageLog` line).
+- People: ~1,015 clients and 1,365 page views on 12-06.
+
 ### 1.2 What a public page costs
 
 The sizes below were measured with `curl` against production.
