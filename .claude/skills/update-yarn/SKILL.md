@@ -75,12 +75,22 @@ always require explicit confirmation regardless of argument.
      `package.json`) — these are pinned overrides, likely for compatibility
      with a transitive dependency. Don't bump them without checking why
      they're pinned; ask the user if a bump seems warranted.
-     `minimatch` (`^11.0.5`) and `glob` (`^14.0.3`) are different: they are
-     security overrides (Dependabot alerts 194/196, 2026-11-12) that force
-     eslint, `@typescript-eslint/typescript-estree`, editorconfig and
-     js-beautify past their `^10`/`^13` ranges. Once `yarn why minimatch` and
-     `yarn why glob` show every dependent asking for 11+/14+ on its own,
-     drop the override.
+     `minimatch` (`^11.0.10`) and `glob` (`^14.0.3`) are different: they are
+     security overrides (Dependabot alerts 194/196, 2026-11-12; 242,
+     2026-12-06) that force eslint, `@typescript-eslint/typescript-estree`,
+     editorconfig and js-beautify past their `^10`/`^13` ranges. Once
+     `yarn why minimatch` and `yarn why glob` show every dependent asking for
+     11+/14+ on its own, drop the override.
+     `tar` (`^8.1.3`, here and in `e2e/package.json`) is also a security
+     override (Dependabot alerts 203–243, 2026-12-06). Its only dependent is
+     the `node-gyp` Yarn adds implicitly for `@parcel/watcher` and `fsevents`,
+     which asks for `^7`. It knowingly breaks node-gyp's header *download*
+     (node-gyp pipes into tar 7's stream-returning `extract()`, which tar 8
+     removed). That code never runs in a normal install: `fsevents` ships a
+     prebuilt binary with no install script, and `@parcel/watcher` only
+     builds when `npm_config_build_from_source=true`. Drop the override (in
+     both projects) once `yarn why tar` shows a `node-gyp` that asks for
+     tar 8 on its own (upstream: nodejs/node-gyp#3396).
 
 3. **Apply updates per the scope argument** with `yarn up` (Yarn Berry's
    upgrade command), one package (or a related group) at a time so failures
