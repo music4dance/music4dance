@@ -134,18 +134,20 @@ So a Claude Code session on the Mac mini can triage them without signing in to A
   explicitly). A session that was already running keeps its mode: restart it, or press
   Shift+Tab to cycle to auto. The first time, Claude Code asks once to opt in to auto mode;
   accept it at the terminal. The committed `.claude/settings.json` also allows the skills'
-  scripts, the git and `gh pr` commands a triage needs, builds and tests, and read-only `az`
-  queries, and it denies force pushes, pushes to `main`, and writes to App Configuration and
-  app settings.
+  scripts, the git and `gh pr` commands a triage needs, builds, the server test projects (never
+  SelfCrawler), and read-only `az` queries, and it denies force pushes, pushes to `main`
+  (refspecs included), and writes to App Configuration and app settings.
 - If the job didn't run (no digest that morning), the triage says so. Fetch with the commands in
   the analyze skills, or run the job by hand (above).
 
 ## Changing it
 
-- A slow minute only flags (INCIDENT) above 30 s p95, and a group's page jump only when the
-  group also cost a server-minute; below that each is a `Note:` line. Azure Search pauses
-  twice a day put a 5 to 20 s minute in almost every day, and scanner bursts are thousands of
-  404s at no cost, so until 2026-12-07 every digest was an INCIDENT.
+- A slow minute of 3 to 30 s p95 flags (INCIDENT) only when the day had more than 4 minutes
+  over 3 s; one over 30 s always flags. A group's page jump flags only when the group also cost
+  a server-minute, or its server time rose 2x its median and by 10 s. Below that each is a
+  `Note:` line. Azure Search pauses twice a day put one to four 5 to 20 s minutes in almost
+  every day, and scanner bursts are thousands of 404s at no cost, so until 2026-12-07 every
+  digest was an INCIDENT.
 - Thresholds and flags live in `traffic_digest.py` (`check()`); the plan's table is the
   starting point, and the first weeks of digests are how they get tuned. Each flag's suggested
   next step is written beside it in `check()`, so change the two together.

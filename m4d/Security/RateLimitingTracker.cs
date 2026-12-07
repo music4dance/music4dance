@@ -48,7 +48,7 @@ public class RateLimitingTracker
         var lastHour = DateTime.UtcNow.AddHours(-1);
         lock (_lock)
         {
-            return _events.ToList().Count(e => e.WasLimited && e.Timestamp >= lastHour);
+            return _events.ToList().Count(e => e.WasLimited && e.Timestamp > lastHour);
         }
     }
 
@@ -73,10 +73,10 @@ public class RateLimitingTracker
 
             // Find oldest event to determine how many hours of data we have
             var oldestEvent = allEvents.Min(e => e.Timestamp);
-            var hoursOfData = (int)Math.Ceiling((now - oldestEvent).TotalHours);
-            // At least the current hour: an event recorded in the same clock tick as this call
-            // gives zero hours of data
-            var hoursToReport = Math.Clamp(hoursOfData, 1, 48);
+            // Buckets are (end - 1h, end], so an event exactly N hours old falls in bucket N + 1,
+            // and one recorded in the same clock tick as this call in the first
+            var hoursOfData = (int)Math.Floor((now - oldestEvent).TotalHours) + 1;
+            var hoursToReport = Math.Min(hoursOfData, 48);
 
             // Create hourly stats (most recent first)
             var hourlyStats = new List<HourlyStats>();
@@ -104,7 +104,8 @@ public class RateLimitingTracker
             }
 
             var lastHour = now.AddHours(-1);
-            var recentEvents = allEvents.Where(e => e.Timestamp >= lastHour).ToList();
+            // (now - 1h, now], the same as the first hourly bucket
+            var recentEvents = allEvents.Where(e => e.Timestamp > lastHour).ToList();
 
             return new RateLimitingStats
             {

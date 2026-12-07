@@ -69,6 +69,7 @@ def fetch_app_log():
     try:
         run(PY, "-I", SKILL / "../analyze-logs/fetch_logs.py", "app-log", "--days", "2", capture=True)
     except RuntimeError as failed:
+        print(f"App log fetch failed:\n{failed}", flush=True)  # the full error, for the job log
         return f"App log fetch failed (the triage will lack warnings and errors): {str(failed).splitlines()[0]}"
     return None
 

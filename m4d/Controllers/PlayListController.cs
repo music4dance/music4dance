@@ -822,6 +822,7 @@ public class PlayListController(
             }
 
             var tracks = spl.Tracks;
+            var renamed = playlist.Name != spl.Name || playlist.Description != spl.Description;
             playlist.Name = spl.Name;
             playlist.Description = spl.Description;
 
@@ -833,6 +834,11 @@ public class PlayListController(
 
             if (tracks.Count == 0)
             {
+                // No songs to commit, so save a new name or description here or it's lost
+                if (renamed)
+                {
+                    _ = await dms.SaveChanges();
+                }
                 return PlaylistUpdateResult.Unchanged($"UpdateSongsFromSpotify {playlist.Id}: Empty Playlist");
             }
 

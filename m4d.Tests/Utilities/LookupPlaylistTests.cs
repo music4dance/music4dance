@@ -68,4 +68,16 @@ public class LookupPlaylistTests
         Assert.IsNotNull(playlist);
         Assert.HasCount(1, playlist.Tracks);
     }
+
+    [TestMethod]
+    public async Task LookupPlaylist_NoItemsButMoreTracksThanKnown_ReturnsNull()
+    {
+        // The playlist says it has 3 tracks, the caller knows 1, and no items came back: that's a
+        // failure to read the playlist, not "nothing new"
+        var playlist = await Manager().LookupPlaylist(
+            Spotify, "https://open.spotify.com/playlist/" + SpotifyFixtureHandler.ItemlessPlaylistId,
+            [SpotifyFixtureHandler.TrackId]);
+
+        Assert.IsNull(playlist);
+    }
 }

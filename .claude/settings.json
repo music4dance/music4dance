@@ -10,7 +10,8 @@
       "Bash(git log*)",
       "Bash(git show*)",
       "Bash(git fetch*)",
-      "Bash(git branch*)",
+      "Bash(git branch --show-current)",
+      "Bash(git branch --list*)",
       "Bash(git checkout -b *)",
       "Bash(git switch -c *)",
       "Bash(git add *)",
@@ -22,7 +23,10 @@
       "Bash(gh run list*)",
       "Bash(gh run view *)",
       "Bash(dotnet build *)",
-      "Bash(dotnet test *)",
+      "Bash(dotnet test m4d.Tests/m4d.Tests.csproj *)",
+      "Bash(dotnet test m4dModels.Tests/m4dModels.Tests.csproj *)",
+      "Bash(dotnet test DanceTests/DanceLibrary.Tests.csproj *)",
+      "Bash(dotnet test m4d-api.Tests/m4d-api.Tests.csproj *)",
       "Bash(az account show*)",
       "Bash(az appconfig kv list *)",
       "Bash(az appconfig kv show *)",
@@ -35,9 +39,13 @@
       "Bash(git push * --force*)",
       "Bash(git push * -f*)",
       "Bash(git push * main*)",
+      "Bash(git push *:main*)",
+      "Bash(git push *+main*)",
+      "Bash(git push *:refs/heads/main*)",
       "Bash(az appconfig kv set *)",
       "Bash(az appconfig kv delete *)",
-      "Bash(az webapp config *)"
+      "Bash(az webapp config *)",
+      "Bash(dotnet test *SelfCrawler*)"
     ]
   }
 }

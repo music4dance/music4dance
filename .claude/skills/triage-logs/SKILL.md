@@ -56,8 +56,12 @@ triage in progress). Don't touch them.
 Follow `.claude/skills/analyze-logs/SKILL.md` from **Step 3 (Summarize)** to **Step 5**:
 run `summarize_logs.py` with `--since`/`--until` for the window, triage every signature
 against the known-signatures table in `architecture/runbooks/read-production-logs.md`, make
-the small safe fixes (with a test; build with `-warnaserror` and run the server tests with
-`-p:BaseOutputPath=$PWD/local/build-out/`), and update the table.
+the small safe fixes (with a test; build with `-warnaserror`), and update the table. Run the
+server tests one project at a time, never a bare or solution-wide `dotnet test` (that also runs
+SelfCrawler, which writes to the live index):
+`dotnet test m4d.Tests/m4d.Tests.csproj -p:BaseOutputPath=$PWD/local/build-out/`, and likewise
+`m4dModels.Tests/m4dModels.Tests.csproj`, `DanceTests/DanceLibrary.Tests.csproj` and
+`m4d-api.Tests/m4d-api.Tests.csproj` when the fix touches them.
 
 ## Step 4: Traffic (analyze-traffic)
 

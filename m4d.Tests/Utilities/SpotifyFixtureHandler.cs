@@ -25,6 +25,9 @@ internal sealed class SpotifyFixtureHandler : HttpMessageHandler
     public const string ArtistId = "6sFIWsNpZYqfjUpaCgueju";
     public const string PlaylistId = "37i9fixturePlaylist0001";
 
+    /// <summary>A playlist that reports three tracks but returns no items (a changed response shape).</summary>
+    public const string ItemlessPlaylistId = "37i9fixturePlaylist0002";
+
     /// <summary>The track's length in seconds, as ParseTrackResults rounds duration_ms.</summary>
     public const int TrackSeconds = 208;
 
@@ -46,6 +49,7 @@ internal sealed class SpotifyFixtureHandler : HttpMessageHandler
             ("api.spotify.com", "albums", AlbumId) => AlbumJson,
             ("api.spotify.com", "artists", ArtistId) => ArtistJson,
             ("api.spotify.com", "playlists", PlaylistId) => PlaylistJson,
+            ("api.spotify.com", "playlists", ItemlessPlaylistId) => ItemlessPlaylistJson,
             _ => null,
         };
 
@@ -172,6 +176,15 @@ internal sealed class SpotifyFixtureHandler : HttpMessageHandler
             "previous": null,
             "total": 1
           }
+        }
+        """;
+
+    private static readonly string ItemlessPlaylistJson = $$"""
+        {
+          "id": "{{ItemlessPlaylistId}}",
+          "name": "Itemless Playlist",
+          "owner": { "id": "fixture-owner", "display_name": "Fixture Owner" },
+          "tracks": { "items": [], "limit": 100, "next": null, "offset": 0, "previous": null, "total": 3 }
         }
         """;
 

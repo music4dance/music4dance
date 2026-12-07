@@ -38,7 +38,12 @@ MINUTE_P95_MS = 3000      # a minute slower than this is reported ...
 MINUTE_FLAG_MS = 30_000   # ... but only flagged above this. Azure Search pauses for a few seconds
                           # about every 12 hours (the runbook's `took Ns` row), which puts a
                           # 5-20 s minute in almost every day; the scraper waves that hurt reached
-                          # 60-100 s and came with 5xx (flagged on their own)
+                          # 60-100 s and came with 5xx (flagged on their own) ...
+SLOW_MINUTES_USUAL = 4    # ... unless the day had more minutes over 3 s than the pauses explain
+                          # (1 to 4 a day, 2026-11-20 to 12-06): then something else was slow too
+COST_RISE_MS = 10_000     # a group's page jump that cost under GROUP_MIN server time is a note
+                          # (scanner 404s, crawler 308s), unless its server time also rose
+                          # GROUP_RATIO times its median and by at least this much
 # Known, self-paced callers (agent, group) left out of the new-agent and group checks: their
 # runs are expected and cheap, but they land in small groups whose medians are near zero.
 # Names are analyze_http_logs.py's FAMILIES names. They still appear in the email's tables.
@@ -143,10 +148,13 @@ def check(today, prior):
             if med and now > GROUP_RATIO * med and now - med >= GROUP_MIN[field]:
                 text = f"{g}: {label} {now:,} is {now / med:.1f}x the 14-day median ({med:,.0f})"
                 # More pages that cost the server almost nothing (a scanner's burst of 404s, a
-                # crawler's 308s) are worth a line, not an incident
-                if field == "pages" and group_without_polite(today, g, "server_ms") < GROUP_MIN["server_ms"]:
-                    notes.append(f"{text}, but only {fmt_ms(group_without_polite(today, g, 'server_ms'))} "
-                                 "of server time")
+                # crawler's 308s) are worth a line, not an incident. A cheap group whose cost rose
+                # with its pages (a flood of cached pages) still flags
+                cost = group_without_polite(today, g, "server_ms")
+                usual_cost = median([group_without_polite(s, g, "server_ms") for s in prior])
+                cost_rose = cost > GROUP_RATIO * usual_cost and cost - usual_cost >= COST_RISE_MS
+                if field == "pages" and cost < GROUP_MIN["server_ms"] and not cost_rose:
+                    notes.append(f"{text}, but only {fmt_ms(cost)} of server time")
                     continue
                 flag(text,
                      "A group's pages or server time jumped: see \"Page paths by group\" and the hourly table in "
@@ -160,12 +168,16 @@ def check(today, prior):
              f"Page p95 is high for the day: see \"Slowest page paths\" in {report}. Then run analyze-logs "
              "for the same day and look for exceptions or slow database calls.")
     worst = today.get("worst_minute")
-    if worst and MINUTE_P95_MS < worst["p95_ms"] <= MINUTE_FLAG_MS:
+    slow_minutes = today.get("minutes_over_3s", 0)
+    if (worst and MINUTE_P95_MS < worst["p95_ms"] <= MINUTE_FLAG_MS
+            and slow_minutes <= SLOW_MINUTES_USUAL):
         notes.append(f"Worst minute {worst['minute']}: page p95 {worst['p95_ms']:,} ms over "
-                     f"{worst['pages']:,} pages (usually a Search pause; flagged over {MINUTE_FLAG_MS:,} ms)")
-    elif worst and worst["p95_ms"] > MINUTE_FLAG_MS:
+                     f"{worst['pages']:,} pages, {slow_minutes} minute(s) over {MINUTE_P95_MS:,} ms in "
+                     f"the day. Not flagged: under {MINUTE_FLAG_MS:,} ms and no more slow minutes than "
+                     "the twice-daily Search pause gives. Not checked against the app log")
+    elif worst and worst["p95_ms"] > MINUTE_P95_MS:
         flag(f"Worst minute {worst['minute']}: page p95 {worst['p95_ms']:,} ms over "
-             f"{worst['pages']:,} pages (over {MINUTE_FLAG_MS:,} ms)",
+             f"{worst['pages']:,} pages, {slow_minutes} minute(s) over {MINUTE_P95_MS:,} ms in the day",
              f"Slow minute {worst['minute']} UTC: run analyze-logs for that minute (the app request log and "
              "the App Service log for the same time) to see whether it's exceptions, timeouts, or a burst "
              "of traffic on the same paths.")
