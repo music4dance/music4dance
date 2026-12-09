@@ -177,7 +177,8 @@ A free-text search box filters the already-filtered set further by username or e
   checkboxes only affect the table, not the stats
 - Per-row action links (plain `<a>`, no fetch) to the Razor auxiliary pages: Details, Edit,
   Delete, ChangeRoles, ClearPremium, Merge (pseudo users only), plus cross-page links to
-  `Song/FilterUser`, `Searches/Index`, `UsageLog/UserLog`, `PlayList/Index` for that user
+  `Song/FilterUser`, `Searches/Index`, `UsageLog/UserLog`, `ActivityLog/Index`, `PlayList/Index` for that
+  user
 - Top-of-page links: New Pseudo User (`Create`), Clear Cache, Voting Results, Delete Unconfirmed
 
 ### Delete Unconfirmed
@@ -275,14 +276,22 @@ and returns `Vue3("My Searches", "Search history", "searches", model)`.
 
 ## ActivityLog/Index
 
-**Controller**: `ActivityLogController.Index(int page = 1)` — same DB-level paging pattern as
-Searches, builds `ActivityLogPageModel` (`m4d/ViewModels/ActivityLogPageModel.cs`), returns
+**Controller**: `ActivityLogController.Index(int page = 1, string type = null, string user = null)`
+— same DB-level paging pattern as Searches, with optional exact-match filters on the entry's
+Action (`type`, since `action` is a reserved MVC route value) and user name (`user`). The model
+also carries the total count, the active filters, and every distinct Action value (for the
+dropdown; held in `IMemoryCache` for an hour, since `Action` is an unindexed `nvarchar(max)` and the
+set barely changes). An out-of-range `page` is clamped to the last page. Tests:
+`m4d.Tests/Controllers/ActivityLogControllerTests.cs`. It builds `ActivityLogPageModel` (`m4d/ViewModels/ActivityLogPageModel.cs`), returns
 `Vue3("Activity Log", "Admin: Activity log", "activity-log", model)`. The controller requires
 `siteAdmin` (class-level `[Authorize]`, since #326; before that the page had no
 authorization).
 
 **Vue page**: `m4d/ClientApp/src/pages/activity-log/App.vue`, model in `ActivityLogPageModel.ts`.
-Same `BPagination` + page-jump pattern as Searches; no client-side filtering.
+Same `BPagination` + page-jump pattern as Searches. A filter form (Action dropdown, user-name
+input) navigates to a new server URL; page links carry the active filters. The Users page's
+per-user **Activity** link opens it filtered to that user. A `type` missing from the cached
+list (new action, hand-edited URL) is still shown as the selected option.
 
 ---
 

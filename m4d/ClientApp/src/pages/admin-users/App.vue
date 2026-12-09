@@ -246,6 +246,9 @@ function listSearchesUrl(userName: string): string {
 function usageUrl(userName: string): string {
   return "/UsageLog/UserLog?user=" + encodeURIComponent(userName);
 }
+function activityUrl(userName: string): string {
+  return "/ActivityLog/Index?user=" + encodeURIComponent(userName);
+}
 function playlistsUrl(userName: string): string {
   return "/PlayList/Index?user=" + encodeURIComponent(userName);
 }
@@ -486,6 +489,7 @@ function mergeUrl(userName: string): string {
         <a :href="`/ApplicationUsers/Edit/${item.id}`">Edit</a>,
         <a v-if="item.isPseudo" :href="mergeUrl(item.userName)">Merge</a>,
         <a :href="usageUrl(item.userName)">Usage</a>,
+        <a :href="activityUrl(item.userName)">Activity</a>,
         <a :href="playlistsUrl(item.userName)">Playlists</a>,
         <a :href="`/ApplicationUsers/ClearPremium/${item.id}`">ClearPremium</a>
       </template>
