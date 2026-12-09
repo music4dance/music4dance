@@ -14,4 +14,8 @@ export class ActivityLogPageModel {
   @jsonArrayMember(ActivityLogEntry) public entries!: ActivityLogEntry[];
   @jsonMember(Number) public page!: number;
   @jsonMember(Number) public totalPages!: number;
+  @jsonMember(Number) public totalCount?: number;
+  @jsonMember(String) public actionType?: string;
+  @jsonMember(String) public userName?: string;
+  @jsonArrayMember(String) public actionTypes?: string[];
 }

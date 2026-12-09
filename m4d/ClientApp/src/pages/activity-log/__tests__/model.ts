@@ -28,6 +28,26 @@ export const model = {
   ],
   page: 1,
   totalPages: 5,
+  totalCount: 450,
+  actionTypes: ["AnonymousSearch", "EditSong", "Login"],
+};
+
+export const filteredModel = {
+  entries: [
+    {
+      id: 5002,
+      date: "2024-11-19T09:15:00+00:00",
+      userName: "bob",
+      action: "EditSong",
+      details: "Updated tempo for song abc123",
+    },
+  ],
+  page: 2,
+  totalPages: 3,
+  totalCount: 201,
+  actionType: "EditSong",
+  userName: "bob",
+  actionTypes: ["AnonymousSearch", "EditSong", "Login"],
 };
 
 export const singlePageModel = {
