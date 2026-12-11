@@ -121,6 +121,25 @@ public class ServiceIdMatchTests
     }
 
     [TestMethod]
+    public async Task SongsFromTracks_TrackWithNoTitle_IsDropped()
+    {
+        var dms = await CreateService("ServiceIdMatch_SongsFromTracksNoTitle");
+        var user = await dms.FindUser("dwgray");
+        List<ServiceTrack> tracks =
+        [
+            new() { Service = ServiceType.Spotify, TrackId = "sp10", Name = "Good Song", Artist = "The Artist" },
+            new() { Service = ServiceType.Spotify, TrackId = "sp11", Name = "", Artist = "The Artist" },
+        ];
+
+        var songs = await dms.SongIndex.SongsFromTracks(user, tracks, null, null, "pl1");
+        var merges = await dms.SongIndex.MatchSongs(songs, DanceMusicCoreService.MatchMethod.Merge);
+
+        Assert.AreEqual(1, songs.Count);
+        Assert.AreEqual("Good Song", songs[0].Title);
+        Assert.AreEqual(1, merges.Count);
+    }
+
+    [TestMethod]
     public async Task MatchSongs_MatchesOnIsrcWhenTheSpotifyIdIsNew()
     {
         var dms = await CreateService("ServiceIdMatch_MatchSongsIsrc");

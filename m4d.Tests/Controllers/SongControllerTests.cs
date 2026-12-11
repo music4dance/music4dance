@@ -220,6 +220,23 @@ public class SongControllerTests
     }
 
     [TestMethod]
+    public async Task AdvancedSearchForm_UnknownDance_ReturnsBadRequest()
+    {
+        // Production 2026-12-09 to 12-11: crawlers sent `/Song/AdvancedSearchForm` a filter naming
+        // dance `OOX`, and the page description threw "Couldn't find dance OOX"
+        var controller = await CreateController(artistIndexEnabled: true);
+        var filter = SongFilter.Create(false, null);
+        filter.Dances = "OOX";
+        typeof(ContentController)
+            .GetProperty("Filter", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(controller, filter);
+
+        var result = controller.AdvancedSearchForm();
+
+        Assert.IsInstanceOfType<BadRequestObjectResult>(result);
+    }
+
+    [TestMethod]
     public async Task Playlist_SpotifyReturns404_ReturnsNotFound()
     {
         // Production 2026-12-01: a blog link to a Spotify editorial playlist the Web API no

@@ -321,6 +321,27 @@ requests, 0.5 server-hours. Production still runs the 12-04 19:28 deploy.
   (12-05) isn't deployed yet (the live file has no `/UsageLog` line).
 - People: ~1,015 clients and 1,365 page views on 12-06.
 
+#### 5Six7Eight returns, the rest steady (2026-12-08 to 12-10)
+
+Three full days from the app request log: 12-08 96,500 requests, 12-09 56,900, 12-10 64,500
+(54,800 pages, **0.8 server-hours**, 3 `5xx`, 970 `429`s). People: 929 to 1,235 page views a
+day, inside the usual range.
+
+- **5Six7Eight is back** after weeks away: from 12-09 21:34, ~6 `/song/search?searchString=…`
+  lookups a minute (mostly classical titles, as a radio "now playing" feed would send), 8,132
+  on 12-10 from one Deutsche Telekom line whose address changed once (79.195.7.x, then 8.x).
+  It reads robots.txt, averages 126 ms a request and cost 17 server-minutes, 37% of a quiet
+  day. The 06:00 digest called it an INCIDENT ("bot" group 57x its median) only because the
+  group's 14-day median was near zero while it was away. It's now on the digest's
+  `POLITE_AGENTS` list. No throttle or `IsSpider` change: it's slow and steady, and it looks
+  like a dance-club display using the site as intended.
+- **AI crawlers**: Meta (12,000 a day, ~100 addresses, ~11 server-minutes) and ShapBot (4,500 to
+  13,000 a day from 10 addresses) take turns at the top. Neither causes slow minutes.
+- **Slow minutes are Search pauses and starts**: 12-09 14:08 and 12-10 16:10 (page p95 ~20 s for
+  a minute; the app log shows Azure Search responses taking 4 to 13 s), and the container starts
+  at 12-09 14:02 and 22:24.
+- Bingbot no longer fetches `/UsageLog`: the robots.txt `Disallow` from #471 is live.
+
 ### 1.2 What a public page costs
 
 The sizes below were measured with `curl` against production.
