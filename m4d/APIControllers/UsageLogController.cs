@@ -109,17 +109,7 @@ public class UsageLogController(
                 using var scope = serviceScopeFactory.CreateScope();
                 var dbContext = scope.ServiceProvider.GetRequiredService<DanceMusicContext>();
 
-                var usageLogs = eventList.Select(eventDto => new UsageLog
-                {
-                    UsageId = eventDto.UsageId,
-                    UserName = userName ?? eventDto.UserName, // Server-side auth takes precedence
-                    Date = DateTimeOffset.FromUnixTimeMilliseconds(eventDto.Timestamp).UtcDateTime,
-                    Page = eventDto.Page,
-                    Query = eventDto.Query,
-                    Filter = eventDto.Filter,
-                    Referrer = eventDto.Referrer,
-                    UserAgent = eventDto.UserAgent
-                });
+                var usageLogs = eventList.Select(eventDto => ToUsageLog(eventDto, userName));
 
                 await dbContext.UsageLog.AddRangeAsync(usageLogs, cancellationToken);
 
@@ -145,6 +135,31 @@ public class UsageLogController(
 
         // 7. Return 202 Accepted immediately (background processing)
         return Accepted();
+    }
+
+    /// <summary>
+    /// The row for one beacon event, with each string cut to its column's length
+    /// (DanceMusicContext.OnModelCreating): one over-long value, such as a long advanced-search
+    /// filter, otherwise fails SaveChanges and drops the whole batch.
+    /// </summary>
+    public static UsageLog ToUsageLog(UsageEventDto eventDto, string userName)
+    {
+        return new UsageLog
+        {
+            UsageId = Clip(eventDto.UsageId, 40),
+            UserName = userName ?? eventDto.UserName, // Server-side auth takes precedence
+            Date = DateTimeOffset.FromUnixTimeMilliseconds(eventDto.Timestamp).UtcDateTime,
+            Page = Clip(eventDto.Page, 100),
+            Query = Clip(eventDto.Query, 256),
+            Filter = Clip(eventDto.Filter, 256),
+            Referrer = Clip(eventDto.Referrer, 1024),
+            UserAgent = Clip(eventDto.UserAgent, 256)
+        };
+    }
+
+    private static string Clip(string value, int length)
+    {
+        return value == null || value.Length <= length ? value : value[..length];
     }
 }
 

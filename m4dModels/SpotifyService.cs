@@ -53,6 +53,24 @@ internal class SpotifyService : MusicService
         return FoldTracks(last)?.next;
     }
 
+    public override int? CountItems(dynamic results)
+    {
+        if (results == null)
+        {
+            return null;
+        }
+
+        try
+        {
+            dynamic items = FoldTracks(results)?.items;
+            return items == null ? null : (int)items.Count;
+        }
+        catch (RuntimeBinderException)
+        {
+            return null;
+        }
+    }
+
     private static dynamic FoldTracks(dynamic results)
     {
         try

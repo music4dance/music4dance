@@ -28,6 +28,12 @@ internal sealed class SpotifyFixtureHandler : HttpMessageHandler
     /// <summary>A playlist that reports three tracks but returns no items (a changed response shape).</summary>
     public const string ItemlessPlaylistId = "37i9fixturePlaylist0002";
 
+    /// <summary>
+    /// A playlist that reports three items: the track, the same track again, and a local file
+    /// with no id. Its only track id is TrackId.
+    /// </summary>
+    public const string RepeatsAndLocalFilePlaylistId = "37i9fixturePlaylist0003";
+
     /// <summary>The track's length in seconds, as ParseTrackResults rounds duration_ms.</summary>
     public const int TrackSeconds = 208;
 
@@ -50,6 +56,7 @@ internal sealed class SpotifyFixtureHandler : HttpMessageHandler
             ("api.spotify.com", "artists", ArtistId) => ArtistJson,
             ("api.spotify.com", "playlists", PlaylistId) => PlaylistJson,
             ("api.spotify.com", "playlists", ItemlessPlaylistId) => ItemlessPlaylistJson,
+            ("api.spotify.com", "playlists", RepeatsAndLocalFilePlaylistId) => RepeatsAndLocalFilePlaylistJson,
             _ => null,
         };
 
@@ -185,6 +192,26 @@ internal sealed class SpotifyFixtureHandler : HttpMessageHandler
           "name": "Itemless Playlist",
           "owner": { "id": "fixture-owner", "display_name": "Fixture Owner" },
           "tracks": { "items": [], "limit": 100, "next": null, "offset": 0, "previous": null, "total": 3 }
+        }
+        """;
+
+    private static readonly string RepeatsAndLocalFilePlaylistJson = $$"""
+        {
+          "id": "{{RepeatsAndLocalFilePlaylistId}}",
+          "name": "Repeats Playlist",
+          "owner": { "id": "fixture-owner", "display_name": "Fixture Owner" },
+          "tracks": {
+            "items": [
+              { "added_at": "2026-12-01T00:00:00Z", "is_local": false, "track": {{TrackJson}} },
+              { "added_at": "2026-12-02T00:00:00Z", "is_local": false, "track": {{TrackJson}} },
+              {
+                "added_at": "2026-12-03T00:00:00Z",
+                "is_local": true,
+                "track": { "id": null, "name": "My Recording", "is_local": true, "type": "track", "uri": "spotify:local:::My+Recording:200" }
+              }
+            ],
+            "limit": 100, "next": null, "offset": 0, "previous": null, "total": 3
+          }
         }
         """;
 

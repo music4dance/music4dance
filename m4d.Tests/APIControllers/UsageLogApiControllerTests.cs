@@ -373,4 +373,45 @@ public class UsageLogControllerIntegrationTests
         Assert.IsFalse(userNameProperty.GetCustomAttributes(typeof(System.ComponentModel.DataAnnotations.RequiredAttribute), false).Any(),
             "UserName should NOT have [Required] attribute");
     }
+
+    [TestMethod]
+    public void ToUsageLog_OverLongFields_AreClippedToTheirColumns()
+    {
+        var dto = new UsageEventDto
+        {
+            UsageId = new string('u', 50),
+            Timestamp = 1700000000000,
+            Page = "/song/" + new string('p', 200),
+            Query = new string('q', 300),
+            Filter = "v2-advanced-----------" + new string('f', 400),
+            Referrer = new string('r', 2000),
+            UserAgent = new string('a', 300),
+        };
+
+        var log = UsageLogController.ToUsageLog(dto, "dwgray");
+
+        Assert.AreEqual(40, log.UsageId.Length);
+        Assert.AreEqual(100, log.Page.Length);
+        Assert.AreEqual(256, log.Query.Length);
+        Assert.AreEqual(256, log.Filter.Length);
+        Assert.AreEqual(1024, log.Referrer.Length);
+        Assert.AreEqual(256, log.UserAgent.Length);
+        Assert.AreEqual("dwgray", log.UserName);
+    }
+
+    [TestMethod]
+    public void ToUsageLog_ShortAndMissingFields_AreKept()
+    {
+        var dto = new UsageEventDto
+        {
+            UsageId = "abc", Timestamp = 1700000000000, Page = "/song", UserAgent = "agent",
+            UserName = "beacon-user",
+        };
+
+        var log = UsageLogController.ToUsageLog(dto, null);
+
+        Assert.AreEqual("/song", log.Page);
+        Assert.IsNull(log.Filter);
+        Assert.AreEqual("beacon-user", log.UserName);
+    }
 }

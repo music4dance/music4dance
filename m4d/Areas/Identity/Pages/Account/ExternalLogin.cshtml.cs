@@ -43,8 +43,10 @@ public class ExternalLoginModel : LoginModelBase
         _serviceHealth = serviceHealth;
     }
 
+    // Set even when the provider sends no email claim (some Facebook accounts), since the
+    // registration view reads Input.Email
     [BindProperty]
-    public InputModel Input { get; set; }
+    public InputModel Input { get; set; } = new();
 
     /// <summary>
     ///     This API supports the ASP.NET Core Identity default UI infrastructure and is not intended to be used

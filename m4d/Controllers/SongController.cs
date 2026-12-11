@@ -509,6 +509,12 @@ public class SongController : ContentController
     [AllowAnonymous]
     public ActionResult AdvancedSearchForm()
     {
+        // The page description renders the filter, and an unknown dance (`dances=OOX`) throws there
+        if (!Filter.DanceQuery.IsValid)
+        {
+            return BadRequest("Unknown dance in filter");
+        }
+
         return Vue3(
             "Advanced Search",
             $"music4dance advanced song search form: {Filter.Description}",

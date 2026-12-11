@@ -200,10 +200,14 @@ public class SongIndex
         IEnumerable<ServiceTrack> tracks,
         string multiDance, string songTags, string playlist)
     {
-        return await CreateSongs(
+        // A track with no usable title (Spotify returns an empty name for some unavailable or
+        // local-file tracks) can't become a song: CreateFromRow returns null for it, and a null
+        // in the list made MatchSongs throw
+        var songs = await CreateSongs(
             tracks.Where(
                 track => !string.IsNullOrEmpty(track.Artist)), user, multiDance,
             songTags, playlist);
+        return [.. songs.Where(song => song != null)];
     }
 
     public virtual async Task<Song> GetSongFromService(MusicService service, string id)

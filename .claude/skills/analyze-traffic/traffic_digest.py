@@ -49,6 +49,8 @@ COST_RISE_MS = 10_000     # a group's page jump that cost under GROUP_MIN server
 # Names are analyze_http_logs.py's FAMILIES names. They still appear in the email's tables.
 POLITE_AGENTS = {
     ("Music-library matcher", "tool"),   # private library matcher, 1 request/8s, about weekly
+    ("5Six7Eight", "bot"),               # dance-club display: /song/search ~6/min, ~125 ms each,
+                                         # reads robots.txt; comes and goes for days at a time
 }
 
 REPORTS = Path("local/logs/reports")

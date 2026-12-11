@@ -148,6 +148,15 @@ public class MusicService
         return response;
     }
 
+    /// <summary>
+    /// How many items one page of a playlist or album response holds, whether or not they parse
+    /// into tracks (a local file, a removed track), or null when the service can't tell.
+    /// </summary>
+    public virtual int? CountItems(dynamic results)
+    {
+        return null;
+    }
+
     public virtual Task<IList<ServiceTrack>> ParseSearchResults(
         dynamic results, Func<string, Task<dynamic>> getResult,
         IEnumerable<string> excludeTracks)
