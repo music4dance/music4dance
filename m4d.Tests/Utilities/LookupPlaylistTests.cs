@@ -70,6 +70,20 @@ public class LookupPlaylistTests
     }
 
     [TestMethod]
+    public async Task LookupPlaylist_TotalCountsRepeatsAndLocalFiles_ReturnsPlaylistWithNoTracks()
+    {
+        // Production 2026-12-11: the same 58 playlists "failed" every day. One reported 88 items
+        // against 85 known ids; every item came back, but some never become tracks
+        var playlist = await Manager().LookupPlaylist(
+            Spotify, "https://open.spotify.com/playlist/" + SpotifyFixtureHandler.RepeatsAndLocalFilePlaylistId,
+            [SpotifyFixtureHandler.TrackId]);
+
+        Assert.IsNotNull(playlist, "Every item came back, so this is nothing new, not a failure");
+        Assert.IsEmpty(playlist.Tracks);
+        Assert.AreEqual(3, playlist.TotalCount);
+    }
+
+    [TestMethod]
     public async Task LookupPlaylist_NoItemsButMoreTracksThanKnown_ReturnsNull()
     {
         // The playlist says it has 3 tracks, the caller knows 1, and no items came back: that's a

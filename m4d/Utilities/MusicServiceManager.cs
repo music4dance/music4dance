@@ -768,6 +768,12 @@ public class MusicServiceManager(IConfiguration configuration)
     private static bool AllTracksKnown(int? totalTracks, IEnumerable<string> oldTrackList) =>
         oldTrackList != null && totalTracks is > 0 && totalTracks.Value <= oldTrackList.Count();
 
+    // Every item the service counts came back, so a playlist with no new tracks was read in
+    // full: its extra items are ones that never become tracks (a local file, a track Spotify
+    // removed, the same track twice)
+    private static bool AllItemsRead(int? totalTracks, int itemsRead) =>
+        totalTracks is > 0 && itemsRead >= totalTracks.Value;
+
     public async Task<GenericPlaylist> LookupPlaylist(MusicService service, string url,
         IEnumerable<string> oldTrackList = null, IPrincipal principal = null,
         int? maxTracks = null)
@@ -817,6 +823,7 @@ public class MusicServiceManager(IConfiguration configuration)
             }
         }
 
+        var itemsRead = (int?)service.CountItems(results) ?? 0;
         IList<ServiceTrack> tracks = await service.ParseSearchResults(
             results,
             (Func<string, Task<dynamic>>)(req => GetMusicServiceResults(req, service)),
@@ -830,6 +837,7 @@ public class MusicServiceManager(IConfiguration configuration)
         while ((maxTracks == null || tracks.Count < maxTracks.Value) &&
                (results = await NextMusicServiceResults(results, service, principal)) != null)
         {
+            itemsRead += (int?)service.CountItems(results) ?? 0;
             var t = tracks as List<ServiceTrack> ?? [.. tracks];
             t.AddRange(
                 await service.ParseSearchResults(
@@ -845,8 +853,11 @@ public class MusicServiceManager(IConfiguration configuration)
         // made the daily SongsFromSpotify batch report every unchanged playlist as "Unable to load
         // playlist". Only when the service's own count says every track is one already known,
         // though: no items from a playlist that reports more tracks than that (a changed response
-        // shape, a page we couldn't read) is still a failure to load.
-        if (tracks == null || (tracks.Count == 0 && !AllTracksKnown(totalTracks, oldTrackList)))
+        // shape, a page we couldn't read) is still a failure to load. A playlist whose total also
+        // counts items that never become tracks (2026-12-11: 88 items, 85 known ids, the rest
+        // local files or repeats) loaded fine if every item it counts came back.
+        if (tracks == null || (tracks.Count == 0 && !AllTracksKnown(totalTracks, oldTrackList)
+            && !AllItemsRead(totalTracks, itemsRead)))
         {
             return null;
         }
