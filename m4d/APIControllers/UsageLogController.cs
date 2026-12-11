@@ -109,7 +109,15 @@ public class UsageLogController(
                 using var scope = serviceScopeFactory.CreateScope();
                 var dbContext = scope.ServiceProvider.GetRequiredService<DanceMusicContext>();
 
-                var usageLogs = eventList.Select(eventDto => ToUsageLog(eventDto, userName));
+                var usageLogs = eventList
+                    .Select(eventDto => ToUsageLog(eventDto, userName))
+                    .Where(log => log != null)
+                    .ToList();
+                if (usageLogs.Count < eventList.Count)
+                {
+                    Logger.LogWarning("Usage log batch: skipped {Skipped} of {Count} malformed events",
+                        eventList.Count - usageLogs.Count, eventList.Count);
+                }
 
                 await dbContext.UsageLog.AddRangeAsync(usageLogs, cancellationToken);
 
@@ -138,24 +146,39 @@ public class UsageLogController(
     }
 
     /// <summary>
-    /// The row for one beacon event, with each string cut to its column's length
-    /// (DanceMusicContext.OnModelCreating): one over-long value, such as a long advanced-search
-    /// filter, otherwise fails SaveChanges and drops the whole batch.
+    /// The row for one beacon event, with each string cut to its column's length, or null for an
+    /// event missing a required field or with a timestamp out of range. One bad or over-long
+    /// value (a long advanced-search filter) otherwise fails SaveChanges and drops the whole
+    /// batch. The JSON is deserialized by hand, so UsageEventDto's [Required] isn't checked.
     /// </summary>
     public static UsageLog ToUsageLog(UsageEventDto eventDto, string userName)
     {
+        if (eventDto == null
+            || string.IsNullOrWhiteSpace(eventDto.UsageId)
+            || string.IsNullOrWhiteSpace(eventDto.Page)
+            || string.IsNullOrWhiteSpace(eventDto.UserAgent)
+            || eventDto.Timestamp < MinTimestamp
+            || eventDto.Timestamp > MaxTimestamp)
+        {
+            return null;
+        }
+
         return new UsageLog
         {
-            UsageId = Clip(eventDto.UsageId, 40),
+            UsageId = Clip(eventDto.UsageId, UsageLog.UsageIdLength),
             UserName = userName ?? eventDto.UserName, // Server-side auth takes precedence
             Date = DateTimeOffset.FromUnixTimeMilliseconds(eventDto.Timestamp).UtcDateTime,
-            Page = Clip(eventDto.Page, 100),
-            Query = Clip(eventDto.Query, 256),
-            Filter = Clip(eventDto.Filter, 256),
-            Referrer = Clip(eventDto.Referrer, 1024),
-            UserAgent = Clip(eventDto.UserAgent, 256)
+            Page = Clip(eventDto.Page, UsageLog.PageLength),
+            Query = Clip(eventDto.Query, UsageLog.QueryLength),
+            Filter = Clip(eventDto.Filter, UsageLog.FilterLength),
+            Referrer = Clip(eventDto.Referrer, UsageLog.ReferrerLength),
+            UserAgent = Clip(eventDto.UserAgent, UsageLog.UserAgentLength)
         };
     }
+
+    // The range DateTimeOffset.FromUnixTimeMilliseconds accepts
+    private static readonly long MinTimestamp = DateTimeOffset.MinValue.ToUnixTimeMilliseconds();
+    private static readonly long MaxTimestamp = DateTimeOffset.MaxValue.ToUnixTimeMilliseconds();
 
     private static string Clip(string value, int length)
     {

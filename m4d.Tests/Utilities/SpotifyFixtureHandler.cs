@@ -34,6 +34,9 @@ internal sealed class SpotifyFixtureHandler : HttpMessageHandler
     /// </summary>
     public const string RepeatsAndLocalFilePlaylistId = "37i9fixturePlaylist0003";
 
+    /// <summary>A playlist whose one item is a local file, with no track id.</summary>
+    public const string LocalFileOnlyPlaylistId = "37i9fixturePlaylist0004";
+
     /// <summary>The track's length in seconds, as ParseTrackResults rounds duration_ms.</summary>
     public const int TrackSeconds = 208;
 
@@ -57,6 +60,7 @@ internal sealed class SpotifyFixtureHandler : HttpMessageHandler
             ("api.spotify.com", "playlists", PlaylistId) => PlaylistJson,
             ("api.spotify.com", "playlists", ItemlessPlaylistId) => ItemlessPlaylistJson,
             ("api.spotify.com", "playlists", RepeatsAndLocalFilePlaylistId) => RepeatsAndLocalFilePlaylistJson,
+            ("api.spotify.com", "playlists", LocalFileOnlyPlaylistId) => LocalFileOnlyPlaylistJson,
             _ => null,
         };
 
@@ -211,6 +215,24 @@ internal sealed class SpotifyFixtureHandler : HttpMessageHandler
               }
             ],
             "limit": 100, "next": null, "offset": 0, "previous": null, "total": 3
+          }
+        }
+        """;
+
+    private static readonly string LocalFileOnlyPlaylistJson = $$"""
+        {
+          "id": "{{LocalFileOnlyPlaylistId}}",
+          "name": "Local File Playlist",
+          "owner": { "id": "fixture-owner", "display_name": "Fixture Owner" },
+          "tracks": {
+            "items": [
+              {
+                "added_at": "2026-12-03T00:00:00Z",
+                "is_local": true,
+                "track": { "id": null, "name": "My Recording", "is_local": true, "type": "track", "uri": "spotify:local:::My+Recording:200" }
+              }
+            ],
+            "limit": 100, "next": null, "offset": 0, "previous": null, "total": 1
           }
         }
         """;

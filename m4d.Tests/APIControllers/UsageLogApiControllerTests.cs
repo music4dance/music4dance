@@ -400,6 +400,22 @@ public class UsageLogControllerIntegrationTests
     }
 
     [TestMethod]
+    [DataRow(null, "/song", "agent", 1700000000000L)]
+    [DataRow("abc", "", "agent", 1700000000000L)]
+    [DataRow("abc", "/song", null, 1700000000000L)]
+    [DataRow("abc", "/song", "agent", long.MaxValue)]
+    [DataRow("abc", "/song", "agent", long.MinValue)]
+    public void ToUsageLog_MalformedEvent_IsSkipped(string usageId, string page, string userAgent, long timestamp)
+    {
+        var dto = new UsageEventDto
+        {
+            UsageId = usageId, Page = page, UserAgent = userAgent, Timestamp = timestamp,
+        };
+
+        Assert.IsNull(UsageLogController.ToUsageLog(dto, null));
+    }
+
+    [TestMethod]
     public void ToUsageLog_ShortAndMissingFields_AreKept()
     {
         var dto = new UsageEventDto

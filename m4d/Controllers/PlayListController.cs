@@ -846,6 +846,25 @@ public class PlayListController(
             var newSongs = await dms.SongIndex.SongsFromTracks(
                 await dms.FindUser(playlist.User), tracks, danceTags, songTags, playlist.Id);
 
+            // A track that makes no song (no title or no artist) is recorded as seen, or every
+            // later run would find it "new" again and count the playlist as updated
+            var unusable = UnusableTrackIds(tracks, newSongs);
+            if (unusable.Count > 0)
+            {
+                _ = playlist.AddSongs(unusable);
+                _ = await dms.SaveChanges();
+            }
+
+            if (newSongs.Count == 0)
+            {
+                if (renamed && unusable.Count == 0)
+                {
+                    _ = await dms.SaveChanges();
+                }
+                return PlaylistUpdateResult.Unchanged(
+                    $"UpdateSongsFromSpotify {playlist.Id}: No new tracks that make songs");
+            }
+
             AdminMonitor.UpdateTask("Starting Merge");
             var results = await dms.SongIndex.MatchSongs(
                 newSongs, DanceMusicCoreService.MatchMethod.Merge);
@@ -1173,6 +1192,22 @@ public class PlayListController(
         {
             throw new Exception($"Restore Playlist {id}: Failed={e.Message}", e);
         }
+    }
+
+    /// <summary>
+    /// The ids of <paramref name="tracks"/> that didn't become one of <paramref name="songs"/>
+    /// (SongsFromTracks drops a track with no title or no artist).
+    /// </summary>
+    internal static List<string> UnusableTrackIds(IEnumerable<ServiceTrack> tracks, IEnumerable<Song> songs)
+    {
+        var made = songs
+            .Select(song => song.GetPurchaseId(ServiceType.Spotify))
+            .Where(id => id != null)
+            .ToHashSet();
+        return [.. tracks
+            .Select(track => track.TrackId)
+            .Where(id => id != null && !made.Contains(id))
+            .Distinct()];
     }
 
     private static PlayList SafeLoadPlaylist(string id, DanceMusicCoreService dms)

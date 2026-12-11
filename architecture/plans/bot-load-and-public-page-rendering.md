@@ -332,9 +332,12 @@ day, inside the usual range.
   on 12-10 from one Deutsche Telekom line whose address changed once (79.195.7.x, then 8.x).
   It reads robots.txt, averages 126 ms a request and cost 17 server-minutes, 37% of a quiet
   day. The 06:00 digest called it an INCIDENT ("bot" group 57x its median) only because the
-  group's 14-day median was near zero while it was away. It's now on the digest's
-  `POLITE_AGENTS` list. No throttle or `IsSpider` change: it's slow and steady, and it looks
-  like a dance-club display using the site as intended.
+  group's 14-day median was near zero while it was away. It stopped at 16:55 on 12-10. No
+  throttle or `IsSpider` change: it's slow and steady, and it looks like a dance-club display
+  using the site as intended. It isn't the weekly private library matcher
+  (`privater-Musikbibliothek-Abgleich`, one Austrian IPv6 address, `/song/filterSearch`), a
+  separate client. Both stay in the digest's checks so their runs flag; if more callers like
+  them appear, they may get a group of their own with its own limits.
 - **AI crawlers**: Meta (12,000 a day, ~100 addresses, ~11 server-minutes) and ShapBot (4,500 to
   13,000 a day from 10 addresses) take turns at the top. Neither causes slow minutes.
 - **Slow minutes are Search pauses and starts**: 12-09 14:08 and 12-10 16:10 (page p95 ~20 s for
