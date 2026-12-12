@@ -2,7 +2,7 @@
 
 **Type:** Plan
 **Status:** Proposed
-**Last verified:** 2026-10-31
+**Last verified:** 2026-12-11
 **Code:** `m4d/Services/EmailSender.cs`, `m4d/Configuration/ServiceCollectionExtensions.cs`, `m4d/Configuration/SecretBackedServices.cs`
 
 All outgoing email (account confirmation, password reset, email change, and the admin
@@ -60,7 +60,7 @@ Microsoft's suggested replacements don't fit a site that emails the public:
 | Option | Verdict |
 | --- | --- |
 | Microsoft 365 High Volume Email (HVE) | No. It sends only to recipients inside the sender's own Microsoft 365 organization, and our recipients are site users. |
-| Exchange Online (SMTP AUTH or Graph from a licensed mailbox) | Possible at our volume, but it needs a Microsoft 365 license. It's designed for person-to-person mail and has per-mailbox rate limits. Not recommended. |
+| Exchange Online through the existing Microsoft 365 Business subscription (Graph `sendMail` from a shared mailbox) | **Viable, and costs nothing extra.** See [Sending through Microsoft 365](#sending-through-microsoft-365). Best fit for admin mail. For mail to site users, it's a judgment call against a transactional provider. |
 | Infobip / Telesign (Microsoft's listed Marketplace partners) | Workable, but they're built for large multi-channel messaging. More platform than we need. |
 | Transactional email provider (Postmark, Amazon SES, Mailgun, Brevo, Resend, SendGrid) | **Recommended.** Built for exactly this: low-volume app-to-person mail with domain authentication. |
 
@@ -78,6 +78,71 @@ DKIM on our own domain. Two good fits:
 Recommendation: **Postmark**, unless AWS is already in use for something else. Check current
 pricing and free tiers when deciding. They change often, and SendGrid in particular has
 dropped its permanent free plan.
+
+### Sending through Microsoft 365
+
+The `music4dance.net` mailboxes already run on a Microsoft 365 Business subscription, so the
+domain is verified there and its SPF and MX records already point at Exchange Online. The app
+could send through that subscription without adding a vendor.
+
+**How it would work:**
+
+- Create a **shared mailbox** `donotreply@music4dance.net`. Shared mailboxes need no license.
+- The app calls Microsoft Graph `POST /users/donotreply@music4dance.net/sendMail` with an
+  app-only token. On its own, the `Mail.Send` application permission lets an app send as *any*
+  mailbox in the tenant. Scope it to the shared mailbox with [RBAC for Applications in Exchange
+  Online](https://learn.microsoft.com/exchange/permissions-exo/application-rbac), which
+  replaces Application Access Policies. Setting this up needs the Exchange Administrator role.
+- Use Graph, not SMTP. Exchange Online turns off Basic auth for SMTP AUTH by default from
+  December 2026, and the final removal date will be announced in the second half of 2027
+  ([timeline](https://techcommunity.microsoft.com/blog/Exchange/updated-exchange-online-smtp-auth-basic-authentication-deprecation-timeline/4489835)).
+  OAuth over SMTP works, but it's fiddly and adds nothing over Graph here.
+- Sent items and bounces land in the shared mailbox, where they're easy to read.
+
+**The tenant split:** the Microsoft 365 tenant isn't the tenant that holds the Azure
+subscription and the App Service's managed identity, so the managed identity can't be granted
+`Mail.Send` directly. There are two ways to get the token:
+
+1. **Without a secret.** Use a multi-tenant app registration whose home is the Azure tenant.
+   - It trusts a **user-assigned** managed identity on the App Service through a federated
+     identity credential
+     ([how-to](https://learn.microsoft.com/entra/workload-id/workload-identity-federation-config-app-trust-managed-identity)).
+     This went GA in May 2025.
+   - It needs admin consent in the Microsoft 365 tenant, and the RBAC scope is set there.
+   - The App Service needs a user-assigned identity added alongside its system-assigned one,
+     since federated credentials can't use system-assigned identities.
+2. **With a certificate or secret.** Use an app registration in the Microsoft 365 tenant, with
+   its credential kept in Key Vault like the ACS connection string is today. This is simpler,
+   but the credential has to be rotated.
+
+Moving Azure into the Microsoft 365 tenant (see the tenant-cleanup notes) would let the
+system-assigned identity be granted directly. That alone isn't worth the move.
+
+**Trade-offs compared with a transactional provider:**
+
+| | Microsoft 365 (Graph) | Postmark or similar |
+| --- | --- | --- |
+| Cost | Already paid | Small monthly fee |
+| Vendors | None added | One more account, and DNS for its DKIM and return path |
+| Limits | Per mailbox: 30 messages a minute and 10,000 recipients a day, far above our volume. Tenant-wide limits on external recipients also apply. | Plan-based |
+| Deliverability tools | Basic: message trace and the mailbox's bounces | Bounce and complaint dashboards, suppression lists |
+| Blast radius | If bots registering with fake addresses drive up bounces, or recipients report the mail as spam, Exchange can restrict the sending mailbox. In bad cases it restricts the whole tenant's outbound mail, which is your business email. | Contained to the provider account |
+| Portability | A second `IEmailSender` (Graph), not a config-only swap with the SMTP providers | SMTP: switching providers is config only |
+
+**Recommendation:**
+
+- **Admin and service-health mail:** use Microsoft 365. The recipient is your own work mailbox
+  in the same tenant, so the blast-radius risk doesn't apply.
+- **Mail to site users:** use Microsoft 365 if keeping vendors and cost down matters most. Use
+  Postmark if isolating the business mailbox matters more.
+- Either way, the Azure tenant cleanup isn't required first.
+
+**Interaction with the [delegated identity plan](delegated-identity-provider.md):** if sign-in
+moves to a hosted provider, that provider sends the account mail itself: confirmation, email
+codes and password reset. Entra External ID can also hand its one-time-code mail to a custom
+email provider through an authentication extension. Then the app sends only admin mail. If the
+identity work is likely to ship before 2028, this migration shrinks to "send admin mail through
+Microsoft 365 Graph," and the transactional provider isn't needed.
 
 ### SMTP or the provider's HTTP API
 
@@ -205,7 +270,11 @@ Fold the as-built design into the reference docs and delete this plan in the cle
 
 ## Open questions
 
-- **Provider.** Postmark is recommended. SES if AWS is already in play.
+- **Provider.** Microsoft 365 via Graph for admin mail. For mail to site users, choose between
+  Microsoft 365 and Postmark (see the trade-offs above), or skip it if the delegated identity
+  plan ships first. Use SES if AWS is already in play.
+- **Is DKIM enabled for `music4dance.net` in Microsoft 365** (Defender portal → Email
+  authentication)? It's needed before the Microsoft 365 option sends to the public.
 - **Volume.** Check the ACS resource's send metrics for the last few months to pick a plan
   tier. Expected to be well under 10k per month.
 - **Who owns the DNS zone,** and whether the existing SPF record is near the 10-DNS-lookup
