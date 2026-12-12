@@ -530,6 +530,10 @@ onboarding future developers: read access first, write access on request.
 
 ## Identity Provider Strategy
 
+**Superseded by [delegated-identity-provider](delegated-identity-provider.md)**, which picks
+this up in detail (providers, costs, migration, and OpenIddict in front of the provider). The
+summary below is kept for context.
+
 Broader than this project, and worth a straight answer: **don't couple an identity migration
 to the third-party API.** But the interest is well-founded, and this project moves toward it
 rather than away.
