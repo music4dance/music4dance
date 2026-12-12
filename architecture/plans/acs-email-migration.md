@@ -274,7 +274,10 @@ Fold the as-built design into the reference docs and delete this plan in the cle
   Microsoft 365 and Postmark (see the trade-offs above), or skip it if the delegated identity
   plan ships first. Use SES if AWS is already in play.
 - **Is DKIM enabled for `music4dance.net` in Microsoft 365** (Defender portal → Email
-  authentication)? It's needed before the Microsoft 365 option sends to the public.
+  authentication)? It's needed before the Microsoft 365 option sends to the public. The
+  `selector1` / `selector2._domainkey` CNAMEs for Microsoft 365 are already in DNS (see the
+  [Cloudflare record table](cloudflare-migration.md)), so it's probably on; confirm the portal
+  shows it as enabled.
 - **Volume.** Check the ACS resource's send metrics for the last few months to pick a plan
   tier. Expected to be well under 10k per month.
 - **Who owns the DNS zone,** and whether the existing SPF record is near the 10-DNS-lookup
