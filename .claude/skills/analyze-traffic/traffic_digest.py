@@ -44,14 +44,12 @@ SLOW_MINUTES_USUAL = 4    # ... unless the day had more minutes over 3 s than th
 COST_RISE_MS = 10_000     # a group's page jump that cost under GROUP_MIN server time is a note
                           # (scanner 404s, crawler 308s), unless its server time also rose
                           # GROUP_RATIO times its median and by at least this much
-# Known, self-paced callers (agent, group) left out of the new-agent and group checks: their
-# runs are expected and cheap, but they land in small groups whose medians are near zero.
-# Names are analyze_http_logs.py's FAMILIES names. They still appear in the email's tables.
-POLITE_AGENTS = {
-    ("Music-library matcher", "tool"),   # private library matcher, 1 request/8s, about weekly
-    ("5Six7Eight", "bot"),               # dance-club display: /song/search ~6/min, ~125 ms each,
-                                         # reads robots.txt; comes and goes for days at a time
-}
+# Known, self-paced callers (agent, group) left out of the new-agent and group checks.
+# Names are analyze_http_logs.py's FAMILIES names; they still appear in the email's tables.
+# Empty on purpose (2026-12-11): the private library matcher and 5Six7Eight are tracked like
+# any other caller for now, so their runs flag. If more callers like them turn up, give them a
+# group of their own with its own limits rather than exempting them here.
+POLITE_AGENTS = set()
 
 REPORTS = Path("local/logs/reports")
 

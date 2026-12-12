@@ -133,8 +133,7 @@ FAMILIES = [
     (r"scrapy", "Scrapy", "tool"),
     # Browser-shaped strings whose comment says it's a script but with no bot/spider/crawler
     # token. The library matcher ("privater-Musikbibliothek-Abgleich; langsam, 1 Anfrage/8s")
-    # paces itself and runs about weekly, so it gets its own name: the digest's POLITE_AGENTS
-    # leaves it out of the group checks.
+    # paces itself and runs about weekly, so it gets its own name to track it by in the digest.
     (r"musikbibliothek", "Music-library matcher", "tool"),
     (r"research script", "Self-described script", "tool"),
     (r"headlesschrome|phantomjs|puppeteer|playwright|selenium|lightpanda", "Headless browser", "tool"),

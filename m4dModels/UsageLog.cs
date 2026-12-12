@@ -2,6 +2,15 @@
 
 public class UsageLog
 {
+    // Column lengths, used by DanceMusicContext.OnModelCreating and by the usage beacon, which
+    // clips each value to fit
+    public const int UsageIdLength = 40;
+    public const int PageLength = 100;
+    public const int QueryLength = 256;
+    public const int FilterLength = 256;
+    public const int ReferrerLength = 1024;
+    public const int UserAgentLength = 256;
+
     public long Id { get; set; }
     public string UsageId { get; set; }
     public string UserName { get; set; }

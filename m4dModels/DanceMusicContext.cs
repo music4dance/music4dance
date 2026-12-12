@@ -92,13 +92,13 @@ public class DanceMusicContext(DbContextOptions<DanceMusicContext> options) : Id
         _ = builder.Entity<Search>().Ignore(u => u.Filter);
 
         _ = builder.Entity<UsageLog>().Property(u => u.UsageId).IsRequired();
-        _ = builder.Entity<UsageLog>().Property(u => u.UsageId).HasMaxLength(40);
+        _ = builder.Entity<UsageLog>().Property(u => u.UsageId).HasMaxLength(m4dModels.UsageLog.UsageIdLength);
         _ = builder.Entity<UsageLog>().Property(u => u.UserName);
-        _ = builder.Entity<UsageLog>().Property(u => u.Page).HasMaxLength(100);
-        _ = builder.Entity<UsageLog>().Property(u => u.Query).HasMaxLength(256);
-        _ = builder.Entity<UsageLog>().Property(u => u.Filter).HasMaxLength(256);
-        _ = builder.Entity<UsageLog>().Property(u => u.Referrer).HasMaxLength(1024);
-        _ = builder.Entity<UsageLog>().Property(u => u.UserAgent).HasMaxLength(256);
+        _ = builder.Entity<UsageLog>().Property(u => u.Page).HasMaxLength(m4dModels.UsageLog.PageLength);
+        _ = builder.Entity<UsageLog>().Property(u => u.Query).HasMaxLength(m4dModels.UsageLog.QueryLength);
+        _ = builder.Entity<UsageLog>().Property(u => u.Filter).HasMaxLength(m4dModels.UsageLog.FilterLength);
+        _ = builder.Entity<UsageLog>().Property(u => u.Referrer).HasMaxLength(m4dModels.UsageLog.ReferrerLength);
+        _ = builder.Entity<UsageLog>().Property(u => u.UserAgent).HasMaxLength(m4dModels.UsageLog.UserAgentLength);
 
         _ = builder.Entity<UsageLog>().HasIndex(u => u.UserName);
         _ = builder.Entity<UsageLog>().HasIndex(u => u.UsageId);

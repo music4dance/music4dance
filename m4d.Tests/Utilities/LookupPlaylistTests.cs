@@ -84,6 +84,27 @@ public class LookupPlaylistTests
     }
 
     [TestMethod]
+    public async Task LookupPlaylist_OnlyLocalFiles_ForAViewer_ReturnsNull()
+    {
+        // A viewer (no oldTrackList) gets "doesn't exist or is empty" for a playlist with no
+        // tracks they can use, as before
+        var playlist = await Manager().LookupPlaylist(
+            Spotify, "https://open.spotify.com/playlist/" + SpotifyFixtureHandler.LocalFileOnlyPlaylistId);
+
+        Assert.IsNull(playlist);
+    }
+
+    [TestMethod]
+    public async Task LookupPlaylist_OnlyLocalFiles_ForTheBatch_ReturnsPlaylistWithNoTracks()
+    {
+        var playlist = await Manager().LookupPlaylist(
+            Spotify, "https://open.spotify.com/playlist/" + SpotifyFixtureHandler.LocalFileOnlyPlaylistId, []);
+
+        Assert.IsNotNull(playlist);
+        Assert.IsEmpty(playlist.Tracks);
+    }
+
+    [TestMethod]
     public async Task LookupPlaylist_NoItemsButMoreTracksThanKnown_ReturnsNull()
     {
         // The playlist says it has 3 tracks, the caller knows 1, and no items came back: that's a

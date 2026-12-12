@@ -770,9 +770,10 @@ public class MusicServiceManager(IConfiguration configuration)
 
     // Every item the service counts came back, so a playlist with no new tracks was read in
     // full: its extra items are ones that never become tracks (a local file, a track Spotify
-    // removed, the same track twice)
-    private static bool AllItemsRead(int? totalTracks, int itemsRead) =>
-        totalTracks is > 0 && itemsRead >= totalTracks.Value;
+    // removed, the same track twice). Only for a caller asking what's new (oldTrackList): to a
+    // viewer, a playlist with no tracks they can use is still "doesn't exist or is empty"
+    private static bool AllItemsRead(int? totalTracks, int itemsRead, IEnumerable<string> oldTrackList) =>
+        oldTrackList != null && totalTracks is > 0 && itemsRead >= totalTracks.Value;
 
     public async Task<GenericPlaylist> LookupPlaylist(MusicService service, string url,
         IEnumerable<string> oldTrackList = null, IPrincipal principal = null,
@@ -857,7 +858,7 @@ public class MusicServiceManager(IConfiguration configuration)
         // counts items that never become tracks (2026-12-11: 88 items, 85 known ids, the rest
         // local files or repeats) loaded fine if every item it counts came back.
         if (tracks == null || (tracks.Count == 0 && !AllTracksKnown(totalTracks, oldTrackList)
-            && !AllItemsRead(totalTracks, itemsRead)))
+            && !AllItemsRead(totalTracks, itemsRead, oldTrackList)))
         {
             return null;
         }
