@@ -25,9 +25,15 @@ public class ArtistIndex
 
     private readonly List<(ArtistIndexEntry Entry, string Key, string SortKey)> _entries;
 
+    // For Find. Keys are unique in a fresh build, which groups by ArtistKey; DistinctBy keeps a
+    // snapshot loaded from disk safe if ArtistKey has changed since it was written.
+    private readonly Dictionary<string, ArtistIndexEntry> _byKey;
+
     private ArtistIndex(List<(ArtistIndexEntry Entry, string Key, string SortKey)> entries, DateTime built)
     {
         _entries = entries;
+        _byKey = entries.DistinctBy(e => e.Key)
+            .ToDictionary(e => e.Key, e => e.Entry, StringComparer.Ordinal);
         Built = built;
     }
 
@@ -253,6 +259,21 @@ public class ArtistIndex
                 .Take(limit)
                 .Select(e => e.Entry)
         ];
+    }
+
+    /// <summary>
+    /// The artist whose name is exactly <paramref name="name"/>, ignoring case and diacritics as
+    /// <see cref="Search"/> does; null when no artist in the index has that name.
+    /// </summary>
+    /// <remarks>
+    /// No song-count threshold, unlike the listings: every artist here has a page, and someone who
+    /// typed a one-song artist's full name is looking for exactly that page, even though the index
+    /// page's default view hides it.
+    /// </remarks>
+    public ArtistIndexEntry Find(string name)
+    {
+        var key = ArtistSplitter.ArtistKey(name ?? string.Empty);
+        return key.Length == 0 ? null : _byKey.GetValueOrDefault(key);
     }
 
     public IReadOnlyList<ArtistIndexEntry> Top(int count) =>

@@ -63,6 +63,9 @@ this account should carry both. If you notice a pushed commit is missing the sig
 - **Icons**: Use `unplugin-icons` auto-imported components (`<IBiCheckCircleFill />`, etc.). **Never** use `<i class="bi bi-icon-name">`.
 - **Bootstrap**: Always use `bootstrap-vue-next` components (`<BButton>`, `<BCard>`, etc.) over raw Bootstrap CSS/JS patterns.
 - **PageFrame**: Every Vue page app (`src/pages/*/App.vue`) **must** wrap its template in `<PageFrame id="app" :title="...">`. Skipping it drops all site chrome (nav, footer, branding).
+  `:title` may be left off when the page needs a heading PageFrame can't render (it shows `title` as
+  plain text in its own `<h1>`), e.g. one with a link or other markup in it: the page then renders
+  its own `<h1>` as the first thing in the slot. Don't pass `:title` as well, or the page gets two.
 - **Functional style**: Prefer `map/filter/reduce/sort` over imperative loops.
 
 ### MPA Reactivity Pitfall
