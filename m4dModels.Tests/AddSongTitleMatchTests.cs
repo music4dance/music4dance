@@ -127,6 +127,18 @@ public class AddSongTitleMatchTests
     }
 
     [TestMethod]
+    public async Task Artist_ABandNamedWithAnAmpersandDoesNotMatchItsHalvesAsAFeaturedCredit()
+    {
+        // The other credit's names must not split a band's name (ArtistSplitter's protected acts)
+        var dms = await CreateService("AddTitle_ProtectedAct");
+        _ = await Save(dms, "Fantasy", "Earth, Wind & Fire");
+
+        var merge = await Match(dms, await Incoming(dms, "Fantasy", "Earth, Wind feat. Fire"));
+
+        Assert.IsNull(merge.Right);
+    }
+
+    [TestMethod]
     public async Task Artist_AnAmpersandCreditDoesNotMatchItsFirstArtistAlone()
     {
         var dms = await CreateService("AddTitle_AmpersandAlone");

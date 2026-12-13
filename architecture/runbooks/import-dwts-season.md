@@ -2,7 +2,7 @@
 
 **Type:** Runbook
 **Status:** Current
-**Last verified:** 2026-12-05
+**Last verified:** 2026-12-12
 **Code:** `scripts/prepare-dwts-upload.py`, `m4d/ViewModels/UploadCatalogPreset.cs` (`dwts-season`),
 `m4d/Areas/Admin/Controllers/UploadCatalogController.cs`
 
@@ -51,9 +51,10 @@ and the week's theme (for example `Halloween Night`) when it has one. The format
    | `unknown-dance`    | yes              | Put the dance ID in `DANCE` (see `dances.json`), or delete the row             |
    | `medley-guess`     | yes              | A multi-dance number paired with several songs in order: check the pairing     |
    | `no-title`         | yes              | Fill in or delete                                                              |
+   | `unquoted`         | yes              | The cell had no quoted title, so it was split at a dash: check the title and artist |
    | `medley`           | no               | One of several songs in a number, usually a freestyle                         |
    | `artist-shared`    | no               | `"A" & "B" — Artist`: the artist was copied to the earlier song               |
-   | `artist-suggested` | no               | Someone filled in an artist the page didn't give. Check it                    |
+   | `artist-suggested` | no               | Not set by the script: add it by hand when you fill in an artist the page didn't give, so a second reviewer checks it |
 
    When a row is dealt with, clear its blocking flag or delete the row. A good artist is the one
    whose recording the catalog already has, or should have. A quick search of the site shows
@@ -67,7 +68,12 @@ and the week's theme (for example `Halloween Night`) when it has one. The format
 
    This writes `local/DWTS/upload/dwts-35-a.tsv` and, if the season repeats a song,
    `dwts-35-b.tsv`. Upload Catalog drops a row whose title and artist repeat an earlier row of the
-   same upload (`SongIndex.RemoveDuplicateSongs`), so the repeats go in the second file.
+   same upload (`SongIndex.RemoveDuplicateSongs`), so the repeats go in the second file. The build
+   compares titles and artists roughly as the server does (`Song.CreateNormalForm`: no case,
+   accents, punctuation, bracketed text or small words), so "Earth, Wind & Fire" and "Earth, Wind,
+   and Fire" count as one artist. A song danced three or more times in a season stops the build
+   with an error, since two files can't hold it; that hasn't happened yet, so the script would
+   need a third file.
 
 4. **Upload** each file in turn at `/Admin/UploadCatalog?preset=dwts-season`. The preset sets the
    user (`dwts`), the `DWTS` and `United States` tags, and a tab separator, and it leaves Headers

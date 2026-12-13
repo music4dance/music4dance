@@ -35,6 +35,7 @@ import csv
 import json
 import re
 import sys
+import unicodedata
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
@@ -102,7 +103,7 @@ NOT_THEMES = re.compile(
     r"^(premiere|finale|semi-?finals?|quarter-?finals?|week \d+)$", re.IGNORECASE)
 
 # Flags that stop the build until a person deals with the row
-BLOCKING = {"no-title", "no-artist", "unknown-dance", "medley-guess"}
+BLOCKING = {"no-title", "no-artist", "unknown-dance", "medley-guess", "unquoted"}
 
 # The columns a reviewer edits come first; the long ones (NOTE, DANCERS) go last so they don't push
 # the rest off screen. build() reads by header name, so the order is free to change.
@@ -157,18 +158,21 @@ def clean(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
-def cell_text(cell: Tag, separator: str = " ") -> str:
+def cell_text(cell: Tag | None, separator: str = " ") -> str:
+    if cell is None:
+        return ""
     for sup in cell.select("sup.reference, sup.noprint, span.sortkey, .mw-ref"):
         sup.decompose()
     return clean(cell.get_text(separator))
 
 
-def expand(table: Tag) -> list[list[Tag]]:
-    """The table's rows as cell elements, with rowspan and colspan cells repeated."""
-    grid: list[list[Tag]] = []
+def expand(table: Tag) -> list[list[Tag | None]]:
+    """The table's rows as cell elements, with rowspan and colspan cells repeated (None where a
+    row has no cell before a rowspan cell further on)."""
+    grid: list[list[Tag | None]] = []
     pending: dict[int, tuple[Tag, int]] = {}
     for tr in table.find_all("tr"):
-        row: list[Tag] = []
+        row: list[Tag | None] = []
         cells = iter(tr.find_all(["th", "td"], recursive=False))
         col = 0
         while True:
@@ -182,6 +186,8 @@ def expand(table: Tag) -> list[list[Tag]]:
             cell = next(cells, None)
             if cell is None:
                 if any(c >= col for c in pending):
+                    # A gap before a rowspan cell: keep each cell at its column's index
+                    row.append(None)
                     col += 1
                     continue
                 break
@@ -236,22 +242,27 @@ def parse_music(text: str, default_artist: str) -> tuple[list[tuple[str, str]], 
     if not matches:
         if not text:
             return [], ["no-title"], ""
-        # Unquoted: "Title — Artist" or just a title
+        # Unquoted: "Title — Artist" or just a title. A dash can also be part of the title
+        # ("Symphony No. 5 - Allegro"), so a split is flagged for review
         parts = re.split(r"\s+[—–-]\s+", text, maxsplit=1)
         title = parts[0]
-        artist = parts[1] if len(parts) > 1 else default_artist
-        return [(title, artist)], ([] if artist else ["no-artist"]), "; ".join(notes)
+        artist = normalize_artist(parts[1]) if len(parts) > 1 else default_artist
+        flags = (["unquoted"] if len(parts) > 1 else []) + ([] if artist else ["no-artist"])
+        return [(title, artist)], flags, "; ".join(notes)
 
     songs: list[list[str]] = []
     for i, m in enumerate(matches):
         end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
         tail = text[m.end():end].strip()
         # Strip the joiner that leads into the next song
-        tail = re.sub(r"\s*(?:&|/|,|and)\s*$", "", tail).strip()
+        tail = re.sub(r"\s*(?:&|/|,|\band)\s*$", "", tail).strip()
         artist = ""
         feat = re.match(r"^\(\s*(feat\.?|featuring)\s+([^)]*)\)", tail)
         if feat:
-            artist = f"{default_artist} feat. {clean(feat.group(2))}" if default_artist else ""
+            # "Title" (feat. Y) — X, or (feat. Y) alone under a "Prince music" header
+            rest = tail[feat.end():].strip()
+            lead = rest.lstrip("—–- ").strip() if re.match(r"^[—–-]", rest) else default_artist
+            artist = f"{lead} feat. {clean(feat.group(2))}" if lead else ""
         elif re.match(r"^[—–-]", tail):
             artist = tail.lstrip("—–- ").strip()
         songs.append([clean(m.group(1)), artist])
@@ -282,8 +293,10 @@ def normalize_artist(artist: str) -> str:
     return artist.strip(" ,")
 
 
-def parse_dancers(cell: Tag) -> list[str]:
+def parse_dancers(cell: Tag | None) -> list[str]:
     """First names of everyone in a Couple cell; team captains (no "&") are left out."""
+    if cell is None:
+        return []
     for sup in cell.select("sup.reference"):
         sup.decompose()
     # Split on the cell's line breaks before clean() folds them into spaces
@@ -427,7 +440,32 @@ def tag(value: str) -> str:
     return re.sub(r"[:|]", " ", value).strip() + ":Other"
 
 
+# Small words Song.CreateNormalForm drops (Song.Ignore)
+IGNORED_WORDS = {"A", "AT", "AND", "FROM", "IN", "OF", "OR", "THE"}
+
+
+def normal_form(text: str) -> str:
+    """Close to Song.CreateNormalForm, which RemoveDuplicateSongs compares on: no accents, no
+    bracketed text, no small words, letters and digits only. Where it differs (it keeps a dance
+    remix note in brackets) this key is the looser one, which only sends a song to the second
+    file that didn't need to go there."""
+    text = unicodedata.normalize("NFD", text)
+    text = "".join(c for c in text if not unicodedata.combining(c))
+    text = re.sub(r"\([^)]*(?:\)|$)|\[[^\]]*(?:\]|$)", " ", text)
+    words = re.findall(r"[^\W_]+", text.upper())
+    return "".join(w for w in words if w not in IGNORED_WORDS)
+
+
+def title_artist_key(title: str, artist: str) -> str:
+    """Song.TitleArtistString, approximately."""
+    return f"{normal_form(title)}+{normal_form(artist)}"
+
+
 def build(season: int, force: bool) -> list[Path]:
+    def cell(r: dict, name: str) -> str:
+        # A row added by hand, or saved from Excel, can be missing its trailing cells
+        return (r.get(name) or "").strip()
+
     path = DWTS_DIR / f"dwts-{season}-review.tsv"
     if not path.exists():
         raise SystemExit(f"{path} not found: run extract {season} first")
@@ -436,25 +474,39 @@ def build(season: int, force: bool) -> list[Path]:
 
     blocked = [r for r in rows if BLOCKING & set((r.get("FLAGS") or "").split())]
     if blocked and not force:
-        lines = "\n".join(f"  episode {r['EPISODE']}: {r['TITLE']} - {r['ARTIST']} "
-                          f"[{r['FLAGS']}]" for r in blocked)
+        lines = "\n".join(f"  episode {cell(r, 'EPISODE')}: {cell(r, 'TITLE')} - {cell(r, 'ARTIST')} "
+                          f"[{cell(r, 'FLAGS')}]" for r in blocked)
         raise SystemExit(
             f"Season {season}: {len(blocked)} row(s) still flagged in {path.name}:\n{lines}\n"
             "Fix them and clear the flag (or delete the row), or pass --force.")
 
+    bad = [n for n, r in enumerate(rows, start=2) if not cell(r, "EPISODE").isdigit()]
+    if bad:
+        raise SystemExit(f"Season {season}: EPISODE isn't a number on line(s) "
+                         f"{', '.join(map(str, bad))} of {path.name}")
+
     first: list[list[str]] = []
     repeat: list[list[str]] = []
-    seen: set[str] = set()
+    appearances: dict[str, list[dict]] = {}
     for r in rows:
-        tags = [f"Season {season}:Other", f"Episode {int(r['EPISODE'])}:Other"]
-        if (r.get("THEME") or "").strip():
-            tags.append(tag(r["THEME"]))
-        out = [r["DANCE"].strip(), r["DANCERS"].strip(), r["TITLE"].strip(),
-               r["ARTIST"].strip(), "|".join(tags)]
-        # RemoveDuplicateSongs keys on title + artist, case-insensitively close enough
-        key = f"{r['TITLE'].strip().lower()}|{r['ARTIST'].strip().lower()}"
-        (repeat if key in seen else first).append(out)
-        seen.add(key)
+        tags = [f"Season {season}:Other", f"Episode {int(cell(r, 'EPISODE'))}:Other"]
+        if cell(r, "THEME"):
+            tags.append(tag(cell(r, "THEME")))
+        out = [cell(r, "DANCE"), cell(r, "DANCERS"), cell(r, "TITLE"), cell(r, "ARTIST"),
+               "|".join(tags)]
+        key = title_artist_key(cell(r, "TITLE"), cell(r, "ARTIST"))
+        seen = appearances.setdefault(key, [])
+        (repeat if seen else first).append(out)
+        seen.append(r)
+
+    thrice = {k: v for k, v in appearances.items() if len(v) > 2}
+    if thrice:
+        lines = "\n".join(f"  {cell(v[0], 'TITLE')} - {cell(v[0], 'ARTIST')}: episodes "
+                          f"{', '.join(cell(r, 'EPISODE') for r in v)}" for v in thrice.values())
+        raise SystemExit(
+            f"Season {season}: a song appears more than twice, and the build only splits a season "
+            f"into two upload files:\n{lines}\nUpload Catalog keeps one row per song in a file, so "
+            "the script needs a third file for this season.")
 
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     written = []
