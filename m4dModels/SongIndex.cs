@@ -1139,7 +1139,8 @@ public class SongIndex
     }
 
     // Whether two credits name the same artist for the add-time match (SharedIdMatcher.CreditKey):
-    // a blank credit matches anything, as it does in the title-artist match. The incoming song's
+    // a blank credit matches anything, as it does in the title-artist match, and so do two credits
+    // that name the same individual artists ("X feat. Y", "X & Y"). The incoming song's
     // knowledge is passed in (see MergeFromTitle); the candidate's is looked up here.
     private async Task<bool> CreditsAgree(Song song, IArtistKnowledge songKnowledge, Song other)
     {
@@ -1149,7 +1150,8 @@ public class SongIndex
         }
 
         var knowledge = CombineKnowledge(songKnowledge, await ArtistKnowledgeOrNull(other), song, other);
-        return SharedIdMatcher.CreditKey(song.Artist, knowledge) == SharedIdMatcher.CreditKey(other.Artist, knowledge);
+        return SharedIdMatcher.CreditKey(song.Artist, knowledge) == SharedIdMatcher.CreditKey(other.Artist, knowledge) ||
+            SharedIdMatcher.SameIndividualArtists(song, other, knowledge);
     }
 
     /// <summary>

@@ -257,6 +257,7 @@ public class UploadCatalogController(
             return View("Review", review.Merge);
         }
 
+        ViewBag.ErrorMessage = "No songs were found in the upload.";
         return View("Error");
     }
 
@@ -269,6 +270,10 @@ public class UploadCatalogController(
         string headers, string separator)
     {
         var initial = GetReviewById(fileId);
+        if (initial == null)
+        {
+            return ReviewMissing();
+        }
 
         ViewBag.Name = "Upload Catalog";
         ViewBag.FileId = fileId;
@@ -287,15 +292,30 @@ public class UploadCatalogController(
         // ApplicationUser so the commit is still attributed to the correct name.
         var commitUser = await Database.FindUser(userName) ?? new ApplicationUser(userName);
 
-        var count = await CommitCatalog(
-            Database, initial,
-            commitUser, danceIds);
+        if (!initial.TryBeginCommit())
+        {
+            return AlreadyCommitted(initial);
+        }
+
+        var count = 0;
+        try
+        {
+            count = await CommitCatalog(
+                Database, initial,
+                commitUser, danceIds);
+        }
+        finally
+        {
+            initial.EndCommit(count > 0);
+        }
 
         if (count == 0)
         {
+            ViewBag.ErrorMessage = "Nothing was saved: the upload had no songs to merge.";
             return View("Error");
         }
 
+        initial.UserName = userName;
         ViewBag.UserName = userName;
         return View("Committed", (IEnumerable<LocalMerger>)initial.Merge);
     }
@@ -311,6 +331,15 @@ public class UploadCatalogController(
         string headers, string separator)
     {
         var review = GetReviewById(fileId);
+        if (review == null)
+        {
+            return ReviewMissing();
+        }
+
+        if (review.IsCommitted)
+        {
+            return AlreadyCommitted(review);
+        }
 
         ViewBag.Name = "Preview Catalog";
         ViewBag.FileId = fileId;
@@ -326,6 +355,7 @@ public class UploadCatalogController(
 
         if (songs.Count == 0)
         {
+            ViewBag.ErrorMessage = "Nothing to preview: the upload had no songs to merge.";
             return View("Error");
         }
 
@@ -343,13 +373,36 @@ public class UploadCatalogController(
     public async Task<ActionResult> CommitPreview(int fileId)
     {
         var review = GetReviewById(fileId);
+        if (review == null)
+        {
+            return ReviewMissing();
+        }
+
+        // Claim the commit first, so a second post of this form (a double-click, a refresh, or
+        // Back and resubmit) shows the earlier results instead of an error or a second save
+        if (!review.TryBeginCommit())
+        {
+            return AlreadyCommitted(review);
+        }
 
         if (review.Songs == null || review.Songs.Count == 0)
         {
+            review.EndCommit(false);
+            ViewBag.ErrorMessage = "There are no previewed songs to commit. Run Preview Properties again.";
             return View("Error");
         }
 
-        await Database.SongIndex.SaveSongs(review.Songs);
+        var saved = false;
+        try
+        {
+            await Database.SongIndex.SaveSongs(review.Songs);
+            saved = true;
+        }
+        finally
+        {
+            review.EndCommit(saved);
+        }
+
         var mergeResults = review.Merge;
         review.Songs = null;  // free memory — songs are now in the index
 
@@ -396,12 +449,37 @@ public class UploadCatalogController(
         }
     }
 
+    // Null when the id isn't in the cache, e.g. after the server restarted
     private static Review GetReviewById(int id)
     {
         lock (Reviews)
         {
-            return Reviews[id];
+            return id >= 0 && id < Reviews.Count ? Reviews[id] : null;
         }
+    }
+
+    private ActionResult ReviewMissing()
+    {
+        ViewBag.ErrorMessage =
+            "This upload is no longer available, probably because the server restarted. " +
+            "<a href=\"/Admin/UploadCatalog\">Upload the catalog again</a>.";
+        return View("Error");
+    }
+
+    // A second commit of the same upload: show the earlier results rather than saving again
+    private ActionResult AlreadyCommitted(Review review)
+    {
+        if (!review.IsCommitted)
+        {
+            ViewBag.ErrorMessage =
+                "This upload is still being committed by an earlier request. " +
+                "Wait a moment, then check the songs before trying again.";
+            return View("Error");
+        }
+
+        ViewBag.AlreadyCommitted = true;
+        ViewBag.UserName = review.UserName;
+        return View("Committed", (IEnumerable<LocalMerger>)review.Merge);
     }
 
     // This is pretty kludgy as this is a basically a temporary

@@ -151,6 +151,7 @@ into `runbooks/` as its area is consolidated.
 | Analyze usage logs | [runbooks/analyze-usage-logs](runbooks/analyze-usage-logs.md) |
 | Add a new dance type | [runbooks/add-a-dance](runbooks/add-a-dance.md) |
 | Run tempo validation over the existing catalog | [runbooks/validate-catalog-tempo](runbooks/validate-catalog-tempo.md) |
+| Import a Dancing with the Stars season (Wikipedia to Upload Catalog) | [runbooks/import-dwts-season](runbooks/import-dwts-season.md) |
 | Set up a local contributor environment | [contributor-setup](dev-testing/contributor-setup.md) |
 
 ## Open plans

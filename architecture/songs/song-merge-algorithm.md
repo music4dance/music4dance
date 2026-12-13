@@ -2,7 +2,7 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-12-02 (title-based merge candidates and auto-merge removed); 2026-11-23 (§ Matching new songs by title rewritten; the snapshot audit is in the plan; § Matching new songs by title traced 2026-11-21; § Merging and § Unmerging written with the code 2026-11-14; § Settling the fields traced 2026-11-04; § Matching new songs by service id traced 2026-11-03; the rest: code references checked, behavior not re-traced)
+**Last verified:** 2026-12-12 (add-time artist match by individual artists); 2026-12-02 (title-based merge candidates and auto-merge removed); 2026-11-23 (§ Matching new songs by title rewritten; the snapshot audit is in the plan; § Matching new songs by title traced 2026-11-21; § Merging and § Unmerging written with the code 2026-11-14; § Settling the fields traced 2026-11-04; § Matching new songs by service id traced 2026-11-03; the rest: code references checked, behavior not re-traced)
 **Code:** `m4d/Controllers/SongController.cs` (merge actions, `Unmerge`), `m4dModels/SongIndex.cs` (`SimpleMergeSongs`, `RenumberAlbums`, `UnmergeSong`, `BuildUnmerge`, service id matching), `m4dModels/Song.cs` (`GetAltids`, `GetUnmergeableSources`), `m4d/ClientApp/src/pages/song/components/FieldEditor.vue` (merged-value links), `m4d/ClientApp/src/pages/song/components/UnmergeSection.vue`
 
 ## Overview
@@ -74,8 +74,14 @@ reviews whatever isn't an exact match.
    - **Artist**: a blank credit on either side matches. Otherwise each credit is compared under
      its preferred name (`ArtistAliases.PreferredCredit`, so "Pink" is "P!nk") and without its
      leader's backing group (`ArtistSplitter.RemoveBackingGroup`, so "Benny Goodman and His
-     Orchestra" is "Benny Goodman"). The catalog's artist knowledge is fetched for the two credits
-     (`GetArtistKnowledge`, which only queries the index for a credit with ambiguous separators).
+     Orchestra" is "Benny Goodman") or its feat. credit (so "X feat. Y" is "X")
+     (`SharedIdMatcher.CreditKey`). Failing that, two credits that name the same two or more
+     individual artists match however they join them (`SharedIdMatcher.SameIndividualArtists`):
+     "Kesha feat. The Dap-Kings Horns" is "Kesha & The Dap-Kings Horns". Each credit is split
+     knowing the names the other splits into, so an ambiguous "&" splits when the other credit
+     names its halves. "Kesha" alone still doesn't match "Kesha & The Dap-Kings Horns". The
+     catalog's artist knowledge is fetched for the two credits (`GetArtistKnowledge`, which only
+     queries the index for a credit with ambiguous separators).
 3. Of those, picks one that has the new song's first album (`MatchType.Exact`), else one whose
    length is within `SharedIdMatcher.LengthTolerance` (15 seconds, `MatchType.Length`), else the
    only candidate if there is just one (`MatchType.Weak`).
@@ -95,7 +101,7 @@ others:
 | --- | --- | --- |
 | Why the songs are compared | Only their titles: any catalog song with a similar title | They share a Spotify, iTunes or ISRC id |
 | Title | `CreateTitleHash` of the title without its version notes (`AddTitleKey`): case, accents, punctuation, small words and bracketed text are ignored (apart from a dance name or BPM in brackets). Qualifiers ("- Radio Edit", "- Live") still differ. | The same, or the same letters and digits (`SquashedTitle`). Version notes ("- Remastered 2011", "- Single Version") are removed, and so are qualifiers ("- Radio Edit", "- Live") that don't name a dance or a tempo (`TitleKey`). |
-| Artist | The credit under its preferred name, without the leader's backing group, as the review does (`CreditKey`). "Pink" and "P!nk" match; "X feat. Y" and "X" still differ. A blank credit matches any. | The credit under its preferred name (`ArtistAliases`), without the leader's backing group (`RemoveBackingGroup`). Later tiers also compare without feat. clauses, by individual artists, and by the lead artist alone. A song with no artist is never merged automatically. |
+| Artist | The credit under its preferred name, without the leader's backing group, as the review does (`CreditKey`). "Pink" and "P!nk" match, and so do "X feat. Y" and "X" (`CreditKey` drops the feat. credit) and "X feat. Y" and "X & Y" (the same individual artists). A blank credit matches any. | The credit under its preferred name (`ArtistAliases`), without the leader's backing group (`RemoveBackingGroup`). Later tiers also compare without feat. clauses, by individual artists, and by the lead artist alone. A song with no artist is never merged automatically. |
 | Length | Every match type: lengths more than 15 seconds apart (`LengthsApart`) rule a candidate out, and the length match takes one within 15 seconds (`LengthsAgree`). A `Weak` match needs its length to be within 15 seconds too, when both are known. | Over 15 seconds apart (`LengthTolerance`) keeps a cluster out of every Merge all task, unless every song has a tempo and they're within 2 BPM (`TemposAgree`) |
 | Tempo | Not used. Tempo usually isn't known until after the match (`UpdateAudioData`). | Can outweigh length |
 | Album | The new song's first album on a candidate settles it (`Exact`) | Not used to match |
@@ -103,9 +109,9 @@ others:
 | Names after the merge | The existing song keeps its title and artist | `FeaturedCleanup.Propose`: the title without its feat. clause or version notes, a credit that names every artist, and individual artists under their preferred names |
 | A doubtful match | Add by link or search: a new song. Imports: `Weak`, merged when only one candidate remains. | Left for a person to review |
 
-So adding a song still creates a duplicate when the difference is a feat. clause in the credit,
+So adding a song still creates a duplicate when the difference is
 a qualifier ("- Radio Edit", "- Acoustic"), or a version note the title match doesn't take off,
-unless a service id or ISRC links the two. Aliases, backing groups and version notes now match.
+unless a service id or ISRC links the two. Aliases, backing groups, feat. credits and version notes now match.
 Lengths more than 15 seconds apart never match by title (service ids and ISRCs still link songs
 whatever their lengths), so an import can no longer merge two
 recordings whose lengths are far apart, even when only one candidate has the same title and

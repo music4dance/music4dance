@@ -30,6 +30,13 @@ public sealed record UploadCatalogPreset(
                 TagGroup.BuildKey("DWTS", "Other"),
             ]).ToString(),
             SeasonAndEpisode: true),
+        new("dwts-season", "Dancing with the Stars season",
+            "A whole season from scripts/prepare-dwts-upload.py: its header row names the columns and each row carries its own season and episode tags",
+            Separator: @"\t", Headers: "", User: "dwts",
+            Tags: new TagList([
+                TagGroup.BuildKey("United States", "Other"),
+                TagGroup.BuildKey("DWTS", "Other"),
+            ]).ToString()),
     ];
 
     public static UploadCatalogPreset Find(string key) =>
