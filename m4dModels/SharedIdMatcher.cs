@@ -139,6 +139,28 @@ public static class SharedIdMatcher
         Song.CreateTitleHash(ArtistSplitter.RemoveBackingGroup(
             ArtistAliases.PreferredCredit(ArtistSplitter.RemoveArtistFeaturing(credit ?? "")), knowledge));
 
+    /// <summary>
+    /// Whether two songs' credits name the same individual artists, however each joins them: "X
+    /// feat. Y" and "X &amp; Y" both name X and Y. Each credit (with any feat. clause in its title) is
+    /// split knowing the names the other credit splits into, so an ambiguous "&amp;" in one splits
+    /// where the other names its halves; a credit that splits into a single artist never matches here
+    /// (CreditKey covers those).
+    /// </summary>
+    public static bool SameIndividualArtists(Song a, Song b, IArtistKnowledge knowledge = null)
+    {
+        IReadOnlyList<string> Split(Song s, IArtistKnowledge k) =>
+            ArtistSplitter.Split(s.Artist, s.Title, k).Artists;
+
+        var names = Split(a, knowledge).Concat(Split(b, knowledge));
+        var known = FeaturedCleanup.Either(knowledge, FeaturedCleanup.Knowing(names));
+        var first = Keys(Split(a, known));
+        var second = Keys(Split(b, known));
+        return first.Count > 1 && first.SetEquals(second);
+    }
+
+    private static HashSet<string> Keys(IEnumerable<string> artists) =>
+        [.. artists.Select(n => ArtistSplitter.ArtistKey(ArtistAliases.PreferredName(n)))];
+
     /// <summary>Whether both songs have a length and the two are within LengthTolerance of each other.</summary>
     public static bool LengthsAgree(Song a, Song b) =>
         a.Length is > 0 && b.Length is > 0 && Math.Abs(a.Length.Value - b.Length.Value) <= LengthTolerance;
