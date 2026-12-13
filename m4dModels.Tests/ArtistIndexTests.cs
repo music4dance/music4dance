@@ -85,6 +85,20 @@ public class ArtistIndexTests
     }
 
     [TestMethod]
+    [DataRow("Michael Bublé", "Michael Bublé")]
+    [DataRow("  michael buble ", "Michael Bublé")]
+    [DataRow("the beatles", "The Beatles")]
+    [DataRow("Beatles", null)]
+    [DataRow("Michael", null)]
+    [DataRow("Various Artists", null)]
+    [DataRow("", null)]
+    [DataRow(null, null)]
+    public void Find_MatchesWholeNameOnly(string name, string expected)
+    {
+        Assert.AreEqual(expected, BuildSample().Find(name)?.Name);
+    }
+
+    [TestMethod]
     public async Task SongIndexLocal_StreamsEffectiveArtists()
     {
         await DanceMusicTester.LoadDances();

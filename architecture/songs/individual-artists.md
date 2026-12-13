@@ -523,6 +523,13 @@ Two traps worth keeping in mind if this is touched:
 Site-wide search autocomplete over `Artists` is a different problem and still needs the rebuild —
 [#277](https://github.com/music4dance/music4dance/issues/277).
 
+The site-wide search page (`/search`, `SearchController.Index`) borrows the snapshot for one thing:
+when the whole query is an artist's name (`ArtistIndex.Find` — same `ArtistKey` folding, so case and
+diacritics don't matter, but no substring or leading-article match), its heading shows the
+index's spelling of the name (the most common one) and links to that artist's page. Like type-ahead it reads `Current`, so no snapshot simply means no link; crawlers skip the
+lookup altogether, so a sweep of `/search` can't be what starts a build. `Find` has no song-count
+threshold: every indexed artist has a page, even one the index page's default view hides.
+
 ---
 
 ### 9.5 What it costs in memory
