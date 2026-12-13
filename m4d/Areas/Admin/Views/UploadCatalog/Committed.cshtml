@@ -12,6 +12,14 @@
 
 <h1>@ViewBag.Title</h1>
 
+@if (ViewBag.AlreadyCommitted == true)
+{
+    <div class="alert alert-info">
+        This upload was already committed, so nothing was saved again. These are the results of
+        the earlier commit.
+    </div>
+}
+
 <h3>
     Committed @committed.Count song(s): @newCount new, @mergedCount updated.
 </h3>
