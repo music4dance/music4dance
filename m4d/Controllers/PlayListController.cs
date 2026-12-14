@@ -993,12 +993,7 @@ public class PlayListController(
         filter.Purchase = MusicService.GetService(ServiceType.Spotify).CID.ToString();
 
         // A stored search's "me" is the playlist's owner
-        var userFilter = filter.UserFilter;
-        if (userFilter.HasIdentity)
-        {
-            filter.User = userFilter.MapUsers(u =>
-                string.Equals(u, UserQuery.IdentityUser, StringComparison.OrdinalIgnoreCase) ? playlist.User : u).ToString();
-        }
+        filter = filter.WithIdentity(playlist.User);
 
         // Background refreshes don't read the UserVotesFilter flag: without it the vote clauses
         // are tested in memory, which finds the same songs

@@ -82,10 +82,14 @@ public class UserFilterTests
         Assert.AreEqual(@"+user1|t:A\;B\\C:Other", clause.Query);
         Assert.AreEqual(@"A;B\C:Other", clause.Argument);
 
-        var filter = UserFilter.Parse(clause.Query + ";-me|h");
+        // A backslash escapes, but a tag can't hold one: the clause is ignored
+        Assert.AreEqual("-me|h", UserFilter.Parse(clause.Query + ";-me|h").ToString());
+
+        var tagged = new UserQuery("user1", true, 't', "A;B:Other");
+        var filter = UserFilter.Parse(tagged.Query + ";-me|h");
         Assert.AreEqual(2, filter.Clauses.Count);
-        Assert.AreEqual(@"A;B\C:Other", filter.Clauses[1].Argument);
-        Assert.AreEqual("-me|h;" + clause.Query, filter.ToString());
+        Assert.AreEqual("A;B:Other", filter.Clauses[1].Argument);
+        Assert.AreEqual("-me|h;" + tagged.Query, filter.ToString());
     }
 
     [TestMethod]
@@ -161,13 +165,56 @@ public class UserFilterTests
     [TestMethod]
     public void Description_SingleClauseIsUnchanged_ManyAreListed()
     {
-        Assert.AreEqual(" excluding songs liked by me", UserFilter.Parse("-me|h").Description());
+        Assert.AreEqual(" excluding songs blocked by me", UserFilter.Parse("-me|h").Description());
         Assert.AreEqual(" including songs voted for by dwgray", UserFilter.Parse("+dwgray|d").Description());
 
         Assert.AreEqual(
             " excluding songs liked by me, including songs voted for Salsa by user1," +
             " including songs tagged Holiday by user2",
             UserFilter.Parse("-me|l;+user1|d:SLS;+user2|t:Holiday:Other").Description());
+    }
+
+    [TestMethod]
+    [DataRow("+bob|t:foo:")]
+    [DataRow("+bob|t:a::b")]
+    [DataRow("+bob|t:a:b:c:d")]
+    [DataRow("+bob|t:-foo")]
+    [DataRow("+bob|t:^foo")]
+    [DataRow("+bob|t:a|b")]
+    [DataRow("+bob|r:")]
+    [DataRow("+bob|t")]
+    public void TagClause_WithoutAUsableTag_IsIgnored(string cell)
+    {
+        var filter = UserFilter.Parse(cell + ";-me|h");
+
+        Assert.AreEqual("-me|h", filter.ToString());
+        Assert.AreEqual(1, filter.Ignored.Count);
+        Assert.IsNull(filter.PostPredicate(null, NoDances));
+    }
+
+    [TestMethod]
+    public void Argument_TrailingBackslash_IsDropped_SoTheFilterStillRoundTrips()
+    {
+        var clause = new UserQuery("bob", true, 't', "foo\\");
+        Assert.AreEqual("+bob|t:foo", clause.Query);
+
+        var filter = SongFilter.Create(false, "");
+        filter.User = clause.Query;
+        filter.TempoMin = 100;
+        var back = SongFilter.Create(false, filter.ToString());
+        Assert.AreEqual(clause.Query, back.User);
+        Assert.AreEqual(100, back.TempoMin);
+    }
+
+    [TestMethod]
+    public void WithIdentity_ResolvesMeOnly()
+    {
+        var filter = SongFilter.Create(false, "");
+        filter.User = "-me|l;+meg|d:SLS";
+
+        Assert.AreEqual("-dwgray|l;+meg|d:SLS", filter.WithIdentity("dwgray").User);
+        Assert.AreSame(filter, filter.WithIdentity(null));
+        Assert.AreEqual("-me|l;+meg|d:SLS", filter.User, "the original isn't changed");
     }
 
     #endregion

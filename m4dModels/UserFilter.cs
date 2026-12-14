@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 
 using DanceLibrary;
 
@@ -64,11 +64,54 @@ public sealed class UserFilter
     public static UserFilter FromClauses(IEnumerable<UserQuery> clauses)
     {
         var all = clauses.Where(c => c != null && !c.IsEmpty).ToList();
+
+        // A tag clause without a usable tag can't be planned: it's ignored, not run as "nothing"
+        var invalid = all.Where(c => c.IsTagClause && ValidTag(c.Argument) == null).ToList();
+        all = [.. all.Except(invalid)];
+
         var lists = all.Where(c => c.IsList).ToList();
         var activities = all.Where(c => !c.IsList).ToList();
         return new UserFilter(
             [.. lists.Take(MaxListClauses), .. activities.Take(MaxActivityClauses)],
-            [.. lists.Skip(MaxListClauses), .. activities.Skip(MaxActivityClauses)]);
+            [.. lists.Skip(MaxListClauses), .. activities.Skip(MaxActivityClauses), .. invalid]);
+    }
+
+    /// <summary>
+    /// A tag clause's argument when it is one tag, <c>Value</c> or <c>Value:Category</c>, trimmed;
+    /// null for anything else. A leading <c>+</c>, <c>-</c> or <c>^</c>, a <c>|</c> (all of which
+    /// a tag list reads as syntax) and a backslash aren't allowed.
+    /// </summary>
+    public static string ValidTag(string argument)
+    {
+        if (string.IsNullOrWhiteSpace(argument))
+        {
+            return null;
+        }
+
+        var tag = argument.Trim();
+        if (tag[0] is '+' or '-' or '^' || tag.Contains('|') || tag.Contains('\\'))
+        {
+            return null;
+        }
+
+        var parts = tag.Split(':');
+        return parts.Length > 2 || parts.Any(string.IsNullOrWhiteSpace) ? null : tag;
+    }
+
+    /// <summary>
+    /// The service's tag manager, or null when it has none loaded (a test service): tags are
+    /// then compared as written. The OData and the predicate must resolve tags the same way.
+    /// </summary>
+    public static TagManager SafeTagManager(DanceMusicCoreService dms)
+    {
+        try
+        {
+            return dms?.TagManager;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
     }
 
     /// <summary>The clauses, list clauses first</summary>
@@ -139,8 +182,9 @@ public sealed class UserFilter
         IndexCapabilities read = null)
     {
         var dances = filterDances?.ToList() ?? [];
+        var tagManager = SafeTagManager(dms);
         var parts = Clauses
-            .Select(c => ClauseOData(c, dms, dances, read ?? IndexCapabilities.None))
+            .Select(c => ClauseOData(c, tagManager, dances, read ?? IndexCapabilities.None))
             .Where(o => !string.IsNullOrWhiteSpace(o))
             .ToList();
         return parts.Count == 0 ? null : string.Join(" and ", parts);
@@ -220,7 +264,7 @@ public sealed class UserFilter
         return c.IsTagClause;
     }
 
-    private static string ClauseOData(UserQuery c, DanceMusicCoreService dms,
+    private static string ClauseOData(UserQuery c, TagManager tagManager,
         List<DanceObject> filterDances, IndexCapabilities read)
     {
         if (!IsResolved(c))
@@ -248,15 +292,38 @@ public sealed class UserFilter
         var touched = c.ODataFilter;
         if (c.IsTagged)
         {
-            var tag = TagArgument(c, dms?.TagManager);
-            var tagOData = tag == null ? null : new TagQuery(tag).GetODataFilter(dms);
-            if (!string.IsNullOrWhiteSpace(tagOData))
+            var tagOData = TagPushDown(TagArgument(c, tagManager));
+            if (tagOData != null)
             {
-                return $"{touched} and ({tagOData})";
+                return $"{touched} and {tagOData}";
             }
         }
 
         return touched;
+    }
+
+    /// <summary>
+    /// The index holds <paramref name="tag"/> (a primary, <c>Value:Category</c>) where
+    /// <see cref="UserTagActivity.Holds"/> looks for it: Music on the song, Style on a dance, Tempo
+    /// and Other on either. Null for a category the index has no field for.
+    /// </summary>
+    private static string TagPushDown(string tag)
+    {
+        if (tag == null)
+        {
+            return null;
+        }
+
+        var (value, category) = UserTagActivity.Split(tag);
+        value = value.Replace("'", "''");
+        return category switch
+        {
+            "Music" => $"GenreTags/any(t: t eq '{value}')",
+            "Style" => $"dance_ALL/StyleTags/any(t: t eq '{value}')",
+            "Tempo" or "Other" =>
+                $"({category}Tags/any(t: t eq '{value}') or dance_ALL/{category}Tags/any(t: t eq '{value}'))",
+            _ => null,
+        };
     }
 
     /// <summary>The vote clause on the UserVotes field: any (or, excluding, none) of its dances.</summary>
@@ -369,8 +436,8 @@ public sealed class UserFilter
     // A tag clause's tag, as the index has it: normalized and resolved to its primary
     private static string TagArgument(UserQuery c, TagManager tagManager)
     {
-        var argument = c.Argument;
-        return string.IsNullOrWhiteSpace(argument) ? null : UserActivity.Primary(argument.Trim(), tagManager);
+        var tag = ValidTag(c.Argument);
+        return tag == null ? null : UserActivity.Primary(tag, tagManager);
     }
     #endregion
 

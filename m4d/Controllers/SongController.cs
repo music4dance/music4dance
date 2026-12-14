@@ -1248,6 +1248,7 @@ public class SongController : ContentController
             StartAdminTask(name);
             AdminMonitor.UpdateTask(name);
             var tried = 0;
+            var resolved = filter.WithIdentity(UserName);
 
             var dms = Database.GetTransientService();
             _ = Task.Run(
@@ -1255,12 +1256,13 @@ public class SongController : ContentController
                 {
                     try
                     {
-                        // User clauses OData can't decide are tested here, on the page
-                        var predicate = filter.PostPredicate(dms);
+                        // User clauses OData can't decide are tested here, on the page. The
+                        // filter's own cruft level wins, as SongIndex.Search(SongFilter) has it
+                        var predicate = resolved.PostPredicate(dms);
                         var results = await dms.SongIndex.Search(
-                            filter.AzureSearchText,
-                            dms.SongIndex.AzureParmsFromFilter(filter, 2000, appliesPredicate: true),
-                            CruftFilter.AllCruft);
+                            resolved.AzureSearchText,
+                            dms.SongIndex.AzureParmsFromFilter(resolved, 2000, appliesPredicate: true),
+                            resolved.CruftFilter != CruftFilter.NoCruft ? resolved.CruftFilter : CruftFilter.AllCruft);
                         var songs = predicate == null
                             ? results.Songs
                             : [.. results.Songs.Where(predicate.Test)];
@@ -1909,7 +1911,7 @@ public class SongController : ContentController
             }
 
             var tried = 0;
-            var capturedFilter = Filter;
+            var capturedFilter = Filter.WithIdentity(UserName);
 
             var dms = Database.GetTransientService();
             _ = Task.Run(
@@ -2209,6 +2211,7 @@ public class SongController : ContentController
         int count = 1)
     {
         UseVue = UseVue.No;
+        filter = filter.WithIdentity(UserName);
         var p = await AzureParmsFromFilter(filter, 1000, appliesPredicate: true);
         p.IncludeTotalCount = true;
 

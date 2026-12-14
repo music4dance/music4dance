@@ -25,7 +25,9 @@ export class UserFilter {
       return;
     }
 
-    const clauses = all.filter((q) => q.query !== "null");
+    // A tag clause without a usable tag can't be planned: the server ignores it, and so does this
+    const invalid = all.filter((q) => q.isTagClause && !UserFilter.validTag(q.argument));
+    const clauses = all.filter((q) => q.query !== "null" && !invalid.includes(q));
     const lists = clauses.filter((q) => q.isList);
     const activities = clauses.filter((q) => !q.isList);
     this.clauses = [
@@ -35,7 +37,21 @@ export class UserFilter {
     this.ignored = [
       ...lists.slice(UserFilter.MaxListClauses),
       ...activities.slice(UserFilter.MaxActivityClauses),
+      ...invalid,
     ];
+  }
+
+  /**
+   * A tag clause's argument when it is one tag, `Value` or `Value:Category`, trimmed; undefined
+   * for anything else (mirrors UserFilter.ValidTag on the server).
+   */
+  public static validTag(argument?: string): string | undefined {
+    const tag = argument?.trim();
+    if (!tag || /^[+\-^]/.test(tag) || tag.includes("|") || tag.includes("\\")) {
+      return undefined;
+    }
+    const parts = tag.split(":");
+    return parts.length > 2 || parts.some((p) => !p.trim()) ? undefined : tag;
   }
 
   public static fromClauses(clauses: UserQuery[]): UserFilter {
@@ -73,23 +89,11 @@ export class UserFilter {
       .join(", ");
   }
 
-  /** Splits a cell on `;`, skipping any an argument escaped */
+  /**
+   * Splits a cell on `;`, skipping any an argument escaped: each clause is a run of escaped
+   * characters and anything but `;` or `\`. Empty clauses don't matter, since they're dropped.
+   */
   private static split(cell: string): string[] {
-    const ret: string[] = [];
-    let current = "";
-    for (let i = 0; i < cell.length; i++) {
-      const ch = cell[i]!;
-      if (ch === "\\" && i + 1 < cell.length) {
-        current += ch + cell[i + 1];
-        i += 1;
-      } else if (ch === ";") {
-        ret.push(current);
-        current = "";
-      } else {
-        current += ch;
-      }
-    }
-    ret.push(current);
-    return ret;
+    return cell.match(/(?:\\.|[^\\;])+/g) ?? [];
   }
 }

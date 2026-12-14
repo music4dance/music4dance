@@ -67,10 +67,7 @@ public class SongSearch(SongFilter filter, string userName, bool isPremium, Song
             }
 
             var currentUser = UserName;
-            Filter.User = userFilter.MapUsers(
-                u => string.Equals(u, UserQuery.IdentityUser, StringComparison.OrdinalIgnoreCase)
-                    ? currentUser
-                    : u).ToString();
+            Filter.User = Filter.WithIdentity(currentUser).User;
 
             // Other users' names are shown as their privacy asks, unless the requesting user is
             // an admin, who can view any user's songs regardless of that user's privacy setting
@@ -121,13 +118,7 @@ public class SongSearch(SongFilter filter, string userName, bool isPremium, Song
     public async Task<SearchResults> PredicateSearch(SearchOptions options)
     {
         // The real names: the predicate reads the song's history, and a save invalidates by them
-        var filter = Deanonymized ?? Filter;
-        if (filter.UserFilter.HasIdentity && IsAuthenticated)
-        {
-            filter = filter.Clone();
-            filter.User = filter.UserFilter.MapUsers(
-                u => string.Equals(u, UserQuery.IdentityUser, StringComparison.OrdinalIgnoreCase) ? UserName : u).ToString();
-        }
+        var filter = (Deanonymized ?? Filter).WithIdentity(UserName);
 
         var predicate = filter.PostPredicate(SongIndex.DanceMusicService, Read);
         if (predicate == null)

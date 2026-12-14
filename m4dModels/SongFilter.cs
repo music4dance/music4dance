@@ -735,24 +735,30 @@ public class SongFilter
     /// (deanonymized, <c>me</c> resolved).
     /// </summary>
     public UserFilterPredicate PostPredicate(DanceMusicCoreService dms, IndexCapabilities read = null) =>
-        IsRaw ? null : UserFilter.PostPredicate(SafeTagManager(dms), DanceQuery.Dances, read);
+        IsRaw ? null : UserFilter.PostPredicate(m4dModels.UserFilter.SafeTagManager(dms), DanceQuery.Dances, read);
+
+    /// <summary>
+    /// A copy with every <c>me</c> in the User cell resolved to <paramref name="userName"/>; this
+    /// filter itself when there is none, or no user to resolve it to (a <c>me</c> clause then
+    /// filters nothing).
+    /// </summary>
+    public SongFilter WithIdentity(string userName)
+    {
+        var userFilter = UserFilter;
+        if (string.IsNullOrWhiteSpace(userName) || !userFilter.HasIdentity)
+        {
+            return this;
+        }
+
+        var clone = Clone();
+        clone.User = userFilter.MapUsers(u =>
+            string.Equals(u, UserQuery.IdentityUser, StringComparison.OrdinalIgnoreCase) ? userName : u).ToString();
+        return clone;
+    }
 
     /// <summary>True when <see cref="PostPredicate"/> isn't null.</summary>
     public bool NeedsPredicate(IndexCapabilities read = null) =>
         !IsRaw && UserFilter.NeedsPredicate(DanceQuery.Dances, read);
-
-    private static TagManager SafeTagManager(DanceMusicCoreService dms)
-    {
-        try
-        {
-            return dms?.TagManager;
-        }
-        catch (Exception)
-        {
-            // No dance stats loaded (a test service): tags are compared as written
-            return null;
-        }
-    }
 
     protected string BuildOdataFilter(DanceMusicCoreService dms, string tempoFieldPath,
         IndexCapabilities read = null)

@@ -33,8 +33,12 @@ export class UserQuery {
     "artist-bot",
   ]);
 
+  /**
+   * Escapes `\` and `;`. A trailing backslash is dropped: escaped, it would end the cell in `\`,
+   * which the filter's own `\-` escape would join to the next cell.
+   */
   public static escapeArgument(argument: string): string {
-    return argument.replace(/\\/g, "\\\\").replace(/;/g, "\\;");
+    return argument.replace(/\\+$/, "").replace(/\\/g, "\\\\").replace(/;/g, "\\;");
   }
 
   public static unescapeArgument(argument: string): string {
@@ -140,6 +144,11 @@ export class UserQuery {
       return undefined;
     }
     return UserQuery.unescapeArgument(this.data.substring(colon + 1));
+  }
+
+  /** Holds a tag (`t`) or removed it (`r`) */
+  public get isTagClause(): boolean {
+    return this.modifier === "t" || this.modifier === "r";
   }
 
   /** Favorites or blocked: a list clause rather than an activity clause */

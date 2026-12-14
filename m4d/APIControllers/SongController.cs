@@ -52,7 +52,9 @@ ServiceHealthManager serviceHealth) : DanceMusicApiController(context, userManag
             }
             else if (!string.IsNullOrWhiteSpace(filter))
             {
-                var songFilter = Database.SearchService.GetSongFilter(filter);
+                // "me" is the caller; an anonymous caller's "me" clause filters nothing
+                var songFilter = Database.SearchService.GetSongFilter(filter)
+                    .WithIdentity(User.Identity?.Name);
                 var predicate = songFilter.PostPredicate(Database);
                 if (predicate == null)
                 {

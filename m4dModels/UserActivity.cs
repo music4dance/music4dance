@@ -1,4 +1,4 @@
-namespace m4dModels;
+﻿namespace m4dModels;
 
 /// <summary>
 /// What each user did to a song's tags, replayed from its history in one pass: the tags each
@@ -151,13 +151,27 @@ public sealed class UserTagActivity
     /// </summary>
     public bool Holds(string tag)
     {
-        var tagClass = new TagCount(tag).TagClass;
+        var (_, tagClass) = Split(tag);
         return tagClass switch
         {
             "Music" => SongTags.Contains(tag),
             "Style" => DanceTags.Contains(tag),
             _ => Tags.Contains(tag),
         };
+    }
+
+    /// <summary>A tag's value and category; a tag with no category is Other.</summary>
+    public static (string Value, string Category) Split(string tag)
+    {
+        var colon = tag.IndexOf(':');
+        if (colon < 0)
+        {
+            return (tag, "Other");
+        }
+
+        var rest = tag[(colon + 1)..];
+        var next = rest.IndexOf(':');
+        return (tag[..colon], next < 0 ? rest : rest[..next]);
     }
 
     /// <summary>True when the user's last action on <paramref name="tag"/> removed it.</summary>

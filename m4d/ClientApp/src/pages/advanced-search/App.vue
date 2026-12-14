@@ -130,6 +130,13 @@ const lengthMax = ref(filter.lengthMax ?? 600);
 // The first clause; the rest of a multi-clause cell isn't editable here yet
 const userQueryInit = filter.userQuery;
 
+// The single-clause controls below can't show more than one clause, or a clause with an
+// argument (a vote's dances, a tag). Such a cell is kept as it is unless the user or the
+// activity is changed here.
+const userFilterInit = filter.userFilter;
+const userCellEditable =
+  userFilterInit.clauses.length <= 1 && !userQueryInit.argument && !userQueryInit.isTagClause;
+
 const user = ref(userQueryInit.userName ?? context.userName ?? "");
 const displayUser = ref(userQueryInit.displayName);
 
@@ -139,6 +146,8 @@ const purchaseParts = SongFilter.splitPurchase(filter.purchase);
 const services = ref(purchaseParts.include ? purchaseParts.include.split("") : []);
 const excludeServices = ref(purchaseParts.exclude ? purchaseParts.exclude.split("") : []);
 const activity = ref(userQueryInit.parts);
+const initialActivity = activity.value;
+const initialDisplayUser = displayUser.value;
 
 const songFilter = computed(() => {
   const scopeId = scopeDanceId.value;
@@ -175,7 +184,11 @@ const songFilter = computed(() => {
   filter.searchString = keyWords.value;
   filter.dances = danceQuery.query;
   filter.sortOrder = SongSort.fromParts(sortId.value ?? undefined, sortDirection.value).query;
-  filter.user = userQuery.query;
+  const keepUserCell =
+    !userCellEditable &&
+    computedActivity.value === initialActivity &&
+    displayUser.value === initialDisplayUser;
+  filter.user = keepUserCell ? userFilterInit.query : userQuery.query;
   filter.purchase = SongFilter.joinPurchase(services.value, excludeServices.value);
   filter.tempoMin = tempoMin.value === 0 ? undefined : tempoMin.value;
   filter.tempoMax = tempoMax.value >= 400 ? undefined : tempoMax.value;

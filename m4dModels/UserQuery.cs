@@ -225,9 +225,13 @@ public class UserQuery
         return query;
     }
 
-    /// <summary>Escapes <c>\</c> and <c>;</c> so an argument can't end its clause.</summary>
+    /// <summary>
+    /// Escapes <c>\</c> and <c>;</c> so an argument can't end its clause. A trailing backslash is
+    /// dropped: escaped, it would end the cell in <c>\</c>, which the filter's own <c>\-</c> escape
+    /// would join to the next cell.
+    /// </summary>
     public static string EscapeArgument(string argument) =>
-        argument?.Replace(@"\", @"\\").Replace(";", @"\;");
+        argument?.TrimEnd('\\').Replace(@"\", @"\\").Replace(";", @"\;");
 
     public static string UnescapeArgument(string argument)
     {
@@ -304,7 +308,7 @@ public class UserQuery
         _ = Modifier switch
         {
             'l' => ret.Append(" liked"),
-            'h' => ret.Append(" liked"),
+            'h' => ret.Append(" blocked"),
             'd' => ret.Append(" voted for" + danceNames),
             'x' => ret.Append(" voted against" + danceNames),
             't' => ret.Append($" tagged {TagLabel}"),
