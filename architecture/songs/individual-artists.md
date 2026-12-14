@@ -289,6 +289,12 @@ set for **10 minutes** (`SchemaCacheDuration`), so every instance notices a newl
 a restart. A failed read caches "absent" for one minute — the safe direction, since omitting a field
 is harmless and writing an unknown one fails the whole batch.
 
+The upload paths (`UpdateAzureIndex`, `UploadIndex`) read every optional field once a batch through
+`SongIndex.GetCapabilitiesAsync`, which returns an `IndexCapabilities` record (`Artists`,
+`UserVotes`), and pass it to `DocumentFromSong`, which writes only the fields that are present.
+`UserVotes` is the second field added this way
+([user-activity-search §3](../plans/user-activity-search.md#3-the-uservotes-index-field)).
+
 Anything that changes a live schema drops the cache: `AddMissingIndexFields`, and
 `CreateIndexAsync` / `CreateOrUpdateIndexAsync` / `DeleteIndexAsync`. That last group matters more
 than it looks — **Reload the Index** resets an index and reloads it in one action, and without
@@ -299,7 +305,7 @@ documents that all omit `Artists`.
 
 | Switch | Controls | Source |
 | ------ | -------- | ------ |
-| **Write** | `DocumentFromSong` includes `Artists` | `HasArtistsFieldAsync()` — on as soon as the field exists |
+| **Write** | `DocumentFromSong` includes `Artists` | `IndexCapabilities.Artists` (`HasArtistsFieldAsync()`) — on as soon as the field exists |
 | **Read** | `FindArtist` matches individual artists; the index page and song-detail chips are live | The field exists **and** the `ArtistIndex` feature flag is on |
 
 They are separate because between adding the field and finishing the backfill, most documents have

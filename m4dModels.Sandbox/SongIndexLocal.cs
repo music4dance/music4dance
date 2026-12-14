@@ -207,14 +207,17 @@ public class SongIndexLocal : SongIndex
     /// <summary>
     /// Exposes the protected DocumentFromSong for direct assertion in index-shape tests.
     /// </summary>
-    public object CallDocumentFromSong(Song song, bool includeArtists = false) =>
-        DocumentFromSong(song, includeArtists);
+    public object CallDocumentFromSong(Song song, IndexCapabilities capabilities = null) =>
+        DocumentFromSong(song, capabilities);
 
     /// <summary>
     /// The in-memory store always "has" the Artists field - EffectiveArtists is computed from
     /// each stored song.
     /// </summary>
     public override Task<bool> HasArtistsFieldAsync() => Task.FromResult(true);
+
+    /// <summary>The in-memory store always "has" the UserVotes field too.</summary>
+    public override Task<bool> HasUserVotesFieldAsync() => Task.FromResult(true);
 
     /// <summary>
     /// Mirrors SongIndex.FindArtist against the in-memory store: individual artists matched

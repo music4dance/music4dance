@@ -47,6 +47,7 @@
             <th scope="col">Index</th>
             <th scope="col">Songs</th>
             <th scope="col">Artists field</th>
+            <th scope="col">UserVotes field</th>
             <th scope="col">Actions</th>
         </tr>
     </thead>
@@ -112,6 +113,38 @@
                     }
                 </td>
                 <td>
+                    @if (row.Error == null)
+                    {
+                        if (row.UserVotesField)
+                        {
+                            <strong class="text-success">present</strong>
+                        }
+                        else
+                        {
+                            <strong class="text-warning">absent</strong>
+                            <text>- run Add missing fields</text>
+                        }
+                        if (row.WithUserVotes is long withVotes && row.MissingUserVotes is long missing)
+                        {
+                            <br />
+                            <small>
+                                @withVotes.ToString("N0") populated;
+                                @if (missing == 0)
+                                {
+                                    <span class="text-success">every song with a dance rating has one</span>
+                                }
+                                else
+                                {
+                                    <span class="text-warning">
+                                        @missing.ToString("N0") songs with a dance rating have none: the
+                                        backfill (Reload all songs) hasn't run or didn't finish
+                                    </span>
+                                }
+                            </small>
+                        }
+                    }
+                </td>
+                <td>
                     @if (row.IndexName == null)
                     {
                         <small class="text-muted">No index for this id at the current schema version</small>
@@ -142,7 +175,7 @@
                             @Html.AntiForgeryToken()
                             @Html.Hidden("idxName", row.Id)
                             <button type="submit" class="btn btn-sm btn-outline-secondary"
-                                    onclick="return confirm('Add any new fields (e.g. Artists) to @row.Id in place?');">
+                                    onclick="return confirm('Add any new fields (e.g. Artists, UserVotes) to @row.Id in place?');">
                                 Add missing fields
                             </button>
                         }

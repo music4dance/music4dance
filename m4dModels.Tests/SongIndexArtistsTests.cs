@@ -46,7 +46,7 @@ public class SongIndexArtistsTests
         var without = (SearchDocument)index.CallDocumentFromSong(song);
         Assert.IsFalse(without.ContainsKey(Song.ArtistsField));
 
-        var with = (SearchDocument)index.CallDocumentFromSong(song, includeArtists: true);
+        var with = (SearchDocument)index.CallDocumentFromSong(song, new IndexCapabilities(Artists: true));
         CollectionAssert.AreEqual(new[] { "Lindsey Stirling", "ZZ Ward" }, (string[])with[Song.ArtistsField]);
     }
 
@@ -56,7 +56,7 @@ public class SongIndexArtistsTests
         var (dms, index) = await CreateService("ArtistsDocumentSingle");
         var song = await CreateSong(dms, "Come Away With Me", "Norah Jones");
 
-        var doc = (SearchDocument)index.CallDocumentFromSong(song, includeArtists: true);
+        var doc = (SearchDocument)index.CallDocumentFromSong(song, new IndexCapabilities(Artists: true));
         CollectionAssert.AreEqual(new[] { "Norah Jones" }, (string[])doc[Song.ArtistsField]);
     }
 
