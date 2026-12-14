@@ -44,11 +44,18 @@ public class ContentController(
 
     #region General Utilities
 
+    /// <summary>
+    /// The filter, deanonymized, as Azure search options. A caller whose filter can have user
+    /// clauses that need an in-memory test applies them itself and says so with
+    /// <paramref name="appliesPredicate"/> (see SongIndex.AzureParmsFromFilter).
+    /// </summary>
     protected async Task<SearchOptions> AzureParmsFromFilter(
-        SongFilter filter, int? pageSize = null)
+        SongFilter filter, int? pageSize = null, IndexCapabilities read = null,
+        bool appliesPredicate = false)
     {
         return SongIndex.AzureParmsFromFilter(
-            await UserMapper.DeanonymizeFilter(filter, UserManager, ServiceHealth), pageSize);
+            await UserMapper.DeanonymizeFilter(filter, UserManager, ServiceHealth), pageSize, read,
+            appliesPredicate);
     }
 
     protected bool IsPremium()

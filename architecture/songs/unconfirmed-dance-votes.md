@@ -333,5 +333,5 @@ dance ratings that are actually unconfirmed-only rather than every song the acco
 | `m4d/ClientApp/src/pages/advanced-search/App.vue` | "Bonus content" checkboxes, `level` bitmask |
 | `m4dModels.Tests/UnconfirmedDanceVoteTests.cs` | Attribution, index encoding, `AddCruftInfo`, `DanceQuery`/`SongFilter` opt-in coverage |
 | [song-filter](../search/song-filter.md) | `CruftFilter`/`Level` field, `AddCruftInfo`, wire format |
-| [song-search-service](../search/song-search-service.md) | `VoteSearch`/`FilteredSearchService` — unaffected by this feature (they reconstruct real `Song` objects and never touch the index sentinel) |
+| [song-search-service](../search/song-search-service.md) | `PredicateSearch`/`FilteredSearchService` — unaffected by this feature (they reconstruct real `Song` objects and never touch the index sentinel) |
 | [search-index-versioning](../search/search-index-versioning.md) | Why this feature didn't need it |

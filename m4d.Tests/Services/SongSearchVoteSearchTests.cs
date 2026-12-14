@@ -91,7 +91,7 @@ public class SongSearchVoteSearchTests
 
         var songSearch = await CreateSongSearchAsync(dms, [matchedSong, otherSong], filter);
 
-        var results = await songSearch.VoteSearch(new SearchOptions { Size = 25, Skip = 0 });
+        var results = await songSearch.PredicateSearch(new SearchOptions { Size = 25, Skip = 0 });
 
         Assert.AreEqual(1, results.TotalCount, "Only the matching Foxtrot song should be returned");
         Assert.AreEqual(1, results.Songs.Count(), "Only one song should be in the result page");
@@ -116,7 +116,7 @@ public class SongSearchVoteSearchTests
 
         var songSearch = await CreateSongSearchAsync(dms, [matchedSong, otherSong], filter);
 
-        var results = await songSearch.VoteSearch(new SearchOptions { Size = 25, Skip = 0 });
+        var results = await songSearch.PredicateSearch(new SearchOptions { Size = 25, Skip = 0 });
 
         Assert.AreEqual(1, results.TotalCount, "Only the matching Foxtrot song should be returned");
         Assert.AreEqual(1, results.Songs.Count(), "Only one song should be in the result page");

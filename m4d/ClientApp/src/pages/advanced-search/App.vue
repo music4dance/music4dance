@@ -127,7 +127,8 @@ const tempoMax = ref(filter.tempoMax ?? 400);
 const lengthMin = ref(filter.lengthMin ?? 0);
 const lengthMax = ref(filter.lengthMax ?? 600);
 
-const userQueryInit = new UserQuery(filter.user);
+// The first clause; the rest of a multi-clause cell isn't editable here yet
+const userQueryInit = filter.userQuery;
 
 const user = ref(userQueryInit.userName ?? context.userName ?? "");
 const displayUser = ref(userQueryInit.displayName);

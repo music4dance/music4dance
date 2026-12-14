@@ -382,6 +382,13 @@ public class DanceMusicController(
         return modified;
     }
 
+    /// <summary>
+    /// Which optional index fields a user filter can read: the UserVotes field once the
+    /// UserVotesFilter flag is on. Pass the same value to every call that plans one search.
+    /// </summary>
+    protected async Task<IndexCapabilities> ReadCapabilities() =>
+        new(UserVotes: await FeatureManager.IsEnabledAsync(FeatureFlags.UserVotesFilter));
+
     protected async Task<string> SpotifyFromFilter(SongFilter filter, string userName)
     {
         var filterString = filter.Normalize(userName).ToString();

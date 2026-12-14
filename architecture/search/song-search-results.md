@@ -17,7 +17,7 @@ There are two structurally distinct families of list results:
 
 1. **Filter-driven search** — the vast majority of actions. They mutate the ambient `SongFilter`
    (`Filter` property, inherited from `ContentController`) and funnel through `DoAzureSearch()` →
-   `SongSearch.Search()` → `SongIndex.Search`/`VoteSearch`/`FilteredSearchService` → `FormatResults()` →
+   `SongSearch.Search()` → `SongIndex.Search`/`PredicateSearch`/`FilteredSearchService` → `FormatResults()` →
    `FormatSongList()` → `Vue3(..., new SongListModel {...})`. The result is paginated, filter-aware,
    and rendered by the `song-index` (or `new-music`) Vue page.
 2. **One-off, non-filter list results** — actions that build a list of songs by some other means
@@ -73,10 +73,10 @@ Action (mutates Filter) → DoAzureSearch() → SongSearch.Search() → FormatRe
 `Filter.UserQuery` (identity vs. named user vs. vote query, with anonymize/deanonymize on either
 side), building the Azure `SearchOptions`, firing the fire-and-forget `LogSearch` analytics write
 (see [saved-searches](saved-searches.md)), and dispatching to either a direct `SongIndex.Search` call or the
-in-memory `VoteSearch`/`FilteredSearchService` post-filter path (used when vote data — unfilterable in the
+in-memory `PredicateSearch`/`FilteredSearchService` post-filter path (used when vote data — unfilterable in the
 Azure schema — has to be checked song-by-song after streaming candidates via `StreamAll`).
 
-**Full writeup**: [song-search-service](song-search-service.md) — covers `Search()` step-by-step, `VoteSearch`,
+**Full writeup**: [song-search-service](song-search-service.md) — covers `Search()` step-by-step, `PredicateSearch`,
 `EditedBySearch`, the shared `FilteredSearchService`/`StreamAll` mechanics, `Page()`, and `LogSearch`.
 
 ### `FormatResults()` / `FormatSongList()` — [SongController.cs:235](../../m4d/Controllers/SongController.cs#L235)

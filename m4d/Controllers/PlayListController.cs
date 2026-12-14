@@ -21,13 +21,19 @@ public class PlayListController(
     ISearchServiceManager searchService, IDanceStatsManager danceStatsManager,
     IConfiguration configuration, IFileProvider fileProvider, IBackgroundTaskQueue backroundTaskQueue,
     IFeatureManagerSnapshot featureManager, ILogger<PlayListController> logger,
-    ServiceHealthManager serviceHealth, RankedSearchService rankedSearch = null) : DanceMusicController(context, userManager, searchService, danceStatsManager, configuration,
+    ServiceHealthManager serviceHealth, RankedSearchService rankedSearch = null,
+    FilteredSearchService filteredSearch = null) : DanceMusicController(context, userManager, searchService, danceStatsManager, configuration,
         fileProvider, backroundTaskQueue, featureManager, logger, serviceHealth)
 {
     // The seasonal playlists' ranking, shared with the custom search pages. Tests that never
     // refresh a seasonal playlist leave it out and get an instance of their own.
     private RankedSearchService RankedSearch { get; } =
         rankedSearch ?? new RankedSearchService(Microsoft.Extensions.Logging.Abstractions.NullLogger<RankedSearchService>.Instance);
+
+    // Stored searches with user clauses OData can't decide. The playlist refreshes run in the
+    // background, so this is resolved when the controller is made, with a private one as fallback
+    private FilteredSearchService FilteredSearch { get; } =
+        filteredSearch ?? new FilteredSearchService(Microsoft.Extensions.Logging.Abstractions.NullLogger<FilteredSearchService>.Instance);
 
     // GET: PlayLists
     [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
@@ -985,6 +991,26 @@ public class PlayListController(
         }
 
         filter.Purchase = MusicService.GetService(ServiceType.Spotify).CID.ToString();
+
+        // A stored search's "me" is the playlist's owner
+        var userFilter = filter.UserFilter;
+        if (userFilter.HasIdentity)
+        {
+            filter.User = userFilter.MapUsers(u =>
+                string.Equals(u, UserQuery.IdentityUser, StringComparison.OrdinalIgnoreCase) ? playlist.User : u).ToString();
+        }
+
+        // Background refreshes don't read the UserVotesFilter flag: without it the vote clauses
+        // are tested in memory, which finds the same songs
+        var predicate = filter.PostPredicate(dms);
+        if (predicate != null)
+        {
+            var request = FilteredSearchRequest.Create(filter.AzureSearchText,
+                dms.SongIndex.AzureParmsFromFilter(filter, count, appliesPredicate: true),
+                filter.CruftFilter, predicate.Key, predicate.Test, predicate.Users);
+            var page = await FilteredSearch.SearchFrom(dms.SongIndex, request, 0, count);
+            return [.. page.Songs];
+        }
 
         var sr = await dms.SongIndex.Search(filter, count);
         return [.. sr.Songs];

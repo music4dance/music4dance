@@ -395,7 +395,8 @@ public class SongController : ContentController
             }
 
             var results = await new SongSearch(Filter, UserName, IsPremium(), SongIndex, UserManager, TaskQueue, ServiceHealth,
-                isAdmin: User.IsInRole(DanceMusicCoreService.SiteAdminRole), filteredSearch: FilteredSearch).Search();
+                isAdmin: User.IsInRole(DanceMusicCoreService.SiteAdminRole), filteredSearch: FilteredSearch,
+                read: await ReadCapabilities()).Search();
             return await FormatResults(results);
         }
         catch (InvalidOperationException ex) when (IsSearchServiceError(ex))
@@ -467,7 +468,8 @@ public class SongController : ContentController
 
     private async Task<SearchRequestDiagnosticsModel> BuildSearchRequestDiagnostics()
     {
-        var options = await AzureParmsFromFilter(Filter);
+        // Shows what goes to Azure; a predicate the search applies isn't in it
+        var options = await AzureParmsFromFilter(Filter, read: await ReadCapabilities(), appliesPredicate: true);
         options = SongIndex.AddCruftInfo(options, Filter.CruftFilter);
 
         return new SearchRequestDiagnosticsModel
@@ -1253,8 +1255,15 @@ public class SongController : ContentController
                 {
                     try
                     {
+                        // User clauses OData can't decide are tested here, on the page
+                        var predicate = filter.PostPredicate(dms);
                         var results = await dms.SongIndex.Search(
-                            filter, 2000, CruftFilter.AllCruft); var songs = results.Songs;
+                            filter.AzureSearchText,
+                            dms.SongIndex.AzureParmsFromFilter(filter, 2000, appliesPredicate: true),
+                            CruftFilter.AllCruft);
+                        var songs = predicate == null
+                            ? results.Songs
+                            : [.. results.Songs.Where(predicate.Test)];
 
                         var processed = 0;
 
@@ -1526,10 +1535,8 @@ public class SongController : ContentController
         try
         {
             Logger.LogInformation($"CreateSpotify: {LogCreateInfo(info)}");
-            var p = await AzureParmsFromFilter(filter);
-            p.IncludeTotalCount = true;
             var search = new SongSearch(filter, UserName, true, SongIndex, UserManager, TaskQueue, ServiceHealth,
-                filteredSearch: FilteredSearch);
+                filteredSearch: FilteredSearch, read: await ReadCapabilities());
 
             var service = MusicService.GetService(ServiceType.Spotify);
             var loginKey = await _spotifyAuthService.GetSpotifyLoginKey(User.Identity?.Name);
@@ -1673,7 +1680,8 @@ public class SongController : ContentController
         var userName = isUserOnly && User.IsInRole(DanceMusicCoreService.SiteAdminRole)
             ? filter.UserQuery.UserName
             : UserName;
-        var exporter = new PlaylistExport(info, SongIndex, UserManager, TaskQueue, spotifyId, FilteredSearch);
+        var exporter = new PlaylistExport(info, SongIndex, UserManager, TaskQueue, spotifyId, FilteredSearch,
+            await ReadCapabilities());
         byte[] file;
         try
         {
@@ -1691,7 +1699,8 @@ public class SongController : ContentController
 
     private bool IsUserOnly(SongFilter filter)
     {
-        var isUserOnly = filter.IsUserOnly;
+        // One user's songs: a single clause, as an export of "everything a user did" means
+        var isUserOnly = filter.IsUserOnly && filter.UserFilter.IsSingle;
         var isDefault = string.Equals(filter.UserQuery?.UserName, UserName, StringComparison.InvariantCultureIgnoreCase);
         var isDiag = User.IsInRole(DanceMusicCoreService.SiteAdminRole);
         return isUserOnly && (isDefault || isDiag);
@@ -1908,7 +1917,8 @@ public class SongController : ContentController
                 {
                     try
                     {
-                        var parameters = dms.SongIndex.AzureParmsFromFilter(capturedFilter);
+                        var parameters = dms.SongIndex.AzureParmsFromFilter(capturedFilter, appliesPredicate: true);
+                        var predicate = capturedFilter.PostPredicate(dms);
                         var save = new List<Song>();
 
                         // From a snapshot of the matching ids, in the filter's order: the
@@ -1918,6 +1928,12 @@ public class SongController : ContentController
                             capturedFilter.AzureSearchText, parameters, CruftFilter.AllCruft,
                             count > 0 ? count : -1))
                         {
+                            // The user clauses OData can't decide
+                            if (predicate != null && !predicate.Test(song))
+                            {
+                                continue;
+                            }
+
                             try
                             {
                                 AdminMonitor.UpdateTask("Processing", tried);
@@ -2193,10 +2209,16 @@ public class SongController : ContentController
         int count = 1)
     {
         UseVue = UseVue.No;
-        var p = await AzureParmsFromFilter(filter, 1000);
+        var p = await AzureParmsFromFilter(filter, 1000, appliesPredicate: true);
         p.IncludeTotalCount = true;
 
         var results = await SongIndex.Search(filter.AzureSearchText, p, filter.CruftFilter);
+        var predicate = (await UserMapper.DeanonymizeFilter(filter, UserManager, ServiceHealth)).PostPredicate(Database);
+        if (predicate != null)
+        {
+            // The user clauses OData can't decide, tested on the page
+            results = new SearchResults(results, [.. results.Songs.Where(predicate.Test)]);
+        }
 
         return type switch
         {

@@ -8,7 +8,7 @@ using System.Text;
 namespace m4d.Utilities;
 
 public class PlaylistExport(ExportInfo info, SongIndex songIndex, UserManager<ApplicationUser> userManager, IBackgroundTaskQueue queue, string spotifyId = null,
-    FilteredSearchService filteredSearch = null)
+    FilteredSearchService filteredSearch = null, IndexCapabilities read = null)
 {
     private readonly SongFilter _filter = songIndex.DanceMusicService.SearchService.GetSongFilter(info.Filter);
 
@@ -77,11 +77,9 @@ public class PlaylistExport(ExportInfo info, SongIndex songIndex, UserManager<Ap
 
     private async Task<SearchResults> FindSongs(string userName, int count)
     {
-        var p = songIndex.AzureParmsFromFilter(_filter, count);
-        p.IncludeTotalCount = true;
         var results = await new SongSearch(
             _filter, userName, true, songIndex, userManager, queue, serviceHealth: null, pageSize: count,
-            filteredSearch: filteredSearch).Search();
+            filteredSearch: filteredSearch, read: read).Search();
 
         return results;
     }

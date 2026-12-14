@@ -237,7 +237,17 @@ public class SongFilter
     public string AzureSearchText => IsRaw ? SearchString : KeywordQuery.AzureSearch;
     public virtual DanceQuery DanceQuery => new(IsRaw ? null : Dances);
     public virtual RawDanceQuery RawDanceQuery => new(Dances, Tags);
-    public virtual UserQuery UserQuery => new(User);
+    /// <summary>
+    /// Every clause of the User cell (see <see cref="m4dModels.UserFilter"/>). A raw search keeps
+    /// its search fields in that cell, so it has none.
+    /// </summary>
+    public virtual UserFilter UserFilter => IsRaw ? UserFilter.Empty : UserFilter.Parse(User);
+
+    /// <summary>
+    /// The first clause of the User cell, for the callers that only make sense for one user;
+    /// <see cref="UserFilter"/> has them all.
+    /// </summary>
+    public virtual UserQuery UserQuery => UserFilter.First;
     public virtual TagQuery TagQuery => new(Tags);
     public virtual SongSort SongSort => new(SortOrder, TextSearch);
 
@@ -371,7 +381,7 @@ public class SongFilter
     public bool IsEmptyUser(string user) =>
         EmptyExcept(["Page", "Action", "SortOrder", "Dances", "User"]) &&
         !GetDanceIsComplex() &&
-        UserQuery.IsDefault(user);
+        UserFilter.IsDefault(user);
 
     public bool IsSingleDance
     {
@@ -503,7 +513,7 @@ public class SongFilter
             noUserFilter.Dances = null;
             var trivialUser = noUserFilter.IsEmpty;
 
-            _ = sb.Append(UserQuery.Description(trivialUser));
+            _ = sb.Append(UserFilter.Description(trivialUser));
             _ = sb.Append('.');
 
             _ = sb.Append(SongSort.Description);
@@ -622,14 +632,14 @@ public class SongFilter
             clone.Action = "Advanced";
         }
 
-        var userQuery = clone.UserQuery;
-        if (userQuery.IsDefault(userName))
+        var userFilter = clone.UserFilter;
+        if (userFilter.IsDefault(userName))
         {
             clone.User = null;
         }
-        else if (userQuery.UserName != null)
+        else if (!userFilter.IsEmpty)
         {
-            clone.User = userQuery.Query;
+            clone.User = userFilter.ToString();
         }
         clone.Page = null;
 
@@ -701,7 +711,13 @@ public class SongFilter
         return SwapUser(user, UserQuery.IdentityUser);
     }
 
-    public virtual string GetOdataFilter(DanceMusicCoreService dms)
+    /// <summary>
+    /// The filter as OData. <paramref name="read"/> says which optional index fields the user
+    /// filter can be read for (null: none); a caller that gets a non-null
+    /// <see cref="PostPredicate"/> for the same <paramref name="read"/> has to apply it, since the
+    /// OData then only narrows the search to a superset.
+    /// </summary>
+    public virtual string GetOdataFilter(DanceMusicCoreService dms, IndexCapabilities read = null)
     {
         var usingSingleDanceTempo = SingleDanceId != null &&
             (TempoMin.HasValue || TempoMax.HasValue || SongSort.Id == SongSort.Tempo);
@@ -710,10 +726,36 @@ public class SongFilter
             ? $"dance_{SingleDanceId}/{SongIndex.DanceTempoSubField}"
             : Song.TempoField;
 
-        return BuildOdataFilter(dms, tempoFieldPath);
+        return BuildOdataFilter(dms, tempoFieldPath, read);
     }
 
-    protected string BuildOdataFilter(DanceMusicCoreService dms, string tempoFieldPath)
+    /// <summary>
+    /// The user clauses OData can't decide, as an in-memory test; null when there are none. Read
+    /// with the same <paramref name="read"/> as <see cref="GetOdataFilter"/>. Names must be real
+    /// (deanonymized, <c>me</c> resolved).
+    /// </summary>
+    public UserFilterPredicate PostPredicate(DanceMusicCoreService dms, IndexCapabilities read = null) =>
+        IsRaw ? null : UserFilter.PostPredicate(SafeTagManager(dms), DanceQuery.Dances, read);
+
+    /// <summary>True when <see cref="PostPredicate"/> isn't null.</summary>
+    public bool NeedsPredicate(IndexCapabilities read = null) =>
+        !IsRaw && UserFilter.NeedsPredicate(DanceQuery.Dances, read);
+
+    private static TagManager SafeTagManager(DanceMusicCoreService dms)
+    {
+        try
+        {
+            return dms?.TagManager;
+        }
+        catch (Exception)
+        {
+            // No dance stats loaded (a test service): tags are compared as written
+            return null;
+        }
+    }
+
+    protected string BuildOdataFilter(DanceMusicCoreService dms, string tempoFieldPath,
+        IndexCapabilities read = null)
     {
         if (string.IsNullOrWhiteSpace(tempoFieldPath))
         {
@@ -729,7 +771,7 @@ public class SongFilter
             : null;
 
         odata = CombineFilter(odata, GetDanceODataFilter(dms));
-        odata = CombineFilter(odata, UserQuery.ODataFilter);
+        odata = CombineFilter(odata, IsRaw ? null : UserFilter.GetODataFilter(dms, DanceQuery.Dances, read));
 
         if (TempoMin.HasValue)
         {
@@ -807,14 +849,22 @@ public class SongFilter
             .Any(o => o.v != null && !IsAltDefault(o.v, o.n));
     }
 
+    // Clause by clause, matching whole names, so a name that contains oldUser is left alone
     private bool SwapUser(string newUser, string oldUser)
     {
-        if (string.IsNullOrWhiteSpace(User) || !User.Contains(oldUser))
+        if (string.IsNullOrWhiteSpace(User) || string.IsNullOrWhiteSpace(oldUser) || IsRaw)
         {
             return false;
         }
 
-        User = User.Replace(oldUser, newUser);
+        var userFilter = UserFilter;
+        if (!userFilter.Clauses.Any(c => string.Equals(c.UserName, oldUser, StringComparison.OrdinalIgnoreCase)))
+        {
+            return false;
+        }
+
+        User = userFilter.MapUsers(
+            u => string.Equals(u, oldUser, StringComparison.OrdinalIgnoreCase) ? newUser : u).ToString();
         return true;
     }
 

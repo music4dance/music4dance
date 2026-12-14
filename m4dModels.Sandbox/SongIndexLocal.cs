@@ -176,9 +176,10 @@ public class SongIndexLocal : SongIndex
 
     /// <summary>
     /// Every saved song, for the in-memory post-filters and rankings built on StreamAll
-    /// (SongSearch.VoteSearch, RankedSearchService). Like <see cref="Search"/> for a raw filter,
+    /// (SongSearch.PredicateSearch, RankedSearchService). Like <see cref="Search"/> for a raw filter,
     /// this doesn't evaluate <paramref name="parameters"/>' OData filter, which
-    /// <see cref="AppliesODataFilters"/> tells callers: VoteSearch's predicate does the selecting,
+    /// <see cref="AppliesODataFilters"/> tells callers: SongSearch then sends user-filter searches to
+    /// <see cref="Search"/>, which evaluates them in memory,
     /// and RankedSearchService applies CustomSearch.Matches.
     /// </summary>
     public override bool AppliesODataFilters => false;
@@ -276,15 +277,16 @@ public class SongIndexLocal : SongIndex
     /// generating and re-parsing an OData filter string against a real Azure index - see
     /// architecture/dev-testing/contributor-test-environments.md L1f, option A. Covers the common
     /// cases (dance selection/threshold, tags, tempo/length range, keyword substring match, sort,
-    /// paging, cruft). Known gaps, left for a later pass since a partially-correct filter
-    /// already beats today's always-empty result: raw/customsearch filters (SongFilter.IsRaw -
-    /// falls back to keyword+sort+paging only, no filtering), per-dance-scoped tag queries
-    /// (DanceQueryItem.TagQuery), Purchase/service-availability filtering, and vote-based
-    /// queries (UserQuery.IsVoted - SongSearch routes those through VoteSearch/StreamAll
-    /// instead, which this class doesn't override).
+    /// paging, cruft, and every user clause through UserFilter.Matches, so SongSearch sends
+    /// predicate searches here rather than through StreamAll). Known gaps, left for a later pass
+    /// since a partially-correct filter already beats today's always-empty result:
+    /// raw/customsearch filters (SongFilter.IsRaw - falls back to keyword+sort+paging only, no
+    /// filtering), per-dance-scoped tag queries (DanceQueryItem.TagQuery), and
+    /// Purchase/service-availability filtering.
     /// </summary>
     public override Task<SearchResults> Search(
-        SongFilter filter, int? pageSize = null, CruftFilter cruft = CruftFilter.NoCruft)
+        SongFilter filter, int? pageSize = null, CruftFilter cruft = CruftFilter.NoCruft,
+        IndexCapabilities read = null)
     {
         if (filter.CruftFilter != CruftFilter.NoCruft)
         {
@@ -304,7 +306,7 @@ public class SongIndexLocal : SongIndex
                 .Where(s => PassesCruft(s, cruft))
                 .Where(s => MatchesDanceQuery(s, filter.DanceQuery, cruft))
                 .Where(s => MatchesTagQuery(s, filter.TagQuery))
-                .Where(s => MatchesUserQuery(s, filter.UserQuery))
+                .Where(s => filter.UserFilter.Matches(s, SafeTagManager(), filter.DanceQuery.Dances))
                 .Where(s => MatchesRange(s, filter, singleDanceId));
 
             if (filter.SongSort.Id == SongSort.Comments)
@@ -473,40 +475,18 @@ public class SongIndexLocal : SongIndex
         return (songTags, danceAllTags);
     }
 
-    private static bool MatchesUserQuery(Song song, UserQuery userQuery)
+    // Every user clause, evaluated exactly (UserFilter.Matches): what the OData and the
+    // predicate decide between them against Azure
+    private TagManager SafeTagManager()
     {
-        if (userQuery.IsEmpty || userQuery.IsIdentity)
+        try
         {
-            return true;
+            return DanceMusicService?.TagManager;
         }
-
-        var targetUser = userQuery.UserName;
-        if (string.IsNullOrEmpty(targetUser))
+        catch (Exception)
         {
-            return true;
+            return null;
         }
-
-        var mr = song.ModifiedBy.FirstOrDefault(
-            m => string.Equals(m.UserName, targetUser, StringComparison.OrdinalIgnoreCase));
-
-        bool matches;
-        if (userQuery.IsLike)
-        {
-            matches = mr?.Like == true;
-        }
-        else if (userQuery.IsHate)
-        {
-            matches = mr?.Like == false;
-        }
-        else
-        {
-            // IsAny / edited-with-no-opinion. Vote-based queries (IsVoted) never reach here -
-            // SongSearch.Search short-circuits those to VoteSearch/StreamAll before calling
-            // SongIndex.Search(SongFilter, ...).
-            matches = mr != null;
-        }
-
-        return userQuery.IsInclude ? matches : !matches;
     }
 
     private static bool MatchesKeyword(Song song, KeywordQuery kq)
