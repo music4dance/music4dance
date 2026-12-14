@@ -670,6 +670,9 @@ public static class M4dApplicationExtensions
         // The custom search pages' ranked lists (architecture/search/custom-search-ranking.md)
         services.AddSingleton<m4d.Services.RankedSearchService>();
 
+        // Searches with an in-memory test (vote searches), in a pool of their own
+        services.AddSingleton<m4d.Services.FilteredSearchService>();
+
         // The shared-id review's last merge-all preview, which orders the review page
         services.AddSingleton<m4d.Services.SharedIdPreviewStore>();
 

@@ -197,7 +197,7 @@ public class RankedSearchServiceTests
 
         _ = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
             () => service.CustomSearch(index.Mock.Object, CustomSearch.Holiday, Salsa, 1));
-        var fast = await Assert.ThrowsExactlyAsync<RankedSearchUnavailableException>(
+        var fast = await Assert.ThrowsExactlyAsync<SongListUnavailableException>(
             () => service.CustomSearch(index.Mock.Object, CustomSearch.Holiday, Salsa, 1));
 
         Assert.AreEqual(1, index.Streams);

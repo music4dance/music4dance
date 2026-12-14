@@ -1414,6 +1414,24 @@ public class SongIndex
         }
 
         _ = await DanceMusicService.GetSongIndex(id).UpdateAzureIndex(songs, DanceMusicService);
+        ReportSongsSaved(songs);
+    }
+
+    /// <summary>
+    /// Tells the host that <paramref name="songs"/> were saved (see
+    /// <see cref="ISearchServiceManager.ReportSongsSaved"/>), so cached searches they change are
+    /// dropped. A failing handler doesn't fail the save.
+    /// </summary>
+    protected void ReportSongsSaved(IEnumerable<Song> songs)
+    {
+        try
+        {
+            DanceMusicService?.SearchService?.ReportSongsSaved([.. songs]);
+        }
+        catch (Exception e)
+        {
+            Trace.WriteLine($"ReportSongsSaved failed: {e.Message}");
+        }
     }
 
     public async Task<int> UpdateAzureIndex(IEnumerable<Song> songs, DanceMusicCoreService dms)
@@ -1653,6 +1671,29 @@ public class SongIndex
     }
 
     /// <summary>
+    /// How many songs match <paramref name="search"/> and <paramref name="parameters"/>' filter,
+    /// without loading any (one request with <c>Size = 0</c>). For guarding a
+    /// <see cref="StreamAll"/> that would run past the 100,000 <c>$skip</c> limit.
+    /// </summary>
+    public virtual async Task<long> CountMatches(
+        string search, SearchOptions parameters, CruftFilter cruft = CruftFilter.NoCruft)
+    {
+        search = new KeywordQuery(search).Keywords;
+        var options = new SearchOptions
+        {
+            Filter = parameters.Filter,
+            QueryType = parameters.QueryType,
+            SearchMode = parameters.SearchMode,
+            IncludeTotalCount = true,
+            Size = 0,
+        };
+        options.SearchFields.AddRange(parameters.SearchFields);
+        options.Select.Add(SongIdField);
+        var response = await DoSearch(search, options, cruft);
+        return response.TotalCount ?? 0;
+    }
+
+    /// <summary>
     /// Streams every song matching <paramref name="search"/> and <paramref name="parameters"/>, in
     /// the order the parameters ask for, for batches that edit the songs they visit. Paging the
     /// songs with $skip goes wrong there: an edit that takes a song out of the result set, or moves
@@ -1719,7 +1760,7 @@ public class SongIndex
 
         var saved = SavedSearchOptions.Save(parameters);
         List<string> order = saved.OrderBy.Count > 0 ? [.. saved.OrderBy] : ["search.score() desc"];
-        if (!order.Any(o => o.Split(' ', StringSplitOptions.RemoveEmptyEntries)[0] == SongIdField))
+        if (!order.Any(o => o.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() == SongIdField))
             order.Add($"{SongIdField} asc");
 
         var ids = new List<string>();

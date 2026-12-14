@@ -417,7 +417,7 @@ OData filter before each page (to prevent `AddCruftInfo` from compounding across
 disables `IncludeTotalCount` for the duration (Azure would otherwise compute a total on every
 page request unnecessarily).
 
-See [song-search-service.md](../search/song-search-service.md) for a description of the shared `PostSearch`/`StreamAll`
+See [song-search-service.md](../search/song-search-service.md) for a description of the shared `FilteredSearchService`/`StreamAll`
 pattern used by `VoteSearch` and `EditedBySearch`, and of `SongSearch.Search()` more generally.
 
 ---

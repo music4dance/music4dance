@@ -2,10 +2,11 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-12-01
+**Last verified:** 2026-12-13
 **Code:** `m4dModels/CustomSearch.cs`, `m4d/Services/RankedSearchService.cs`,
+`m4d/Services/SongListCache.cs`,
 `m4d/Areas/Admin/Controllers/RankedSearchController.cs` (`Index`, `Clear`),
-`m4d/Views/Admin/RankedSearch.cshtml`,
+`m4d/Areas/Admin/Views/RankedSearch/Index.cshtml`,
 `m4d/Controllers/CustomSearchController.cs`, `m4d/Controllers/PlayListController.cs`
 (`FindPlaylistSongs`, `BulkCreateHoliday`), `m4dModels/SongIndex.cs` (`LoadSongsInOrder`,
 `IndexedVotes`)
@@ -78,7 +79,10 @@ A singleton, registered in `AddM4dApplication`.
   `search.in(SongId, ...)` request that keeps the list's order and drops ids that have since been
   deleted or merged. `TotalCount` is the list's length. A page past the end (or one so large the
   offset would overflow) is served as the last page and numbered as such.
-- **Cache.** Keyed by index (`SearchId`, plus `+next` for `SongIndexNext`), search and dance, so
+- **Cache.** A `SongListCache`, the generic list cache that `FilteredSearchService` (vote searches,
+  see [song-search-service](song-search-service.md#filteredsearchservice--cached-in-memory-post-filter))
+  also uses, each service with its own pool and bounds, so a burst of vote searches can't evict
+  these lists. Keyed by index (`SearchId`, plus `+next` for `SongIndexNext`), search and dance, so
   `holiday` and `christmas` share lists.
   - `Lifetime` 6 hours, the cadence of the related scheduled updates. After that, the next request rebuilds the list while concurrent requests get
     the expired one.
@@ -87,7 +91,7 @@ A singleton, registered in `AddM4dApplication`.
     crawler fetching every dance's page in parallel doesn't stream them all at once.
   - A failed rebuild serves the expired list, to the request that started it as well as to the
     rest, and the key isn't retried for `RetryAfterFailure` (5 minutes). A failed first build
-    throws, and the key then fails fast with `RankedSearchUnavailableException` for the same
+    throws, and the key then fails fast with `SongListUnavailableException` for the same
     window instead of streaming again on every request.
   - Bounded LRU: `MaxLists` 512 (3 searches by about 110 dances, plus the all-dances lists) and
     `MaxSongs` 250,000. Lists being built aren't evicted, and a list's last use is stamped when its
@@ -96,9 +100,11 @@ A singleton, registered in `AddM4dApplication`.
     drop it). Songs are loaded fresh for every page, so the tags and votes shown are always
     current. Only a song's position waits for the rebuild, as does a newly tagged song joining
     the list or an untagged one leaving it.
-- **Logging.** Each build logs `Ranked {key}: {count} songs in {ms} ms`.
-- **Admin page.** `/Admin/RankedSearch` (`siteAdmin`; under Admin > Diagnostics) lists this
-  instance's cache: each list's songs, age, build time, last use and state (fresh, expired,
+- **Logging.** Each build logs `Ranked {key}: {count} songs in {ms} ms` (`Filtered ...` for the
+  other pool).
+- **Admin page.** `/Admin/RankedSearch`, "Cached Search Lists" (`siteAdmin`; under Admin >
+  Diagnostics), lists this instance's two pools, ranked and filtered (a filtered list also shows
+  the users whose edits drop it). For the ranked pool: each list's songs, age, build time, last use and state (fresh, expired,
   building, failed with the error). Picking a search and dance shows that list 100 songs a page:
   position, title, artist, the rank key, votes, and the users counted, with the tags each holds on
   hover. Above it, a count of songs at each rank key. Viewing a list that isn't cached builds it.
@@ -159,9 +165,8 @@ The 2026-12-01 plan (in git history as `architecture/plans/custom-search-ranking
 
 ## Future improvements
 
-- Move `SongSearch.VoteSearch` and `EditedBySearch` onto the same cache, and index user votes (a
-  `UserVotes` collection) so vote searches become plain OData. Planned, with several user clauses
-  per search, in [user-activity-search](../plans/user-activity-search.md).
+- Index user votes (a `UserVotes` collection) so vote searches become plain OData. Planned, with
+  several user clauses per search, in [user-activity-search](../plans/user-activity-search.md).
 - A Broadway playlist flavor for `BulkCreate`. `FromPlaylistName` already recognizes the names.
 - Optionally rewrite the stored `Search` of the seasonal playlist rows to the generated filter, so
   the admin playlist page shows what runs.
@@ -171,12 +176,15 @@ The 2026-12-01 plan (in git history as `architecture/plans/custom-search-ranking
 - 2026-12-01: custom search pages and seasonal Spotify playlists ranked by distinct taggers, then
   votes (`CustomSearch`, `RankedSearchService`). Replaced the inline filters in
   `CreateCustomSearchFilter` and the plan `plans/custom-search-ranking.md`.
+- 2026-12-13: the cache split out as `SongListCache`, shared with the new `FilteredSearchService`
+  (vote searches, `EditedBySearch`), which replaced `SongSearch.PostSearch`; the admin page shows
+  both pools (PR A of [user-activity-search](../plans/user-activity-search.md)).
 
 ## Related
 
 - [song-filter](song-filter.md#customsearchcontroller-canned-raw-filters): the raw `customsearch`
   filter and the page's rendering
-- [song-search-service](song-search-service.md): `SongSearch`, `PostSearch`, `StreamAll`
+- [song-search-service](song-search-service.md): `SongSearch`, `FilteredSearchService`, `StreamAll`
 - [content-pages](../pages/content-pages.md#custom-searches-custom-search): the custom search page
 - [spotify-playlist-automation](../music-services/spotify-playlist-automation.md) and
   [spotify-from-search-maintenance](../runbooks/spotify-from-search-maintenance.md): creating and

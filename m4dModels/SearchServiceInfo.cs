@@ -36,6 +36,16 @@ public interface ISearchServiceManager
     /// reference that layer directly. No-op by default - only SearchServiceManager wires it up.
     /// </summary>
     void ReportSearchSuccess() { }
+
+    /// <summary>
+    /// Called by SongIndex after it saves songs to the index, so a host caching search results
+    /// (m4d's FilteredSearchService) can drop what the saves change, without m4dModels needing to
+    /// reference that layer. No-op by default.
+    /// </summary>
+    void ReportSongsSaved(IReadOnlyCollection<Song> songs) { }
+
+    /// <summary>Adds a handler <see cref="ReportSongsSaved"/> calls. No-op by default.</summary>
+    void AddSongsSavedHandler(Action<IReadOnlyCollection<Song>> handler) { }
 }
 
 public class SearchServiceManager : ISearchServiceManager
@@ -50,6 +60,12 @@ public class SearchServiceManager : ISearchServiceManager
     public Action OnSearchSuccess { get; set; } = () => { };
 
     public void ReportSearchSuccess() => OnSearchSuccess();
+
+    private event Action<IReadOnlyCollection<Song>> SongsSaved;
+
+    public void AddSongsSavedHandler(Action<IReadOnlyCollection<Song>> handler) => SongsSaved += handler;
+
+    public void ReportSongsSaved(IReadOnlyCollection<Song> songs) => SongsSaved?.Invoke(songs);
 
     public SearchServiceManager(IConfiguration configuration,
         IAzureClientFactory<SearchClient> searchFactory,

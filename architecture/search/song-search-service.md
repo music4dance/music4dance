@@ -2,8 +2,9 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-10-01 (code references checked; behavior not re-traced)
-**Code:** `m4d/Services/SongSearch.cs`
+**Last verified:** 2026-12-13
+**Code:** `m4d/Services/SongSearch.cs`, `m4d/Services/FilteredSearchService.cs`,
+`m4d/Services/SongListCache.cs`
 
 ## Overview
 
@@ -67,7 +68,8 @@ In order:
    `"Client registration requires a TokenCredential"`) are caught, mark `ServiceHealth` unavailable,
    and degrade to an empty `SearchResults` rather than propagating a 500.
 
-`EditedBySearch` is a second strategy with the same `PostSearch` shape as `VoteSearch`, but it is
+`EditedBySearch` is a second strategy with the same shape as `VoteSearch` (a predicate run through
+`FilteredSearchService`), but it is
 **not** wired into `Search()`'s dispatch — it's called directly from admin code that already knows
 it wants edited-by-user semantics. See [bulk-operations](../users-admin/bulk-operations.md#admin-search-and-modify-by-search).
 
@@ -90,7 +92,8 @@ public async Task<SearchResults> VoteSearch(SearchOptions options)
         .GroupBy(d => d.Id)
         .Select(g => g.First())
         .ToList();
-    return await PostSearch(options,
+    var danceIds = string.Join(",", voteDances.Select(d => d.Id).Order(StringComparer.Ordinal));
+    return await PostFilteredSearch(options, $"vote:{user}|{vote}|{danceIds}", user,
         s => voteDances.Any(d => s.NormalizedUserDanceRating(user, d.Id) == vote));
 }
 ```
@@ -108,7 +111,9 @@ public async Task<SearchResults> VoteSearch(SearchOptions options)
 public async Task<SearchResults> EditedBySearch(SearchOptions options, string editorUser,
     DateTime from, DateTime to)
 {
-    return await PostSearch(options, s => s.WasEditedBy(editorUser, from, to));
+    return await PostFilteredSearch(options,
+        $"editedby:{editorUser}|{from:o}|{to:o}", editorUser,
+        s => s.WasEditedBy(editorUser, from, to));
 }
 ```
 
@@ -117,39 +122,47 @@ Returns songs where at least one edit block is attributed to `editorUser` with a
 field, so it's checked in memory via `Song.WasEditedBy`. Used by the admin bulk-edit-by-user flow;
 see [bulk-operations](../users-admin/bulk-operations.md#admin-search-and-modify-by-search) for the controller-level usage.
 
-## `PostSearch` — Shared In-Memory Post-Filter Helper
+## `FilteredSearchService` — Cached In-Memory Post-Filter
+
+`PostFilteredSearch` turns the page's `SearchOptions` and the predicate into a
+`FilteredSearchRequest` and asks the `FilteredSearchService` singleton for one page:
 
 ```csharp
-private async Task<SearchResults> PostSearch(SearchOptions options, Func<Song, bool> predicate)
-{
-    var offset = options.Skip ?? 0;
-    var pageSize = options.Size ?? PageSize ?? 25;
-
-    var matched = new List<Song>();
-    await foreach (var song in SongIndex.StreamAll(Filter.SearchString, options, Filter.CruftFilter))
-    {
-        if (predicate(song)) matched.Add(song);
-    }
-
-    var page = matched.Skip(offset).Take(pageSize).ToList();
-    return new SearchResults(
-        Filter.SearchString ?? "", page.Count, matched.Count,
-        offset / pageSize + 1, pageSize, page,
-        new Dictionary<string, IList<FacetResult>>());
-}
+public sealed record FilteredSearchRequest(
+    string Key,                // names the search and what the predicate tests
+    string SearchText,
+    SearchOptions Options,
+    CruftFilter Cruft,
+    Func<Song, bool> Predicate,
+    IReadOnlySet<string> Users // whose own edits change the result
+);
 ```
+
+A cache miss builds the whole list once: it asks Azure for the count (`SongIndex.CountMatches`,
+one `Size = 0` request), streams the matches with `StreamAll` in the search's own order with
+`SongId asc` added as the final tiebreak (`search.score() desc` first when there's no sort), tests
+each song, and keeps only the ids that pass, 16 bytes a song. Every page, the first included, then
+loads its songs by id (`SongIndex.LoadSongsInOrder`), so the tags and votes shown are current.
 
 | Aspect | Detail |
 | --- | --- |
-| Result set | Unbounded — every song Azure returns for the given filter is inspected |
-| Azure pre-filter | Whatever the OData filter already narrows (e.g. dance) is applied server-side first; only the unindexable predicate runs in memory |
-| Peak memory | Non-matching songs are released page-by-page (one Azure page of 1000 in transit at a time); matched songs accumulate for the duration of the call — peak memory scales with match count, not total Azure result set |
-| Pagination | Offset/page size applied **after** the in-memory filter, so `TotalCount` reflects matched-song count, not the Azure total |
+| Key | The index (`SearchId`, `+next`), the cruft level, and the request's key: `SongSearch` builds that from the search text, the OData filter, the sort, the query type and mode, the search fields, the scoring profile and parameters, and the predicate (the user, vote and dances for a vote search). A `me` filter is resolved before this, so two people running the same named-user search share a list |
+| Lifetime | 10 minutes. The cache is per instance; this bounds how long another instance shows a list from before a user's edit |
+| Invalidation | Every save goes through `SongIndex.SaveSongs`, which calls `ISearchServiceManager.ReportSongsSaved`; the service registers for it (`AddSongsSavedHandler`). It drops the lists naming a user who edited a saved song (a new vote or tag can add it) and the lists holding a saved song (an undo or a deletion can take it out), then does the same again after `IndexDelay` (5 seconds), because Azure makes an uploaded document searchable about a second later and a list rebuilt in between holds the old version. Undo, admin edits, merges and batches are all covered. The vote search names the real (deanonymized) user, so the owner's saves drop a list someone else is viewing |
+| Bounds | Its own pool, separate from the ranked custom search lists: 256 lists, 500,000 songs, 2 builds at a time |
+| 100K limit | `StreamAll` pages with `$skip`, which Azure caps at 100,000. Past that count the build fails with `FilteredSearchTooLargeException`, which `SongController` shows as a "Search too broad" page asking for a narrower search, for the search itself, a Spotify playlist and a CSV export |
+| Pagination | `SongSearch` pages by the exact `Skip` (`SearchFrom`), which needn't be a multiple of the page size. A page past the end is empty (not clamped as the ranked pages are), so callers that page until they get no songs stop. `TotalCount` is the list's length, the results' query is the filter's `SearchString`, and facets are empty |
 | Error handling | Azure Search unavailability returns an empty `SearchResults` and marks `ServiceHealth` unavailable, same as the direct-query path in `Search()` |
+
+`SongController.Search`, `CreateSpotify` and `PlaylistExport` pass the singleton in; a `SongSearch`
+built without it (tests) makes its own, which lives as long as that `SongSearch`. The cache itself
+(`SongListCache`) is shared with `RankedSearchService`: single-flight builds, a concurrency cap,
+a bounded LRU, and the admin page at `/Admin/RankedSearch` ("Cached Search Lists"), which shows
+both pools. See [custom-search-ranking](custom-search-ranking.md).
 
 ### `SongIndex.StreamAll` — Paging Primitive
 
-`StreamAll` is the paging primitive underlying `PostSearch` (and `SearchAll`, used by admin bulk
+`StreamAll` is the paging primitive underlying `FilteredSearchService` (and `SearchAll`, used by admin bulk
 operations to collect the full sequence into a `List<Song>`). It yields songs from Azure one page
 at a time (max 1000 per request, the Azure API limit):
 
@@ -198,7 +211,7 @@ Key implementation notes:
 - `parameters.Filter` is reset before each page because `AddCruftInfo()` (called inside `DoSearch`)
   appends to the filter; without the reset, the cruft clause would compound across pages.
 - `IncludeTotalCount` is forced to `false` because Azure computes the total on every page request,
-  and `StreamAll`/`PostSearch` never use it.
+  and `StreamAll`/`FilteredSearchService` never use it.
 - All mutated fields are restored in `finally`, so the caller's `SearchOptions` is unchanged after
   the call.
 
@@ -263,7 +276,9 @@ Scans the song's edit blocks for one attributed to `editorUser` with a `Time` he
 | File | Purpose |
 | --- | --- |
 | `m4d/Controllers/SongController.cs` | `DoAzureSearch` constructs `SongSearch` and calls `Search()`; see [song-search-results](song-search-results.md) |
-| `m4d/Services/SongSearch.cs` | `Search`, `VoteSearch`, `EditedBySearch`, `PostSearch`, `Page`, `LogSearch` |
+| `m4d/Services/SongSearch.cs` | `Search`, `VoteSearch`, `EditedBySearch`, `PostFilteredSearch`, `Page`, `LogSearch` |
+| `m4d/Services/FilteredSearchService.cs` | `FilteredSearchRequest`, the filtered list cache, `InvalidateUser` |
+| `m4d/Services/SongListCache.cs` | The cache both list services share |
 | `m4dModels/SongIndex.cs` | `StreamAll`, `SearchAll`, `Search`, `AzureParmsFromFilter` |
 | `m4dModels/UserQuery.cs` | Vote modifier parsing (`IsVoted`, `IsUpVoted`, `IsDownVoted`, `IsIdentity`) |
 | `m4dModels/Song.cs` | `NormalizedUserDanceRating`, `WasEditedBy` |

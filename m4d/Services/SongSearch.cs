@@ -13,7 +13,8 @@ namespace m4d.Services;
 
 public class SongSearch(SongFilter filter, string userName, bool isPremium, SongIndex songIndex,
     UserManager<ApplicationUser> userManager, IBackgroundTaskQueue backgroundTaskQueue,
-    ServiceHealthManager serviceHealth = null, int? pageSize = null, bool isAdmin = false)
+    ServiceHealthManager serviceHealth = null, int? pageSize = null, bool isAdmin = false,
+    FilteredSearchService filteredSearch = null)
 {
     private SongFilter Filter { get; } = songIndex.DanceMusicService.SearchService.GetSongFilter(filter.ToString());
     private string UserName { get; } = userName;
@@ -25,7 +26,15 @@ public class SongSearch(SongFilter filter, string userName, bool isPremium, Song
     private ServiceHealthManager ServiceHealth { get; } = serviceHealth;
     private int? PageSize { get; } = pageSize;
 
+    // Without the shared service (tests, a caller that has none) a list lives as long as this
+    // SongSearch, so paging it still streams the search only once
+    private FilteredSearchService FilteredSearch { get; } = filteredSearch ??
+        new FilteredSearchService(Microsoft.Extensions.Logging.Abstractions.NullLogger<FilteredSearchService>.Instance);
+
     private bool IsAuthenticated => !string.IsNullOrWhiteSpace(UserName);
+
+    // The filter with real user names, set by Search. Filter's user may be anonymized for display
+    private SongFilter Deanonymized { get; set; }
 
     public async Task<SearchResults> Search()
     {
@@ -63,6 +72,7 @@ public class SongSearch(SongFilter filter, string userName, bool isPremium, Song
         }
 
         var deanonymized = await UserMapper.DeanonymizeFilter(Filter, UserManager, ServiceHealth);
+        Deanonymized = deanonymized;
 
         await LogSearch(Filter);
 
@@ -90,9 +100,16 @@ public class SongSearch(SongFilter filter, string userName, bool isPremium, Song
         }
     }
 
+    /// <summary>
+    /// Songs the filter's user voted for (or against) in any of the filter's dances, groups
+    /// expanded to their members. The vote isn't in the index, so this runs through
+    /// <see cref="FilteredSearchService"/>: <paramref name="options"/> (from the filter) narrows
+    /// the stream and each song's own ratings decide.
+    /// </summary>
     public async Task<SearchResults> VoteSearch(SearchOptions options)
     {
-        var userQuery = Filter.UserQuery;
+        // The real name: the predicate reads the song's history, and a save invalidates by it
+        var userQuery = (Deanonymized ?? Filter).UserQuery;
         var vote = userQuery.IsUpVoted ? 1 : -1;
         var user = userQuery.IsIdentity ? UserName : userQuery.UserName;
         var voteDances = Dances.Instance
@@ -100,61 +117,62 @@ public class SongSearch(SongFilter filter, string userName, bool isPremium, Song
             .GroupBy(d => d.Id)
             .Select(g => g.First())
             .ToList();
-        return await PostSearch(options,
+        var danceIds = string.Join(",", voteDances.Select(d => d.Id).Order(StringComparer.Ordinal));
+        return await PostFilteredSearch(options, $"vote:{user}|{vote}|{danceIds}", user,
             s => voteDances.Any(d => s.NormalizedUserDanceRating(user, d.Id) == vote));
     }
 
     /// <summary>
     /// Returns songs where at least one edit block is attributed to <paramref name="editorUser"/>
-    /// and whose timestamp falls within [<paramref name="from"/>, <paramref name="to"/>].
-    /// Uses <see cref="PostSearch"/> which streams all matching songs from Azure Search via
-    /// <see cref="SongIndex.StreamAll"/> and applies the filter in memory.
+    /// and whose timestamp falls within [<paramref name="from"/>, <paramref name="to"/>], through
+    /// <see cref="FilteredSearchService"/>.
     /// </summary>
     public async Task<SearchResults> EditedBySearch(SearchOptions options, string editorUser,
         DateTime from, DateTime to)
     {
-        return await PostSearch(options, s => s.WasEditedBy(editorUser, from, to));
+        return await PostFilteredSearch(options,
+            $"editedby:{editorUser}|{from:o}|{to:o}", editorUser,
+            s => s.WasEditedBy(editorUser, from, to));
     }
 
     /// <summary>
-    /// Streams all songs from Azure Search via <see cref="SongIndex.StreamAll"/> and applies
-    /// <paramref name="predicate"/> as an in-memory post-filter. Non-matching songs are released
-    /// page-by-page (only one Azure page of 1000 songs transits memory at a time), but every song
-    /// that satisfies the predicate accumulates in a list for the duration of the call. Peak memory
-    /// scales with the number of matches, not the total Azure result set. Each page request
-    /// re-scans from the beginning; there is no server-side cursor between pages.
+    /// One page (from <paramref name="options"/>' Skip and Size) of the songs that match
+    /// <paramref name="options"/> and pass <paramref name="predicate"/>, from a list that
+    /// <see cref="FilteredSearchService"/> builds once and caches. <paramref name="predicateKey"/>
+    /// names what the predicate tests; <paramref name="user"/> is the user whose edits change it.
     /// </summary>
-    private async Task<SearchResults> PostSearch(SearchOptions options, Func<Song, bool> predicate)
+    private async Task<SearchResults> PostFilteredSearch(SearchOptions options, string predicateKey,
+        string user, Func<Song, bool> predicate)
     {
-        var offset = options.Skip ?? 0;
         var pageSize = options.Size ?? PageSize ?? 25;
+        var searchText = Filter.AzureSearchText;
 
-        var matched = new List<Song>();
+        // Everything that decides which songs stream, and in what order: not the page
+        var key = string.Join("|",
+            searchText ?? "", options.Filter ?? "", string.Join(",", options.OrderBy),
+            options.QueryType?.ToString() ?? "", options.SearchMode?.ToString() ?? "",
+            string.Join(",", options.SearchFields), options.ScoringProfile ?? "",
+            string.Join(",", options.ScoringParameters), predicateKey);
+        var request = new FilteredSearchRequest(key, searchText, options, Filter.CruftFilter, predicate,
+            string.IsNullOrWhiteSpace(user) ? new HashSet<string>() : new HashSet<string> { user });
+
         try
         {
-            await foreach (var song in SongIndex.StreamAll(
-                Filter.AzureSearchText, options, Filter.CruftFilter))
-            {
-                if (predicate(song)) matched.Add(song);
-            }
+            return await FilteredSearch.SearchFrom(SongIndex, request, options.Skip ?? 0, pageSize,
+                Filter.SearchString ?? "");
         }
-        catch (InvalidOperationException ex) when (ex.Message.Contains("Azure Search service is unavailable") ||
-                                                   ex.Message.Contains("Client registration requires a TokenCredential"))
+        catch (Exception ex) when (IsUnavailable(ex) ||
+                                   ex is SongListUnavailableException && IsUnavailable(ex.InnerException))
         {
             ServiceHealth?.MarkUnavailable("SearchService", $"Client error: {ex.Message}");
             return new SearchResults(Filter.SearchString ?? "", 0, 0, 1, pageSize, [], new Dictionary<string, IList<Azure.Search.Documents.Models.FacetResult>>());
         }
-
-        var page = matched.Skip(offset).Take(pageSize).ToList();
-        return new SearchResults(
-            Filter.SearchString ?? "",
-            page.Count,
-            matched.Count,
-            offset / pageSize + 1,
-            pageSize,
-            page,
-            new Dictionary<string, IList<Azure.Search.Documents.Models.FacetResult>>());
     }
+
+    private static bool IsUnavailable(Exception ex) =>
+        ex is InvalidOperationException &&
+        (ex.Message.Contains("Azure Search service is unavailable") ||
+         ex.Message.Contains("Client registration requires a TokenCredential"));
 
     public void Page()
     {

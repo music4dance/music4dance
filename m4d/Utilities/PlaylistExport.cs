@@ -7,7 +7,8 @@ using System.Text;
 
 namespace m4d.Utilities;
 
-public class PlaylistExport(ExportInfo info, SongIndex songIndex, UserManager<ApplicationUser> userManager, IBackgroundTaskQueue queue, string spotifyId = null)
+public class PlaylistExport(ExportInfo info, SongIndex songIndex, UserManager<ApplicationUser> userManager, IBackgroundTaskQueue queue, string spotifyId = null,
+    FilteredSearchService filteredSearch = null)
 {
     private readonly SongFilter _filter = songIndex.DanceMusicService.SearchService.GetSongFilter(info.Filter);
 
@@ -59,6 +60,11 @@ public class PlaylistExport(ExportInfo info, SongIndex songIndex, UserManager<Ap
                 }
             }
         }
+        catch (FilteredSearchTooLargeException)
+        {
+            // Its message says how to narrow the search; the caller shows it
+            throw;
+        }
         catch (Exception e)
         {
             Trace.WriteLineIf(TraceLevels.General.TraceError, e.Message);
@@ -74,7 +80,8 @@ public class PlaylistExport(ExportInfo info, SongIndex songIndex, UserManager<Ap
         var p = songIndex.AzureParmsFromFilter(_filter, count);
         p.IncludeTotalCount = true;
         var results = await new SongSearch(
-            _filter, userName, true, songIndex, userManager, queue, serviceHealth: null, pageSize: count).Search();
+            _filter, userName, true, songIndex, userManager, queue, serviceHealth: null, pageSize: count,
+            filteredSearch: filteredSearch).Search();
 
         return results;
     }

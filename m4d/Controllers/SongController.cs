@@ -38,6 +38,19 @@ public class SongController : ContentController
     /// </summary>
     private const int MinimumSongsToIndexArtist = 5;
 
+    // A post-filtered search that matched too many songs to test: say how to narrow it
+    private ViewResult SearchTooBroad(FilteredSearchTooLargeException ex)
+    {
+        ViewBag.Title = "Search too broad";
+        ViewBag.Message = ex.Message;
+        return View("Info");
+    }
+
+    // The shared cache of post-filtered search lists; null without a service provider (tests),
+    // where SongSearch keeps its own
+    private FilteredSearchService FilteredSearch =>
+        HttpContext?.RequestServices?.GetService<FilteredSearchService>();
+
     public SongController(
         DanceMusicContext context, UserManager<ApplicationUser> userManager,
         ISearchServiceManager searchService, IDanceStatsManager danceStatsManager,
@@ -382,13 +395,17 @@ public class SongController : ContentController
             }
 
             var results = await new SongSearch(Filter, UserName, IsPremium(), SongIndex, UserManager, TaskQueue, ServiceHealth,
-                isAdmin: User.IsInRole(DanceMusicCoreService.SiteAdminRole)).Search();
+                isAdmin: User.IsInRole(DanceMusicCoreService.SiteAdminRole), filteredSearch: FilteredSearch).Search();
             return await FormatResults(results);
         }
         catch (InvalidOperationException ex) when (IsSearchServiceError(ex))
         {
             HandleSearchServiceError(ex);
             return await FormatSongList(Array.Empty<Song>(), 0, 0); // Empty list with notice
+        }
+        catch (FilteredSearchTooLargeException ex)
+        {
+            return SearchTooBroad(ex);
         }
         catch (RedirectException ex)
         {
@@ -1511,7 +1528,8 @@ public class SongController : ContentController
             Logger.LogInformation($"CreateSpotify: {LogCreateInfo(info)}");
             var p = await AzureParmsFromFilter(filter);
             p.IncludeTotalCount = true;
-            var search = new SongSearch(filter, UserName, true, SongIndex, UserManager, TaskQueue, ServiceHealth);
+            var search = new SongSearch(filter, UserName, true, SongIndex, UserManager, TaskQueue, ServiceHealth,
+                filteredSearch: FilteredSearch);
 
             var service = MusicService.GetService(ServiceType.Spotify);
             var loginKey = await _spotifyAuthService.GetSpotifyLoginKey(User.Identity?.Name);
@@ -1552,6 +1570,10 @@ public class SongController : ContentController
                 "Your Spotify connection has expired. Please reconnect your Spotify account to " +
                 $"continue: <a href='{reconnectUrl}'>Reconnect Spotify</a>.";
             return View("Info");
+        }
+        catch (FilteredSearchTooLargeException ex)
+        {
+            return SearchTooBroad(ex);
         }
         catch (Exception e)
         {
@@ -1651,10 +1673,18 @@ public class SongController : ContentController
         var userName = isUserOnly && User.IsInRole(DanceMusicCoreService.SiteAdminRole)
             ? filter.UserQuery.UserName
             : UserName;
-        var exporter = new PlaylistExport(info, SongIndex, UserManager, TaskQueue, spotifyId);
-        var file = info.IncludeSpecificDances
-            ? await exporter.ExportFilteredDances(userName)
-            : await exporter.Export(userName);
+        var exporter = new PlaylistExport(info, SongIndex, UserManager, TaskQueue, spotifyId, FilteredSearch);
+        byte[] file;
+        try
+        {
+            file = info.IncludeSpecificDances
+                ? await exporter.ExportFilteredDances(userName)
+                : await exporter.Export(userName);
+        }
+        catch (FilteredSearchTooLargeException ex)
+        {
+            return SearchTooBroad(ex);
+        }
 
         return File(file, "text/csv", info.Title + ".csv");
     }

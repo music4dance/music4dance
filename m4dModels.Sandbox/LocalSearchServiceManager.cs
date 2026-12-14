@@ -52,6 +52,12 @@ public class LocalSearchServiceManager : ISearchServiceManager, ISongIndexFactor
             new ThrowingSearchClientFactory(), new ThrowingSearchIndexClientFactory(), this);
     }
 
+    private event Action<IReadOnlyCollection<Song>> SongsSaved;
+
+    public void AddSongsSavedHandler(Action<IReadOnlyCollection<Song>> handler) => SongsSaved += handler;
+
+    public void ReportSongsSaved(IReadOnlyCollection<Song> songs) => SongsSaved?.Invoke(songs);
+
     public SongIndex CreateSongIndex(DanceMusicCoreService dms, string id, bool isNext)
     {
         _index.AttachToService(dms);

@@ -57,6 +57,11 @@ public class SongSearchVoteSearchTests
                 It.IsAny<SearchOptions>(),
                 It.IsAny<CruftFilter>()))
             .Returns<string, SearchOptions, CruftFilter>((_, _, _) => AsAsyncEnumerable(songList));
+        // FilteredSearchService keeps the ids that pass and loads each page by id
+        mockSongIndex
+            .Setup(m => m.LoadSongsInOrder(It.IsAny<IReadOnlyList<Guid>>()))
+            .Returns<IReadOnlyList<Guid>>(ids => Task.FromResult<IReadOnlyList<Song>>(
+                [.. ids.Select(id => songList.First(s => s.SongId == id))]));
 
         var queue = new TestBackgroundTaskQueue();
         return Task.FromResult(
