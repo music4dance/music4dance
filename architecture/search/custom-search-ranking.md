@@ -159,11 +159,9 @@ The 2026-12-01 plan (in git history as `architecture/plans/custom-search-ranking
 
 ## Future improvements
 
-- Move `SongSearch.VoteSearch` and `EditedBySearch` onto `RankedSearchService`. `PostSearch`
-  re-streams every match on every page and keeps every matching `Song`. A predicate-only list
-  (rank 0, original order) would give them paging without a rescan.
-- Index user votes (a `UserVotes` collection, `{user}|{danceId}|+` or `-`) so `VoteSearch` becomes a
-  plain OData filter. That's an in-place field add and a full backfill.
+- Move `SongSearch.VoteSearch` and `EditedBySearch` onto the same cache, and index user votes (a
+  `UserVotes` collection) so vote searches become plain OData. Planned, with several user clauses
+  per search, in [user-activity-search](../plans/user-activity-search.md).
 - A Broadway playlist flavor for `BulkCreate`. `FromPlaylistName` already recognizes the names.
 - Optionally rewrite the stored `Search` of the seasonal playlist rows to the generated filter, so
   the admin playlist page shows what runs.
