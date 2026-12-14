@@ -1,4 +1,4 @@
-﻿namespace m4dModels;
+namespace m4dModels;
 
 /// <summary>
 /// What each user did to a song's tags, replayed from its history in one pass: the tags each
