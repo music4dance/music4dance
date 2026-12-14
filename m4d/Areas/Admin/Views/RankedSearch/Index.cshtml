@@ -4,7 +4,7 @@
 @model RankedSearchAdminModel
 
 @{
-    ViewBag.Title = "Ranked Search";
+    ViewBag.Title = "Cached Search Lists";
     ViewBag.BreadCrumbs = BreadCrumbItem.BuildAdminTrail(ViewBag.Title, AdminSection.Diagnostics);
     var now = DateTime.UtcNow;
     string Age(DateTime? time) => time == null
@@ -16,11 +16,14 @@
             var t => $"{(int)t.TotalHours}h {t.Minutes}m ago",
         };
     var totalSongs = Model.Entries.Sum(e => e.List?.Songs.Count ?? 0);
+    var filteredSongs = Model.FilteredEntries.Sum(e => e.List?.Count ?? 0);
 }
 
 <p>
-    The custom search pages and seasonal Spotify playlists rank songs by how many users tagged them,
-    then by votes, from lists cached in memory on this instance.
+    Two pools of song lists cached in memory on this instance, each with its own bounds.
+    <strong>Ranked</strong>: the custom search pages and seasonal Spotify playlists rank songs by
+    how many users tagged them, then by votes. <strong>Filtered</strong>: searches with a test
+    Azure Search can't do (a user's votes) keep the songs that pass, in the search's own order.
     See <code>architecture/search/custom-search-ranking.md</code>.
 </p>
 
@@ -123,7 +126,7 @@
     }
 }
 
-<h3>Cache</h3>
+<h3>Ranked lists</h3>
 <p>
     @Model.Entries.Count of @Model.MaxLists lists, @totalSongs of @Model.MaxSongs songs.
     Lists live @Model.Lifetime.TotalMinutes minutes; at most @Model.MaxConcurrentBuilds build at once.
@@ -192,6 +195,80 @@
             @Html.AntiForgeryToken()
             <button type="submit" class="btn btn-sm btn-outline-danger"
                     onclick="return confirm('Drop every ranked list on this instance? The next request for each rebuilds it.');">
+                Drop all
+            </button>
+        }
+    }
+}
+else
+{
+    <p class="text-muted">Nothing cached on this instance yet.</p>
+}
+
+<h3>Filtered lists</h3>
+<p>
+    @Model.FilteredEntries.Count of @Model.FilteredMaxLists lists, @filteredSongs of @Model.FilteredMaxSongs songs.
+    Lists live @Model.FilteredLifetime.TotalMinutes minutes, or until a user they name saves a song;
+    at most @Model.FilteredMaxConcurrentBuilds build at once, each over at most
+    @Model.FilteredMaxMatches.ToString("N0") songs before its test.
+</p>
+
+@if (Model.FilteredEntries.Count > 0)
+{
+    <table class="table table-sm table-bordered">
+        <thead>
+            <tr>
+                <th>List</th>
+                <th>Users</th>
+                <th>Songs</th>
+                <th>Built</th>
+                <th>Build ms</th>
+                <th>Last used</th>
+                <th>State</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var entry in Model.FilteredEntries)
+            {
+                var state = entry.Building ? "building"
+                    : entry.Failure != null ? "failed"
+                    : entry.Expired ? "expired"
+                    : "fresh";
+                <tr>
+                    <td><small class="text-muted text-break">@entry.Key</small></td>
+                    <td>@string.Join(", ", entry.Info?.Users ?? new HashSet<string>())</td>
+                    <td>@(entry.List?.Count.ToString() ?? "")</td>
+                    <td>@Age(entry.List?.Built)</td>
+                    <td>@(entry.List == null ? "" : ((long)entry.List.BuildTime.TotalMilliseconds).ToString())</td>
+                    <td>@Age(entry.LastUsed)</td>
+                    <td>
+                        @state
+                        @if (entry.Failure != null)
+                        {
+                            <br /><small class="text-danger">@Age(entry.FailedAt): @entry.Failure</small>
+                        }
+                    </td>
+                    <td>
+                        @if (User.IsInRole(DanceMusicCoreService.SiteAdminRole))
+                        {
+                            @using (Html.BeginForm("Clear", "RankedSearch", new { key = entry.Key, pool = "filtered" }, FormMethod.Post, true, new { @class = "d-inline" }))
+                            {
+                                <button type="submit" class="btn btn-sm btn-outline-secondary">Drop</button>
+                            }
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+
+    @if (User.IsInRole(DanceMusicCoreService.SiteAdminRole))
+    {
+        @using (Html.BeginForm("Clear", "RankedSearch", new { pool = "filtered" }, FormMethod.Post, true, new { @class = "mb-3" }))
+        {
+            <button type="submit" class="btn btn-sm btn-outline-danger"
+                    onclick="return confirm('Drop every filtered list on this instance? The next request for each rebuilds it.');">
                 Drop all
             </button>
         }

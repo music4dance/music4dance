@@ -1,7 +1,8 @@
 # User Activity Search
 
 **Type:** Plan
-**Status:** Proposed
+**Status:** Partially implemented. PR A (`SongListCache`, `FilteredSearchService`, vote searches
+on it) is done; B, C and D are proposed.
 **Last verified:** 2026-12-13
 **Code:** `m4d/Services/SongSearch.cs` (`VoteSearch`, `EditedBySearch`, `PostSearch`),
 `m4d/Services/RankedSearchService.cs`, `m4dModels/UserQuery.cs`, `m4dModels/SongFilter.cs`,

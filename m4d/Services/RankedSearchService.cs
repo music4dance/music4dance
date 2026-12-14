@@ -11,8 +11,10 @@ public readonly record struct RankedSong(Guid SongId, int Rank, int Votes);
 
 /// <summary>Every song a search matched, in rank order, without the songs themselves.</summary>
 public sealed class RankedList(IReadOnlyList<RankedSong> songs, DateTime built, TimeSpan buildTime)
+    : ICachedSongList
 {
     public IReadOnlyList<RankedSong> Songs { get; } = songs;
+    public int Count => Songs.Count;
     public DateTime Built { get; } = built;
     public TimeSpan BuildTime { get; } = buildTime;
 }
@@ -25,12 +27,8 @@ public sealed record RankedListStatus(
     string Key, CustomSearch Search, DanceObject Dance, RankedList List, DateTime LastUsed,
     bool Building, bool Expired, DateTime? FailedAt, string Failure);
 
-/// <summary>
-/// Thrown without trying again while a list that has never been built failed to build within
-/// <see cref="RankedSearchService.RetryAfterFailure"/>; the failure is the inner exception.
-/// </summary>
-public class RankedSearchUnavailableException(string key, Exception inner)
-    : Exception($"The ranked list {key} failed to build recently", inner);
+/// <summary>Which custom search, and dance (null for all dances), a ranked list is for.</summary>
+public sealed record RankedListInfo(CustomSearch Search, DanceObject Dance);
 
 /// <summary>
 /// Orders search results by something Azure Search can't sort on, such as how many users
@@ -53,7 +51,7 @@ public class RankedSearchService(ILogger<RankedSearchService> logger)
 
     /// <summary>
     /// How long after a failed build to leave the key alone: an expired list keeps being served,
-    /// and a key with no list fails fast with <see cref="RankedSearchUnavailableException"/>.
+    /// and a key with no list fails fast with <see cref="SongListUnavailableException"/>.
     /// </summary>
     public TimeSpan RetryAfterFailure { get; init; } = TimeSpan.FromMinutes(5);
 
@@ -77,23 +75,18 @@ public class RankedSearchService(ILogger<RankedSearchService> logger)
     // The most ids LoadSongsInOrder is asked for at once: about 10KB of filter
     private const int MaxLoad = 250;
 
-    private readonly object _lock = new();
-    private readonly Dictionary<string, Entry> _entries = [];
-    private SemaphoreSlim _builds;
+    private SongListCache<RankedList, RankedListInfo> _cache;
 
-    private SemaphoreSlim Builds =>
-        LazyInitializer.EnsureInitialized(ref _builds, () => new SemaphoreSlim(MaxConcurrentBuilds));
-
-    private sealed class Entry
-    {
-        public RankedList List;
-        public Task<RankedList> Building;
-        public DateTime LastUsed;
-        public DateTime FailedAt = DateTime.MinValue;
-        public Exception Failure;
-        public CustomSearch Search;
-        public DanceObject Dance;
-    }
+    // Built on first use, so it picks up the bounds set by the initializer
+    private SongListCache<RankedList, RankedListInfo> Cache =>
+        LazyInitializer.EnsureInitialized(ref _cache, () => new SongListCache<RankedList, RankedListInfo>("Ranked", logger)
+        {
+            Lifetime = Lifetime,
+            RetryAfterFailure = RetryAfterFailure,
+            MaxLists = MaxLists,
+            MaxSongs = MaxSongs,
+            MaxConcurrentBuilds = MaxConcurrentBuilds,
+        });
 
     /// <summary>
     /// One page of a custom search, ranked by how many users added one of its tags, then by the
@@ -187,188 +180,33 @@ public class RankedSearchService(ILogger<RankedSearchService> logger)
     /// The songs on <paramref name="page"/> of <paramref name="list"/>. A page past the end (or an
     /// absurd one, which would overflow the offset) is served as the last page, numbered as such.
     /// </summary>
-    internal static async Task<SearchResults> Page(SongIndex index, RankedList list, int page, int pageSize)
-    {
-        var lastPage = Math.Max(1, (list.Songs.Count + pageSize - 1) / pageSize);
-        page = Math.Clamp(page, 1, lastPage);
-        var ids = list.Songs.Skip((page - 1) * pageSize).Take(pageSize).Select(s => s.SongId).ToList();
-        var songs = await index.LoadSongsInOrder(ids);
-        return new SearchResults(string.Empty, songs.Count, list.Songs.Count, page, pageSize, songs,
-            new Dictionary<string, IList<Azure.Search.Documents.Models.FacetResult>>());
-    }
+    internal static Task<SearchResults> Page(SongIndex index, RankedList list, int page, int pageSize) =>
+        SongListCache<RankedList, RankedListInfo>.Page(
+            index, list.Songs, s => s.SongId, page, pageSize, clamp: true);
 
     /// <summary>
     /// The cached list for <paramref name="key"/>, building it with <paramref name="build"/> when
-    /// there's none or it has expired. Only one build per key runs at a time: other callers wait for
-    /// it, or get the expired list meanwhile. A failed rebuild serves the expired list; a failed
-    /// first build throws, and the key fails fast until <see cref="RetryAfterFailure"/> passes.
+    /// there's none or it has expired: see <see cref="SongListCache{TList, TInfo}.GetList"/>.
     /// </summary>
-    internal async Task<RankedList> GetList(string key, Func<Task<RankedList>> build,
-        CustomSearch search = null, DanceObject dance = null)
-    {
-        TaskCompletionSource<RankedList> mine = null;
-        Task<RankedList> wait;
-        Entry entry;
-        lock (_lock)
-        {
-            var now = DateTime.UtcNow;
-            if (!_entries.TryGetValue(key, out entry))
-            {
-                entry = new Entry { Search = search, Dance = dance };
-                _entries[key] = entry;
-            }
-
-            entry.LastUsed = now;
-            var recentlyFailed = now - entry.FailedAt < RetryAfterFailure;
-            if (entry.List != null &&
-                (now - entry.List.Built < Lifetime || entry.Building != null || recentlyFailed))
-            {
-                return entry.List;
-            }
-
-            if (entry.List == null && entry.Building == null && recentlyFailed)
-            {
-                throw new RankedSearchUnavailableException(key, entry.Failure);
-            }
-
-            if (entry.Building == null)
-            {
-                mine = new TaskCompletionSource<RankedList>(TaskCreationOptions.RunContinuationsAsynchronously);
-                entry.Building = mine.Task;
-            }
-
-            wait = entry.Building;
-        }
-
-        if (mine == null)
-        {
-            return await wait;
-        }
-
-        try
-        {
-            RankedList list;
-            await Builds.WaitAsync();
-            try
-            {
-                list = await build();
-            }
-            finally
-            {
-                _ = Builds.Release();
-            }
-
-            lock (_lock)
-            {
-                entry.List = list;
-                entry.Building = null;
-                entry.FailedAt = DateTime.MinValue;
-                entry.Failure = null;
-                // A build can take seconds; without this the list just built is often the least
-                // recently used, and Trim would drop it straight away
-                entry.LastUsed = DateTime.UtcNow;
-                Trim();
-            }
-
-            logger.LogInformation("Ranked {Key}: {Count} songs in {Milliseconds} ms",
-                key, list.Songs.Count, (long)list.BuildTime.TotalMilliseconds);
-            mine.SetResult(list);
-            return list;
-        }
-        catch (Exception ex)
-        {
-            RankedList stale;
-            lock (_lock)
-            {
-                entry.Building = null;
-                entry.FailedAt = DateTime.UtcNow;
-                entry.Failure = ex;
-                stale = entry.List;
-            }
-
-            if (stale != null)
-            {
-                logger.LogWarning(ex, "Ranked {Key}: rebuild failed; serving the list built at {Built}",
-                    key, stale.Built);
-                mine.SetResult(stale);
-                return stale;
-            }
-
-            logger.LogWarning(ex, "Ranked {Key}: build failed", key);
-            mine.SetException(ex);
-            // Observed here, so a build no one else waited on doesn't report it as unobserved
-            _ = mine.Task.Exception;
-            throw;
-        }
-    }
+    internal Task<RankedList> GetList(string key, Func<Task<RankedList>> build,
+        CustomSearch search = null, DanceObject dance = null) =>
+        Cache.GetList(key, build, search == null ? null : new RankedListInfo(search, dance));
 
     /// <summary>Every cache entry, most recently used first.</summary>
-    public IReadOnlyList<RankedListStatus> Snapshot()
-    {
-        var now = DateTime.UtcNow;
-        lock (_lock)
-        {
-            return [.. _entries
-                .OrderByDescending(e => e.Value.LastUsed)
-                .Select(e => new RankedListStatus(
-                    e.Key, e.Value.Search, e.Value.Dance, e.Value.List, e.Value.LastUsed,
-                    e.Value.Building != null,
-                    e.Value.List != null && now - e.Value.List.Built >= Lifetime,
-                    e.Value.FailedAt == DateTime.MinValue ? null : e.Value.FailedAt,
-                    e.Value.Failure?.Message))];
-        }
-    }
+    public IReadOnlyList<RankedListStatus> Snapshot() =>
+        [.. Cache.Snapshot().Select(e => new RankedListStatus(
+            e.Key, e.Info?.Search, e.Info?.Dance, e.List, e.LastUsed,
+            e.Building, e.Expired, e.FailedAt, e.Failure))];
 
     /// <summary>
     /// Drops one list, so the next request rebuilds it (a build in progress still finishes and
     /// serves its waiters, but isn't kept). False when there's no such key.
     /// </summary>
-    public bool Remove(string key)
-    {
-        lock (_lock)
-        {
-            return _entries.Remove(key);
-        }
-    }
+    public bool Remove(string key) => Cache.Remove(key);
 
     /// <summary>Drops every list, e.g. after a batch that retagged songs.</summary>
-    public void Clear()
-    {
-        lock (_lock)
-        {
-            _entries.Clear();
-        }
-    }
+    public void Clear() => Cache.Clear();
 
     /// <summary>The number of keys in the cache: built, building, or recently failed.</summary>
-    internal int ListCount
-    {
-        get
-        {
-            lock (_lock)
-            {
-                return _entries.Count;
-            }
-        }
-    }
-
-    // Drops the least recently used entries that aren't building until the cache is within its
-    // bounds. Called holding _lock.
-    private void Trim()
-    {
-        while (_entries.Count > MaxLists || _entries.Values.Sum(e => e.List?.Songs.Count ?? 0) > MaxSongs)
-        {
-            var oldest = _entries
-                .Where(e => e.Value.Building == null)
-                .OrderBy(e => e.Value.LastUsed)
-                .Select(e => e.Key)
-                .FirstOrDefault();
-            if (oldest == null)
-            {
-                return;
-            }
-
-            _ = _entries.Remove(oldest);
-        }
-    }
+    internal int ListCount => Cache.ListCount;
 }

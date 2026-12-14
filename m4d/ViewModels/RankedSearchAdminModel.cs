@@ -5,8 +5,9 @@ using m4d.Services;
 namespace m4d.ViewModels;
 
 /// <summary>
-/// The admin ranked search page (/Admin/RankedSearch): the RankedSearchService cache, and
-/// optionally one custom search's ranked list with who tagged each song.
+/// The admin cached search lists page (/Admin/RankedSearch): the RankedSearchService and
+/// FilteredSearchService pools, and optionally one custom search's ranked list with who tagged
+/// each song.
 /// </summary>
 public class RankedSearchAdminModel
 {
@@ -15,6 +16,13 @@ public class RankedSearchAdminModel
     public int MaxLists { get; set; }
     public int MaxSongs { get; set; }
     public int MaxConcurrentBuilds { get; set; }
+
+    public IReadOnlyList<SongListStatus<FilteredList, FilteredListInfo>> FilteredEntries { get; set; } = [];
+    public TimeSpan FilteredLifetime { get; set; }
+    public int FilteredMaxLists { get; set; }
+    public int FilteredMaxSongs { get; set; }
+    public int FilteredMaxConcurrentBuilds { get; set; }
+    public int FilteredMaxMatches { get; set; }
 
     /// <summary>The list being viewed; null on the cache overview.</summary>
     public CustomSearch Search { get; set; }

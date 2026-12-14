@@ -112,7 +112,7 @@ by the `_TempDataMessages` partial), so it doesn't recompute the other pages.
 | HTTP 4xx Errors | `/Admin/Http4xx[?filter=…]` | The top 100 4xx URLs with the attack filters, and the CSV export (`/Admin/Http4xx/ExportCsv`) |
 | Memory | `/Admin/Memory` | A GC snapshot taken as the page loads; log a snapshot, force a GC, create, download and delete memory dumps ([logging-and-diagnostics](../observability/logging-and-diagnostics.md#memory-and-gc-diagnostics)) |
 | Logging | `/Admin/Logging` | The current minimum log level; set it (until the next restart) or emit a test log at each level. `None` turns off all logging, errors included, so it asks first |
-| Ranked Search | `/Admin/RankedSearch` | The ranked-list cache behind custom search pages ([custom-search-ranking](../search/custom-search-ranking.md)) |
+| Cached Search Lists | `/Admin/RankedSearch` | The list caches behind custom search pages and vote searches ([custom-search-ranking](../search/custom-search-ranking.md)) |
 
 ## Two paging strategies
 

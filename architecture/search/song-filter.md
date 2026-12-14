@@ -417,7 +417,7 @@ raw query's "filter" _is_ already Azure OData syntax by construction.
 are what `SongIndex.Search()` passes to `DoSearch()` → `Client.SearchAsync<SearchDocument>(...)` —
 the actual Azure REST call. This is normally reached through `SongSearch.Search()`, which wraps it
 with premium gating, user-query anonymization, and search logging before calling it — see
-[song-search-service](song-search-service.md) for that full sequence, including the `VoteSearch`/`PostSearch` in-memory
+[song-search-service](song-search-service.md) for that full sequence, including the `VoteSearch`/`FilteredSearchService` in-memory
 fallback used when the query includes vote scoping that Azure can't filter on directly.
 
 ---

@@ -192,6 +192,11 @@ public class SongIndexLocal : SongIndex
         await Task.CompletedTask;
     }
 
+    /// <summary>Every saved song: <see cref="StreamAll"/> doesn't filter either.</summary>
+    public override Task<long> CountMatches(
+        string search, SearchOptions parameters, CruftFilter cruft = CruftFilter.NoCruft) =>
+        Task.FromResult((long)_songStore.Count);
+
     /// <summary>The saved songs with <paramref name="ids"/>, in that order.</summary>
     public override Task<IReadOnlyList<Song>> LoadSongsInOrder(IReadOnlyList<Guid> ids) =>
         Task.FromResult<IReadOnlyList<Song>>(

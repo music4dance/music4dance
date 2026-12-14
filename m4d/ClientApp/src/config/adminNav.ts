@@ -209,9 +209,9 @@ export const adminNav: AdminNavSection[] = [
         description: "Set the log level until the next restart; emit test logs",
       },
       {
-        title: "Ranked Search",
+        title: "Cached Search Lists",
         href: "/Admin/RankedSearch",
-        description: "The ranked-list cache behind custom search pages",
+        description: "The list caches behind custom search pages and vote searches",
       },
     ],
   },

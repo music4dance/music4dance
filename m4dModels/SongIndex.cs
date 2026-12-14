@@ -1653,6 +1653,29 @@ public class SongIndex
     }
 
     /// <summary>
+    /// How many songs match <paramref name="search"/> and <paramref name="parameters"/>' filter,
+    /// without loading any (one request with <c>Size = 0</c>). For guarding a
+    /// <see cref="StreamAll"/> that would run past the 100,000 <c>$skip</c> limit.
+    /// </summary>
+    public virtual async Task<long> CountMatches(
+        string search, SearchOptions parameters, CruftFilter cruft = CruftFilter.NoCruft)
+    {
+        search = new KeywordQuery(search).Keywords;
+        var options = new SearchOptions
+        {
+            Filter = parameters.Filter,
+            QueryType = parameters.QueryType,
+            SearchMode = parameters.SearchMode,
+            IncludeTotalCount = true,
+            Size = 0,
+        };
+        options.SearchFields.AddRange(parameters.SearchFields);
+        options.Select.Add(SongIdField);
+        var response = await DoSearch(search, options, cruft);
+        return response.TotalCount ?? 0;
+    }
+
+    /// <summary>
     /// Streams every song matching <paramref name="search"/> and <paramref name="parameters"/>, in
     /// the order the parameters ask for, for batches that edit the songs they visit. Paging the
     /// songs with $skip goes wrong there: an edit that takes a song out of the result set, or moves

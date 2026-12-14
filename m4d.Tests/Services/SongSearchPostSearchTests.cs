@@ -12,7 +12,7 @@ using System.Linq;
 namespace m4d.Tests.Services;
 
 /// <summary>
-/// Tests for SongSearch.PostSearch and SongSearch.EditedBySearch.
+/// Tests for SongSearch.EditedBySearch, which runs through FilteredSearchService.
 /// Uses a mock SongIndex to return predetermined songs so Azure Search is not called.
 /// </summary>
 [TestClass]
@@ -38,7 +38,7 @@ public class SongSearchPostSearchTests
     private static Song MakeSong(string title, string userName, DateTime timestamp)
     {
         var raw = $".Create=\tUser={userName}\tTime={timestamp:MM/dd/yyyy HH:mm:ss}\tTitle={title}\tArtist=Test\tTempo=120.0";
-        var song = new Song { Title = title, Artist = "Test" };
+        var song = new Song { SongId = Guid.NewGuid(), Title = title, Artist = "Test" };
         SongProperty.Load(raw, song.SongProperties);
         return song;
     }
@@ -67,14 +67,18 @@ public class SongSearchPostSearchTests
         mockSongIndex.Setup(m => m.DanceMusicService).Returns(serviceForSongIndex);
 
         var songList = songsToReturn.ToList();
-        // Set up StreamAll to yield the provided songs one by one, mirroring the virtual method
-        // PostSearch now uses for memory-efficient paging.
+        // StreamAll yields the provided songs one by one, as the index would stream them
         mockSongIndex
             .Setup(m => m.StreamAll(
                 It.IsAny<string>(),
                 It.IsAny<SearchOptions>(),
                 It.IsAny<CruftFilter>()))
             .Returns<string, SearchOptions, CruftFilter>((_, _, _) => AsAsyncEnumerable(songList));
+        // FilteredSearchService keeps the ids that pass and loads each page by id
+        mockSongIndex
+            .Setup(m => m.LoadSongsInOrder(It.IsAny<IReadOnlyList<Guid>>()))
+            .Returns<IReadOnlyList<Guid>>(ids => Task.FromResult<IReadOnlyList<Song>>(
+                [.. ids.Select(id => songList.First(s => s.SongId == id))]));
 
         var queue = new TestBackgroundTaskQueue();
         return new SongSearch(
@@ -140,7 +144,7 @@ public class SongSearchPostSearchTests
         Assert.AreEqual(5, results.TotalCount);
     }
 
-    // ── PostSearch pagination ────────────────────────────────────────────────
+    // ── Pagination ────────────────────────────────────────────────
 
     [TestMethod]
     public async Task EditedBySearch_Pagination_SkipsCorrectly()

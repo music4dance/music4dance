@@ -19,7 +19,7 @@ public class SongController(
 DanceMusicContext context, UserManager<ApplicationUser> userManager,
 ISearchServiceManager searchService, IDanceStatsManager danceStatsManager,
 IConfiguration configuration, ILogger<SongController> logger,
-ServiceHealthManager serviceHealth) : DanceMusicApiController(context, userManager, searchService, danceStatsManager, configuration, logger, serviceHealth: serviceHealth)
+ServiceHealthManager serviceHealth, FilteredSearchService filteredSearch = null) : DanceMusicApiController(context, userManager, searchService, danceStatsManager, configuration, logger, serviceHealth: serviceHealth)
 {
     [HttpGet]
     public async Task<IActionResult> Get([FromServices] IMapper mapper,
@@ -142,10 +142,15 @@ ServiceHealthManager serviceHealth) : DanceMusicApiController(context, userManag
         // TODO: Consider returning the history (or the tail) to the client and then
         //  updating the client - this will smooth out the situation where a tag gets
         //  transformed by the server
-        return await SongIndex.AppendHistory(
-            await UserMapper.DeanonymizeHistory(history, UserManager, ServiceHealth), mapper)
-            ? Ok()
-            : StatusCode((int)HttpStatusCode.BadRequest);
+        if (!await SongIndex.AppendHistory(
+            await UserMapper.DeanonymizeHistory(history, UserManager, ServiceHealth), mapper))
+        {
+            return StatusCode((int)HttpStatusCode.BadRequest);
+        }
+
+        // The user's own vote and tag searches should show what they just saved
+        _ = filteredSearch?.InvalidateUser(User.Identity.Name);
+        return Ok();
     }
 
     [Authorize]
@@ -183,9 +188,13 @@ ServiceHealthManager serviceHealth) : DanceMusicApiController(context, userManag
 
         var appUser = await UserManager.FindByNameAsync(User.Identity.Name);
 
-        return await SongIndex.CreateOrMergeSong(
-            [.. history.Properties.Select(mapper.Map<SongProperty>)], appUser)
-            ? Ok()
-            : StatusCode((int)HttpStatusCode.BadRequest);
+        if (!await SongIndex.CreateOrMergeSong(
+            [.. history.Properties.Select(mapper.Map<SongProperty>)], appUser))
+        {
+            return StatusCode((int)HttpStatusCode.BadRequest);
+        }
+
+        _ = filteredSearch?.InvalidateUser(User.Identity.Name);
+        return Ok();
     }
 }

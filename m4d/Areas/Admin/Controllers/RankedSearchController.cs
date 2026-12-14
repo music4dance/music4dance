@@ -13,8 +13,8 @@ using Microsoft.FeatureManagement;
 namespace m4d.Areas.Admin.Controllers;
 
 /// <summary>
-/// Ranked Search: the RankedSearchService cache (architecture/search/custom-search-ranking.md),
-/// and with a name, that custom search's ranked list.
+/// Cached search lists: the RankedSearchService and FilteredSearchService pools
+/// (architecture/search/custom-search-ranking.md), and with a name, that custom search's ranked list.
 /// </summary>
 public class RankedSearchController(
     DanceMusicContext context, UserManager<ApplicationUser> userManager,
@@ -31,6 +31,7 @@ public class RankedSearchController(
     //  and who tagged it. Viewing a list that isn't cached builds it, as the page would.
     public async Task<ActionResult> Index(
         [FromServices] RankedSearchService rankedSearch,
+        [FromServices] FilteredSearchService filteredSearch,
         string name = null, string dance = null, int page = 1)
     {
         const int pageSize = 100;
@@ -40,6 +41,11 @@ public class RankedSearchController(
             MaxLists = rankedSearch.MaxLists,
             MaxSongs = rankedSearch.MaxSongs,
             MaxConcurrentBuilds = rankedSearch.MaxConcurrentBuilds,
+            FilteredLifetime = filteredSearch.Lifetime,
+            FilteredMaxLists = filteredSearch.MaxLists,
+            FilteredMaxSongs = filteredSearch.MaxSongs,
+            FilteredMaxConcurrentBuilds = filteredSearch.MaxConcurrentBuilds,
+            FilteredMaxMatches = filteredSearch.MaxMatches,
             PageSize = pageSize,
         };
 
@@ -89,19 +95,33 @@ public class RankedSearchController(
         }
 
         model.Entries = rankedSearch.Snapshot();
+        model.FilteredEntries = filteredSearch.Snapshot();
         return View(model);
     }
 
     //
-    // POST: /Admin/RankedSearch/Clear[?key=...]
-    //  Drops one ranked list, or all of them, so the next request rebuilds from the index
+    // POST: /Admin/RankedSearch/Clear[?pool=filtered][&key=...]
+    //  Drops one list, or all of a pool's lists, so the next request rebuilds from the index
     [HttpPost]
     [ValidateAntiForgeryToken]
-    public ActionResult Clear([FromServices] RankedSearchService rankedSearch, string key = null)
+    public ActionResult Clear([FromServices] RankedSearchService rankedSearch,
+        [FromServices] FilteredSearchService filteredSearch, string key = null, string pool = null)
     {
+        var filtered = string.Equals(pool, "filtered", StringComparison.OrdinalIgnoreCase);
         if (string.IsNullOrEmpty(key))
         {
-            rankedSearch.Clear();
+            if (filtered)
+            {
+                filteredSearch.Clear();
+            }
+            else
+            {
+                rankedSearch.Clear();
+            }
+        }
+        else if (filtered)
+        {
+            _ = filteredSearch.Remove(key);
         }
         else
         {
