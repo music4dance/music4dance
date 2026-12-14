@@ -1423,10 +1423,13 @@ public class SongIndex
             return 0;
         }
 
+        // Copy: the loop consumes the list, and callers (CommitCatalog) still count theirs
+        var list = new List<Song>(songs);
+        var total = list.Count;
+        var processed = 0;
+
         try
         {
-            var processed = 0;
-            var list = songs as List<Song> ?? [.. songs];
             var includeArtists = await HasArtistsFieldAsync();
 
             while (list.Count > 0)
@@ -1454,57 +1457,59 @@ public class SongIndex
 
                 if (added.Count > 0)
                 {
-                    try
-                    {
-                        var batch = IndexDocumentsBatch.Upload(added);
-                        using var cts = new CancellationTokenSource(IndexDocumentTimeout);
-                        var results = await Client.IndexDocumentsAsync(batch, cancellationToken: cts.Token);
-                        Trace.WriteLine($"Added = {results.Value.Results.Count}");
-                    }
-                    catch (TaskCanceledException)
-                    {
-                        throw new TimeoutException(
-                            $"UpdateAzureIndex upload timed out after {IndexDocumentTimeout.TotalSeconds} seconds");
-                    }
-                    catch (RequestFailedException ex)
-                    {
-                        throw new InvalidOperationException(
-                            $"UpdateAzureIndex upload failed: {ex.Message}", ex);
-                    }
+                    await IndexBatchAsync(IndexDocumentsBatch.Upload(added), "upload");
+                    processed += added.Count;
                 }
 
                 if (deleted.Count > 0)
                 {
-                    try
-                    {
-                        var batch = IndexDocumentsBatch.Delete(
-                            deleted.Select(d => new SearchDocument { [SongIdField] = GetSongId(d) }));
-                        using var cts = new CancellationTokenSource(IndexDocumentTimeout);
-                        var results = await Client.IndexDocumentsAsync(batch, cancellationToken: cts.Token);
-                        Trace.WriteLine($"Deleted = {results.Value.Results.Count}");
-                    }
-                    catch (TaskCanceledException)
-                    {
-                        throw new TimeoutException(
-                            $"UpdateAzureIndex delete timed out after {IndexDocumentTimeout.TotalSeconds} seconds");
-                    }
-                    catch (RequestFailedException ex)
-                    {
-                        throw new InvalidOperationException(
-                            $"UpdateAzureIndex delete failed: {ex.Message}", ex);
-                    }
+                    await IndexBatchAsync(
+                        IndexDocumentsBatch.Delete(
+                            deleted.Select(d => new SearchDocument { [SongIdField] = GetSongId(d) })),
+                        "delete");
+                    processed += deleted.Count;
                 }
 
                 list.RemoveRange(0, added.Count + deleted.Count);
-                processed += added.Count + deleted.Count;
             }
 
             return processed;
         }
         catch (Exception e)
         {
-            Trace.WriteLine($"UpdateAzureIndex Failed: {e.Message}");
+            Trace.WriteLine(
+                $"UpdateAzureIndex Failed after indexing {processed} of {total} songs: {e.Message}");
             throw;
+        }
+    }
+
+    // Sends one batch and throws if any document in it fails: Azure reports per-document failures
+    // in a normal 200/207 response rather than as an exception, so they have to be checked here.
+    private async Task IndexBatchAsync<T>(IndexDocumentsBatch<T> batch, string action)
+    {
+        Response<IndexDocumentsResult> results;
+        try
+        {
+            using var cts = new CancellationTokenSource(IndexDocumentTimeout);
+            results = await Client.IndexDocumentsAsync(batch, cancellationToken: cts.Token);
+        }
+        catch (TaskCanceledException)
+        {
+            throw new TimeoutException(
+                $"UpdateAzureIndex {action} timed out after {IndexDocumentTimeout.TotalSeconds} seconds");
+        }
+        catch (RequestFailedException ex)
+        {
+            throw new InvalidOperationException($"UpdateAzureIndex {action} failed: {ex.Message}", ex);
+        }
+
+        var failed = results.Value.Results.Where(r => !r.Succeeded).ToList();
+        Trace.WriteLine($"UpdateAzureIndex {action}: {results.Value.Results.Count - failed.Count} succeeded");
+        if (failed.Count > 0)
+        {
+            var detail = string.Join("; ", failed.Take(5).Select(r => $"{r.Key}: {r.ErrorMessage}"));
+            throw new InvalidOperationException(
+                $"UpdateAzureIndex {action} failed for {failed.Count} of {batch.Actions.Count} documents: {detail}");
         }
     }
 
