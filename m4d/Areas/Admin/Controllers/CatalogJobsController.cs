@@ -300,6 +300,7 @@ public class CatalogJobsController(
                     if (batch.Count > 0)
                     {
                         await idx.UpdateAzureIndex(batch, dms);
+                        batch.Clear();
                     }
 
                     IEnumerable<string> parts =
