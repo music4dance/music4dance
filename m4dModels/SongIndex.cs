@@ -37,6 +37,13 @@ public class SongIndex
     public const string EditedField = "Edited";
     public const string DancesField = "Dances";
     public const string UsersField = "Users";
+
+    /// <summary>
+    /// One entry per user and dance with a non-zero net vote, <c>{user}|{danceId}|+</c> or
+    /// <c>|-</c>. Added in place, so code must tolerate its absence (see
+    /// <see cref="IndexCapabilities"/>); architecture/plans/user-activity-search.md §3.
+    /// </summary>
+    public const string UserVotesField = "UserVotes";
     public const string CommentsField = "Comments";
     public const string DanceTagsInferred = "DanceTagsInferred"; // TODOIDX: Remove when index is updated
     public const string DanceTempoSubField = "Tempo";
@@ -1448,7 +1455,7 @@ public class SongIndex
 
         try
         {
-            var includeArtists = await HasArtistsFieldAsync();
+            var capabilities = await GetCapabilitiesAsync();
 
             while (list.Count > 0)
             {
@@ -1460,11 +1467,11 @@ public class SongIndex
                 {
                     if (!song.IsNull)
                     {
-                        added.Add(DocumentFromSong(song, includeArtists));
+                        added.Add(DocumentFromSong(song, capabilities));
                     }
                     else
                     {
-                        deleted.Add(DocumentFromSong(song, includeArtists));
+                        deleted.Add(DocumentFromSong(song, capabilities));
                     }
 
                     if (added.Count > 990 || deleted.Count > 990)
@@ -2316,15 +2323,30 @@ public class SongIndex
     /// True when this index has the Artists field (added in place by AddMissingIndexFields).
     /// Cached per index by SearchServiceInfo; false if the schema can't be read.
     /// </summary>
-    public virtual async Task<bool> HasArtistsFieldAsync()
+    public virtual Task<bool> HasArtistsFieldAsync() => HasFieldAsync(Song.ArtistsField);
+
+    /// <summary>
+    /// True when this index has the UserVotes field (added in place by AddMissingIndexFields).
+    /// Cached per index by SearchServiceInfo; false if the schema can't be read.
+    /// </summary>
+    public virtual Task<bool> HasUserVotesFieldAsync() => HasFieldAsync(UserVotesField);
+
+    /// <summary>
+    /// The optional fields this index has, for one batch of uploads. Read it once a batch, not once
+    /// a song: each field is a schema lookup (cached, but not free).
+    /// </summary>
+    public virtual async Task<IndexCapabilities> GetCapabilitiesAsync() =>
+        new(Artists: await HasArtistsFieldAsync(), UserVotes: await HasUserVotesFieldAsync());
+
+    private async Task<bool> HasFieldAsync(string field)
     {
         try
         {
-            return await Info.HasFieldAsync(Song.ArtistsField, IsNext);
+            return await Info.HasFieldAsync(field, IsNext);
         }
         catch (Exception ex)
         {
-            Trace.WriteLine($"HasArtistsFieldAsync failed: {ex.Message}");
+            Trace.WriteLine($"HasFieldAsync({field}) failed: {ex.Message}");
             return false;
         }
     }
@@ -2340,6 +2362,25 @@ public class SongIndex
     {
         var total = await CountWhere(null);
         return (total, await HasArtistsFieldAsync() ? await CountWhere($"{Song.ArtistsField}/any()") : null);
+    }
+
+    /// <summary>
+    /// The UserVotes rollout's verification step (architecture/plans/user-activity-search.md §3):
+    /// how many documents carry a UserVotes value, and how many have a confirmed dance rating but
+    /// no UserVotes. Every vote belongs to a user, so after a backfill the second count should be
+    /// zero (or very close: a song whose only votes were never attributed to a user); a larger
+    /// number means documents were uploaded by an instance whose schema cache still said the field
+    /// was absent, and the backfill needs running again. Nulls when the field isn't there yet.
+    /// </summary>
+    public virtual async Task<(long? WithUserVotes, long? Missing)> UserVotesCoverageAsync()
+    {
+        if (!await HasUserVotesFieldAsync())
+        {
+            return (null, null);
+        }
+
+        return (await CountWhere($"{UserVotesField}/any()"),
+            await CountWhere($"dance_ALL/{Votes} ne null and not {UserVotesField}/any()"));
     }
 
     private async Task<long> CountWhere(string filter)
@@ -2679,6 +2720,13 @@ public class SongIndex
                 {
                     IsSearchable = true, IsSortable = false, IsFilterable = true, IsFacetable = true
                 },
+                // Added in place, like Artists: code must tolerate its absence (IndexCapabilities).
+                // Filterable only - an existing field can't join the suggester without a rebuild
+                new(
+                    UserVotesField, SearchFieldDataType.Collection(SearchFieldDataType.String))
+                {
+                    IsSearchable = false, IsSortable = false, IsFilterable = true, IsFacetable = false
+                },
                 new(CreatedField, SearchFieldDataType.DateTimeOffset)
                 {
                     IsSearchable = false, IsSortable = true, IsFilterable = true, IsFacetable = true
@@ -2856,8 +2904,9 @@ public class SongIndex
         return response.Value != null;
     }
 
-    protected virtual object DocumentFromSong(Song song, bool includeArtists = false)
+    protected virtual object DocumentFromSong(Song song, IndexCapabilities capabilities = null)
     {
+        capabilities ??= IndexCapabilities.None;
         var tagMap = DanceMusicService.DanceStats.TagManager.TagMap;
 
         // Set up the purchase flags
@@ -2943,9 +2992,14 @@ public class SongIndex
         };
 
         // Only when the live index has the field: uploading an unknown field fails the whole batch
-        if (includeArtists)
+        if (capabilities.Artists)
         {
             doc[Song.ArtistsField] = song.EffectiveArtists.ToArray();
+        }
+
+        if (capabilities.UserVotes)
+        {
+            doc[UserVotesField] = BuildUserVotes(song);
         }
 
         var allOther = new HashSet<string>();
@@ -3005,20 +3059,34 @@ public class SongIndex
         return doc;
     }
 
+    /// <summary>
+    /// The <see cref="UserVotesField"/> entries for a song: <c>{user}|{danceId}|+</c> or <c>|-</c>
+    /// for each user's net vote (<see cref="Song.UserDanceVotes"/>, whose sign is
+    /// <see cref="Song.NormalizedUserDanceRating"/>). Group votes are left out, as group dance
+    /// fields are: a query on a group expands to its members.
+    /// </summary>
+    public static string[] BuildUserVotes(Song song) =>
+    [
+        .. song.UserDanceVotes()
+            .Where(kv => Dances.Instance.DanceFromId(kv.Key.DanceId) is { } d && d is not DanceGroup)
+            .Select(kv => $"{kv.Key.User}|{kv.Key.DanceId}|{(kv.Value > 0 ? '+' : '-')}")
+            .Order(StringComparer.Ordinal)
+    ];
+
     public async Task<int> UploadIndex(IAsyncEnumerable<string> lines, bool trackDeleted)
     {
         const int chunkSize = 500;
         var added = 0;
         var delete = new List<string>();
         var chunk = new List<Song>();
-        var includeArtists = await HasArtistsFieldAsync();
+        var capabilities = await GetCapabilitiesAsync();
 
         async Task FlushChunk()
         {
             if (chunk.Count == 0) return;
             try
             {
-                var docs = chunk.Where(s => !s.IsNull).Select(s => DocumentFromSong(s, includeArtists));
+                var docs = chunk.Where(s => !s.IsNull).Select(s => DocumentFromSong(s, capabilities));
                 var batch = IndexDocumentsBatch.Upload(docs);
                 var results = await Client.IndexDocumentsAsync(batch);
                 added += results.Value.Results.Count;

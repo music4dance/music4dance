@@ -2,7 +2,8 @@
 
 **Type:** Plan
 **Status:** Partially implemented. PR A (`SongListCache`, `FilteredSearchService`, vote searches
-on it) is done; B, C and D are proposed.
+on it) is done. PR B (`IndexCapabilities`, the `UserVotes` field, coverage on the Search Index page)
+is in code; its production rollout (steps 2–5 below) is pending. C and D are proposed.
 **Last verified:** 2026-12-13
 **Code:** `m4d/Services/SongSearch.cs` (`VoteSearch`, `EditedBySearch`, `PostSearch`),
 `m4d/Services/RankedSearchService.cs`, `m4dModels/UserQuery.cs`, `m4dModels/SongFilter.cs`,
@@ -342,8 +343,10 @@ The steps and the trap are the ones in
    instance that still thinks the field is missing would null out backfilled values.
 4. **Backfill** by re-saving every song (**Reload All Songs**). No partial merges, for the reasons
    in individual-artists § 6.2.
-5. **Verify coverage** on the Search Index page: count `UserVotes/any()` against the count of songs
-   with a user dance rating. A shortfall means step 3 was skipped; run step 4 again.
+5. **Verify coverage** on the Search Index page. Its UserVotes column shows how many documents
+   carry the field and how many have a confirmed dance rating (`dance_ALL/Votes ne null`) but no
+   `UserVotes`. That second number should be zero; a larger one means step 3 was skipped, so run
+   step 4 again.
 6. **Turn on the read switch**, feature flag `UserVotesFilter`, which tells the planner `d` and `x`
    are exact OData. With the flag off, vote clauses take the in-memory path, so the flag can be
    turned off again at any time.

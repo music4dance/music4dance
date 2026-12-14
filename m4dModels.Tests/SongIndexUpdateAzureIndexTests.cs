@@ -19,9 +19,10 @@ public class SongIndexUpdateAzureIndexTests
     {
         protected override SearchClient Client => client;
 
-        public override Task<bool> HasArtistsFieldAsync() => Task.FromResult(false);
+        public override Task<IndexCapabilities> GetCapabilitiesAsync() =>
+            Task.FromResult(IndexCapabilities.None);
 
-        protected override object DocumentFromSong(Song song, bool includeArtists = false) =>
+        protected override object DocumentFromSong(Song song, IndexCapabilities capabilities = null) =>
             new SearchDocument { [SongIdField] = song.SongId.ToString() };
     }
 

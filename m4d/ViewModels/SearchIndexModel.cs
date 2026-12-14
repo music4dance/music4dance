@@ -35,6 +35,17 @@ public class SearchIndexRow
     /// <summary>How many songs have the Artists field filled in; null when the field is absent</summary>
     public long? WithArtists { get; set; }
 
+    public bool UserVotesField { get; set; }
+
+    /// <summary>How many songs have the UserVotes field filled in; null when the field is absent</summary>
+    public long? WithUserVotes { get; set; }
+
+    /// <summary>
+    /// Songs with a confirmed dance rating but no UserVotes: zero once the backfill is done;
+    /// null when the field is absent
+    /// </summary>
+    public long? MissingUserVotes { get; set; }
+
     /// <summary>Why the status couldn't be read, when it couldn't</summary>
     public string Error { get; set; }
 }

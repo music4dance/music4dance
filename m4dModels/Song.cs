@@ -4853,6 +4853,43 @@ public class Song : TaggableObject
             .FirstOrDefault();
     }
 
+    /// <summary>
+    /// Every user's net vote on every dance, in one pass over the history: the sum
+    /// <see cref="UserDanceRating"/> takes for one user and dance, for all of them at once. Users
+    /// are lowercased (as the Users index field has them); a net vote of zero is left out.
+    /// Unconfirmed sources count, since a vote is attributed to its user either way.
+    /// </summary>
+    public IReadOnlyDictionary<(string User, string DanceId), int> UserDanceVotes()
+    {
+        var votes = new Dictionary<(string User, string DanceId), int>();
+        string user = null;
+        foreach (var prop in SongProperties)
+        {
+            if (prop.BaseName is UserField or UserProxy)
+            {
+                user = new ModifiedRecord(prop.Value).UserName?.ToLowerInvariant();
+                continue;
+            }
+
+            if (user == null || prop.BaseName != DanceRatingField || prop.Value == null)
+            {
+                continue;
+            }
+
+            var v = prop.Value;
+            var i = v.IndexOfAny(['+', '-']);
+            if (i <= 0 || !int.TryParse(v[i..], out var delta))
+            {
+                continue;
+            }
+
+            var key = (user, v[..i]);
+            votes[key] = votes.GetValueOrDefault(key) + delta;
+        }
+
+        return votes.Where(kv => kv.Value != 0).ToDictionary(kv => kv.Key, kv => kv.Value);
+    }
+
     public int UserDanceRating(string userName, string danceId)
     {
         var level = 0;

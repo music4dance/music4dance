@@ -56,6 +56,8 @@ public class SearchIndexController(
                 var index = Database.GetSongIndex(id);
                 (row.ArtistsField, row.SchemaRefreshesAt) = await index.ArtistsFieldStatusAsync();
                 (row.Total, row.WithArtists) = await index.ArtistsCoverageAsync();
+                row.UserVotesField = await index.HasUserVotesFieldAsync();
+                (row.WithUserVotes, row.MissingUserVotes) = await index.UserVotesCoverageAsync();
             }
             catch (Exception e)
             {
