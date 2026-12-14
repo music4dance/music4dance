@@ -45,44 +45,89 @@ public sealed class TimedTokenCredential : TokenCredential
         CancellationToken cancellationToken)
     {
         var start = Stopwatch.GetTimestamp();
+        AccessToken token;
         try
         {
-            var token = _inner.GetToken(requestContext, cancellationToken);
-            Record(requestContext, token, Stopwatch.GetElapsedTime(start));
-            return token;
+            token = _inner.GetToken(requestContext, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // The caller gave up (a visitor disconnected, a startup timeout): not a credential failure
+            throw;
         }
         catch (Exception ex)
         {
             RecordFailure(requestContext, Stopwatch.GetElapsedTime(start), ex);
             throw;
         }
+
+        Record(requestContext, token, Stopwatch.GetElapsedTime(start));
+        return token;
     }
 
     public override async ValueTask<AccessToken> GetTokenAsync(TokenRequestContext requestContext,
         CancellationToken cancellationToken)
     {
         var start = Stopwatch.GetTimestamp();
+        AccessToken token;
         try
         {
-            var token = await _inner.GetTokenAsync(requestContext, cancellationToken);
-            Record(requestContext, token, Stopwatch.GetElapsedTime(start));
-            return token;
+            token = await _inner.GetTokenAsync(requestContext, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // The caller gave up (a visitor disconnected, a startup timeout): not a credential failure
+            throw;
         }
         catch (Exception ex)
         {
             RecordFailure(requestContext, Stopwatch.GetElapsedTime(start), ex);
             throw;
         }
+
+        Record(requestContext, token, Stopwatch.GetElapsedTime(start));
+        return token;
     }
 
-    private static string ScopeKey(TokenRequestContext context) =>
+    private static string Scopes(TokenRequestContext context) =>
         string.Join(" ", context.Scopes ?? []);
 
+    // A request for the same scopes with another tenant or a claims challenge gets its own token,
+    // so it's tracked separately; otherwise alternating requests would each look like a new token
+    private static string CacheKey(TokenRequestContext context) =>
+        $"{Scopes(context)}|{context.TenantId}|{context.Claims}";
+
+    // Logging must never cost the caller its token: a disposed logger factory at shutdown, or a
+    // console that throws, is swallowed here
     private void Record(TokenRequestContext context, AccessToken token, TimeSpan elapsed)
     {
-        var scopes = ScopeKey(context);
+        try
+        {
+            LogToken(context, token, elapsed);
+        }
+        catch (Exception)
+        {
+            // Diagnostic only
+        }
+    }
+
+    private void RecordFailure(TokenRequestContext context, TimeSpan elapsed, Exception ex)
+    {
+        try
+        {
+            LogFailure(context, elapsed, ex);
+        }
+        catch (Exception)
+        {
+            // Diagnostic only; the caller still gets the original exception
+        }
+    }
+
+    private void LogToken(TokenRequestContext context, AccessToken token, TimeSpan elapsed)
+    {
+        var scopes = Scopes(context);
         DateTimeOffset? previous = null;
-        _ = _lastExpiry.AddOrUpdate(scopes, token.ExpiresOn, (_, old) =>
+        _ = _lastExpiry.AddOrUpdate(CacheKey(context), token.ExpiresOn, (_, old) =>
         {
             previous = old;
             return token.ExpiresOn;
@@ -112,9 +157,9 @@ public sealed class TimedTokenCredential : TokenCredential
         }
     }
 
-    private void RecordFailure(TokenRequestContext context, TimeSpan elapsed, Exception ex)
+    private void LogFailure(TokenRequestContext context, TimeSpan elapsed, Exception ex)
     {
-        var scopes = ScopeKey(context);
+        var scopes = Scopes(context);
         var elapsedMs = (long)elapsed.TotalMilliseconds;
         var logger = _logger();
         if (logger != null)

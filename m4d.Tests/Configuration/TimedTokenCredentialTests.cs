@@ -10,6 +10,7 @@ using Moq;
 namespace m4d.Tests.Configuration;
 
 [TestClass]
+[DoNotParallelize] // NoLoggerYet_FallsBackToTheConsole swaps the process-wide Console.Out
 public class TimedTokenCredentialTests
 {
     private const string SearchScope = "https://search.azure.com/.default";
@@ -147,6 +148,58 @@ public class TimedTokenCredentialTests
         Assert.AreEqual(LogLevel.Warning, entry.Level);
         StringAssert.Contains(entry.Message, "failed after");
         Assert.AreSame(failure, entry.Exception);
+    }
+
+    [TestMethod]
+    public async Task Cancellation_IsRethrownWithoutAWarning()
+    {
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        var (credential, logger) = Timed(new FailingCredential(new OperationCanceledException(cancelled.Token)));
+
+        _ = await Assert.ThrowsExactlyAsync<OperationCanceledException>(
+            async () => await credential.GetTokenAsync(SearchRequest, cancelled.Token));
+
+        Assert.IsEmpty(logger.Entries);
+    }
+
+    [TestMethod]
+    public async Task LoggerThatThrows_StillReturnsTheToken()
+    {
+        var credential = new TimedTokenCredential(new FakeCredential(Token(Expiry)),
+            () => throw new ObjectDisposedException("LoggerFactory"));
+
+        var token = await credential.GetTokenAsync(SearchRequest, CancellationToken.None);
+
+        Assert.AreEqual("secret-token-value", token.Token);
+    }
+
+    [TestMethod]
+    public async Task LoggerThatThrows_KeepsTheOriginalFailure()
+    {
+        var failure = new InvalidOperationException("identity endpoint unavailable");
+        var credential = new TimedTokenCredential(new FailingCredential(failure),
+            () => throw new ObjectDisposedException("LoggerFactory"));
+
+        var thrown = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+            async () => await credential.GetTokenAsync(SearchRequest, CancellationToken.None));
+
+        Assert.AreSame(failure, thrown);
+    }
+
+    [TestMethod]
+    public async Task SameScopes_OtherTenant_IsTrackedSeparately()
+    {
+        var (credential, logger) = Timed(new FakeCredential(Token(Expiry), Token(Expiry.AddHours(1)),
+            Token(Expiry), Token(Expiry.AddHours(1))));
+        var otherTenant = new TokenRequestContext([SearchScope], tenantId: "other-tenant");
+
+        _ = await credential.GetTokenAsync(SearchRequest, CancellationToken.None);
+        _ = await credential.GetTokenAsync(otherTenant, CancellationToken.None);
+        _ = await credential.GetTokenAsync(SearchRequest, CancellationToken.None);
+        _ = await credential.GetTokenAsync(otherTenant, CancellationToken.None);
+
+        Assert.HasCount(2, logger.Entries);
     }
 
     [TestMethod]
