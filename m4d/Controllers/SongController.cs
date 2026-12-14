@@ -38,6 +38,14 @@ public class SongController : ContentController
     /// </summary>
     private const int MinimumSongsToIndexArtist = 5;
 
+    // A post-filtered search that matched too many songs to test: say how to narrow it
+    private ViewResult SearchTooBroad(FilteredSearchTooLargeException ex)
+    {
+        ViewBag.Title = "Search too broad";
+        ViewBag.Message = ex.Message;
+        return View("Info");
+    }
+
     // The shared cache of post-filtered search lists; null without a service provider (tests),
     // where SongSearch keeps its own
     private FilteredSearchService FilteredSearch =>
@@ -397,9 +405,7 @@ public class SongController : ContentController
         }
         catch (FilteredSearchTooLargeException ex)
         {
-            ViewBag.Title = "Search too broad";
-            ViewBag.Message = ex.Message;
-            return View("Info");
+            return SearchTooBroad(ex);
         }
         catch (RedirectException ex)
         {
@@ -1565,6 +1571,10 @@ public class SongController : ContentController
                 $"continue: <a href='{reconnectUrl}'>Reconnect Spotify</a>.";
             return View("Info");
         }
+        catch (FilteredSearchTooLargeException ex)
+        {
+            return SearchTooBroad(ex);
+        }
         catch (Exception e)
         {
             var metaString = LogMetaData(metadata);
@@ -1664,9 +1674,17 @@ public class SongController : ContentController
             ? filter.UserQuery.UserName
             : UserName;
         var exporter = new PlaylistExport(info, SongIndex, UserManager, TaskQueue, spotifyId, FilteredSearch);
-        var file = info.IncludeSpecificDances
-            ? await exporter.ExportFilteredDances(userName)
-            : await exporter.Export(userName);
+        byte[] file;
+        try
+        {
+            file = info.IncludeSpecificDances
+                ? await exporter.ExportFilteredDances(userName)
+                : await exporter.Export(userName);
+        }
+        catch (FilteredSearchTooLargeException ex)
+        {
+            return SearchTooBroad(ex);
+        }
 
         return File(file, "text/csv", info.Title + ".csv");
     }

@@ -33,6 +33,9 @@ public class SongSearch(SongFilter filter, string userName, bool isPremium, Song
 
     private bool IsAuthenticated => !string.IsNullOrWhiteSpace(UserName);
 
+    // The filter with real user names, set by Search. Filter's user may be anonymized for display
+    private SongFilter Deanonymized { get; set; }
+
     public async Task<SearchResults> Search()
     {
         if (Filter.Level != null && Filter.Level != 0 && !IsPremium)
@@ -69,6 +72,7 @@ public class SongSearch(SongFilter filter, string userName, bool isPremium, Song
         }
 
         var deanonymized = await UserMapper.DeanonymizeFilter(Filter, UserManager, ServiceHealth);
+        Deanonymized = deanonymized;
 
         await LogSearch(Filter);
 
@@ -104,7 +108,8 @@ public class SongSearch(SongFilter filter, string userName, bool isPremium, Song
     /// </summary>
     public async Task<SearchResults> VoteSearch(SearchOptions options)
     {
-        var userQuery = Filter.UserQuery;
+        // The real name: the predicate reads the song's history, and a save invalidates by it
+        var userQuery = (Deanonymized ?? Filter).UserQuery;
         var vote = userQuery.IsUpVoted ? 1 : -1;
         var user = userQuery.IsIdentity ? UserName : userQuery.UserName;
         var voteDances = Dances.Instance
@@ -140,20 +145,21 @@ public class SongSearch(SongFilter filter, string userName, bool isPremium, Song
         string user, Func<Song, bool> predicate)
     {
         var pageSize = options.Size ?? PageSize ?? 25;
-        var page = (options.Skip ?? 0) / pageSize + 1;
         var searchText = Filter.AzureSearchText;
 
         // Everything that decides which songs stream, and in what order: not the page
         var key = string.Join("|",
             searchText ?? "", options.Filter ?? "", string.Join(",", options.OrderBy),
             options.QueryType?.ToString() ?? "", options.SearchMode?.ToString() ?? "",
-            string.Join(",", options.SearchFields), predicateKey);
+            string.Join(",", options.SearchFields), options.ScoringProfile ?? "",
+            string.Join(",", options.ScoringParameters), predicateKey);
         var request = new FilteredSearchRequest(key, searchText, options, Filter.CruftFilter, predicate,
             string.IsNullOrWhiteSpace(user) ? new HashSet<string>() : new HashSet<string> { user });
 
         try
         {
-            return await FilteredSearch.Search(SongIndex, request, page, pageSize);
+            return await FilteredSearch.SearchFrom(SongIndex, request, options.Skip ?? 0, pageSize,
+                Filter.SearchString ?? "");
         }
         catch (Exception ex) when (IsUnavailable(ex) ||
                                    ex is SongListUnavailableException && IsUnavailable(ex.InnerException))

@@ -80,6 +80,7 @@ public class SongIndexLocal : SongIndex
         // Update stats but skip Azure Search index update
         var stats = DanceMusicService.DanceStats;
         stats.UpdateSong(song);
+        ReportSongsSaved([song]);
 
         await Task.CompletedTask;
     }
@@ -105,6 +106,7 @@ public class SongIndexLocal : SongIndex
             stats.UpdateSong(song);
         }
 
+        ReportSongsSaved(songs);
         await Task.CompletedTask;
     }
 

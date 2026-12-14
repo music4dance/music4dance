@@ -60,6 +60,11 @@ public class PlaylistExport(ExportInfo info, SongIndex songIndex, UserManager<Ap
                 }
             }
         }
+        catch (FilteredSearchTooLargeException)
+        {
+            // Its message says how to narrow the search; the caller shows it
+            throw;
+        }
         catch (Exception e)
         {
             Trace.WriteLineIf(TraceLevels.General.TraceError, e.Message);

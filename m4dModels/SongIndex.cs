@@ -1414,6 +1414,24 @@ public class SongIndex
         }
 
         _ = await DanceMusicService.GetSongIndex(id).UpdateAzureIndex(songs, DanceMusicService);
+        ReportSongsSaved(songs);
+    }
+
+    /// <summary>
+    /// Tells the host that <paramref name="songs"/> were saved (see
+    /// <see cref="ISearchServiceManager.ReportSongsSaved"/>), so cached searches they change are
+    /// dropped. A failing handler doesn't fail the save.
+    /// </summary>
+    protected void ReportSongsSaved(IEnumerable<Song> songs)
+    {
+        try
+        {
+            DanceMusicService?.SearchService?.ReportSongsSaved([.. songs]);
+        }
+        catch (Exception e)
+        {
+            Trace.WriteLine($"ReportSongsSaved failed: {e.Message}");
+        }
     }
 
     public async Task<int> UpdateAzureIndex(IEnumerable<Song> songs, DanceMusicCoreService dms)
@@ -1742,7 +1760,7 @@ public class SongIndex
 
         var saved = SavedSearchOptions.Save(parameters);
         List<string> order = saved.OrderBy.Count > 0 ? [.. saved.OrderBy] : ["search.score() desc"];
-        if (!order.Any(o => o.Split(' ', StringSplitOptions.RemoveEmptyEntries)[0] == SongIdField))
+        if (!order.Any(o => o.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() == SongIdField))
             order.Add($"{SongIdField} asc");
 
         var ids = new List<string>();

@@ -60,8 +60,19 @@ public class FilteredSearchServiceTests
         return index;
     }
 
-    private static FilteredSearchService MakeService(int maxMatches = 100_000) =>
-        new(NullLogger<FilteredSearchService>.Instance) { MaxMatches = maxMatches };
+    private static FilteredSearchService MakeService(int maxMatches = 100_000, TimeSpan? indexDelay = null,
+        ISearchServiceManager searchService = null) =>
+        new(NullLogger<FilteredSearchService>.Instance, searchService)
+        {
+            MaxMatches = maxMatches,
+            IndexDelay = indexDelay ?? TimeSpan.Zero,
+        };
+
+    private static Song Edited(Song song, string user)
+    {
+        song.ModifiedBy.Add(new ModifiedRecord { UserName = user });
+        return song;
+    }
 
     // Keeps the odd-numbered songs
     private static FilteredSearchRequest Request(string key = "odd", string user = "dwgray",
@@ -195,5 +206,88 @@ public class FilteredSearchServiceTests
         Assert.AreEqual("mine", entry.Info.Key);
         CollectionAssert.AreEqual(new[] { "dwgray" }, entry.Info.Users.ToArray());
         Assert.AreEqual(2, entry.List.Count);
+    }
+
+    [TestMethod]
+    public async Task SearchFrom_PagesByTheExactOffset()
+    {
+        var index = MakeIndex(MakeSongs(10));
+
+        var results = await MakeService().SearchFrom(index.Mock.Object, Request(), skip: 1, size: 2,
+            query: "shown");
+
+        CollectionAssert.AreEqual(new[] { "Song 3", "Song 5" }, Titles(results));
+        Assert.AreEqual("shown", results.Query);
+    }
+
+    [TestMethod]
+    public async Task Build_IgnoresABlankSortEntry()
+    {
+        var index = MakeIndex(MakeSongs(2));
+        var options = new SearchOptions();
+        options.OrderBy.Add(" ");
+
+        _ = await MakeService().Search(index.Mock.Object, Request(options: options), 1, 25);
+
+        CollectionAssert.AreEqual(new[] { "search.score() desc", "SongId asc" }, index.Orders[0]);
+    }
+
+    [TestMethod]
+    public async Task SongsSaved_DropsListsNamingAnEditorOrHoldingTheSong()
+    {
+        var songs = MakeSongs(4);
+        var index = MakeIndex(songs);
+        var service = MakeService();
+        _ = await service.Search(index.Mock.Object, Request("editor", user: "dwgray"), 1, 25);
+        _ = await service.Search(index.Mock.Object, Request("holder", user: "batch-s"), 1, 25);
+        _ = await service.Search(index.Mock.Object, Request("other", user: "tempo-bot"), 1, 25);
+
+        // Song 1 is in every list (it's odd); Song 2 is in none, and dwgray edited it
+        Assert.AreEqual(1, service.SongsSaved([Edited(songs[1], "DWGray")]));
+        Assert.AreEqual(2, service.ListCount);
+
+        // An undo takes Song 1 out: every list holding it goes
+        Assert.AreEqual(2, service.SongsSaved([songs[0]]));
+        Assert.AreEqual(0, service.ListCount);
+    }
+
+    [TestMethod]
+    public async Task SongsSaved_ArrivesThroughTheSearchServiceManager()
+    {
+        Action<IReadOnlyCollection<Song>> handler = null;
+        var manager = new Mock<ISearchServiceManager>();
+        manager
+            .Setup(m => m.AddSongsSavedHandler(It.IsAny<Action<IReadOnlyCollection<Song>>>()))
+            .Callback<Action<IReadOnlyCollection<Song>>>(h => handler = h);
+        var songs = MakeSongs(2);
+        var index = MakeIndex(songs);
+        var service = MakeService(searchService: manager.Object);
+        _ = await service.Search(index.Mock.Object, Request(), 1, 25);
+
+        Assert.IsNotNull(handler);
+        handler([songs[0]]);
+
+        Assert.AreEqual(0, service.ListCount);
+    }
+
+    [TestMethod]
+    public async Task SongsSaved_DropsAListRebuiltBeforeTheIndexCaughtUp()
+    {
+        var songs = MakeSongs(4);
+        var index = MakeIndex(songs);
+        var service = MakeService(indexDelay: TimeSpan.FromMilliseconds(100));
+        _ = await service.Search(index.Mock.Object, Request(), 1, 25);
+
+        _ = service.SongsSaved([songs[0]]);
+        // Rebuilt straight away, as if from the index before the save was searchable
+        _ = await service.Search(index.Mock.Object, Request(), 1, 25);
+        Assert.AreEqual(1, service.ListCount);
+
+        for (var i = 0; i < 50 && service.ListCount > 0; i++)
+        {
+            await Task.Delay(50);
+        }
+
+        Assert.AreEqual(0, service.ListCount, "The second pass drops the rebuilt list");
     }
 }

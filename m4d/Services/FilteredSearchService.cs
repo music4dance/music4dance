@@ -26,6 +26,9 @@ public sealed class FilteredList(IReadOnlyList<Guid> songIds, DateTime built, Ti
 {
     public IReadOnlyList<Guid> SongIds { get; } = songIds;
     public int Count => SongIds.Count;
+
+    /// <summary>True when the list holds any of <paramref name="ids"/>.</summary>
+    public bool ContainsAny(IReadOnlySet<Guid> ids) => SongIds.Any(ids.Contains);
     public DateTime Built { get; } = built;
     public TimeSpan BuildTime { get; } = buildTime;
 }
@@ -83,6 +86,25 @@ public class FilteredSearchService(ILogger<FilteredSearchService> logger)
     /// </summary>
     public int MaxMatches { get; init; } = 100_000;
 
+    /// <summary>
+    /// How long after a save to drop the lists it changes a second time. Azure Search makes an
+    /// uploaded document searchable about a second after the upload, so a list rebuilt in between
+    /// streams the old document; dropping it again bounds that to this delay instead of
+    /// <see cref="Lifetime"/>. Zero turns the second pass off.
+    /// </summary>
+    public TimeSpan IndexDelay { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// The shared service hears about every save through <paramref name="searchService"/>
+    /// (<see cref="ISearchServiceManager.ReportSongsSaved"/>). A service made without one (a
+    /// SongSearch with none passed in, tests) only drops lists when told to.
+    /// </summary>
+    public FilteredSearchService(ILogger<FilteredSearchService> logger, ISearchServiceManager searchService)
+        : this(logger)
+    {
+        searchService?.AddSongsSavedHandler(songs => _ = SongsSaved(songs));
+    }
+
     // The most ids LoadSongsInOrder is asked for at once: about 10KB of filter
     private const int MaxLoad = 250;
 
@@ -101,14 +123,30 @@ public class FilteredSearchService(ILogger<FilteredSearchService> logger)
 
     /// <summary>
     /// One page of the songs that match <paramref name="request"/>. A page past the end is empty,
-    /// so a caller that pages until it gets no songs stops.
+    /// so a caller that pages until it gets no songs stops. <paramref name="query"/> is what the
+    /// results report as their query (the search text when null).
     /// </summary>
-    public async Task<SearchResults> Search(SongIndex index, FilteredSearchRequest request,
-        int page, int pageSize)
+    public Task<SearchResults> Search(SongIndex index, FilteredSearchRequest request,
+        int page, int pageSize, string query = null) =>
+        SearchFrom(index, request, (long)(Math.Max(page, 1) - 1) * pageSize, pageSize, query);
+
+    /// <summary>
+    /// The <paramref name="size"/> songs that match <paramref name="request"/> starting at
+    /// <paramref name="skip"/>, which needn't be a multiple of the size. Past the end is empty.
+    /// </summary>
+    public async Task<SearchResults> SearchFrom(SongIndex index, FilteredSearchRequest request,
+        long skip, int size, string query = null)
     {
+        size = Math.Max(size, 1);
+        skip = Math.Max(skip, 0);
         var list = await GetList(index, request);
-        return await SongListCache<FilteredList, FilteredListInfo>.Page(
-            index, list.SongIds, id => id, page, pageSize, clamp: false, request.SearchText ?? "");
+        List<Guid> ids = skip >= list.Count
+            ? []
+            : [.. list.SongIds.Skip((int)skip).Take(size)];
+        var songs = await index.LoadSongsInOrder(ids);
+        return new SearchResults(query ?? request.SearchText ?? "", songs.Count, list.Count,
+            (int)Math.Min(skip / size + 1, int.MaxValue), size, songs,
+            new Dictionary<string, IList<Azure.Search.Documents.Models.FacetResult>>());
     }
 
     /// <summary>Every song that matches <paramref name="request"/>, in order.</summary>
@@ -125,18 +163,66 @@ public class FilteredSearchService(ILogger<FilteredSearchService> logger)
     }
 
     /// <summary>
-    /// Drops every list whose result <paramref name="userName"/>'s edits can change, so their
-    /// next search sees the vote or tag they just saved. Called from the song save paths.
+    /// Drops every list whose result <paramref name="userName"/>'s edits can change, now and again
+    /// after <see cref="IndexDelay"/>.
     /// </summary>
-    public int InvalidateUser(string userName)
+    public int InvalidateUser(string userName) => Invalidate([userName], new HashSet<Guid>());
+
+    /// <summary>
+    /// Drops the lists that saving <paramref name="songs"/> can change: those naming a user who
+    /// edited one of them (a new vote or tag can add the song), and those holding one of them (an
+    /// undo or a deletion can take it out), now and again after <see cref="IndexDelay"/>. Called
+    /// for every save, through <see cref="ISearchServiceManager.ReportSongsSaved"/>.
+    /// </summary>
+    public int SongsSaved(IReadOnlyCollection<Song> songs)
     {
-        if (string.IsNullOrWhiteSpace(userName) || _cache == null)
+        if (songs == null || songs.Count == 0 || _cache == null)
         {
             return 0;
         }
 
-        var user = userName.ToLowerInvariant();
-        return Cache.RemoveWhere(info => info?.Users != null && info.Users.Contains(user));
+        try
+        {
+            return Invalidate(
+                songs.SelectMany(s => s.ModifiedBy).Select(m => m.UserName),
+                songs.Select(s => s.SongId).ToHashSet());
+        }
+        catch (Exception e)
+        {
+            logger.LogWarning(e, "Filtered: couldn't drop the lists changed by a save");
+            return 0;
+        }
+    }
+
+    private int Invalidate(IEnumerable<string> users, IReadOnlySet<Guid> songIds)
+    {
+        if (_cache == null)
+        {
+            return 0;
+        }
+
+        var names = users
+            .Where(u => !string.IsNullOrWhiteSpace(u))
+            .Select(u => u.ToLowerInvariant())
+            .ToHashSet();
+        if (names.Count == 0 && songIds.Count == 0)
+        {
+            return 0;
+        }
+
+        // A list still being built (null) might hold one of the songs, so it goes too
+        bool Match(FilteredListInfo info, FilteredList list) =>
+            (info?.Users != null && info.Users.Overlaps(names)) ||
+            (songIds.Count > 0 && (list == null || list.ContainsAny(songIds)));
+
+        var removed = Cache.RemoveWhere(Match);
+        if (IndexDelay > TimeSpan.Zero)
+        {
+            // A list rebuilt before the index caught up holds the old songs: drop it again
+            _ = Task.Delay(IndexDelay).ContinueWith(_ => Cache.RemoveWhere(Match), TaskScheduler.Default);
+        }
+
+        return removed;
     }
 
     /// <summary>The whole list for <paramref name="request"/>, from the cache or built now.</summary>
@@ -207,7 +293,13 @@ public class FilteredSearchService(ILogger<FilteredSearchService> logger)
         options.ScoringParameters.AddRange(source.ScoringParameters);
 
         List<string> order = source.OrderBy.Count > 0 ? [.. source.OrderBy] : ["search.score() desc"];
-        if (!order.Any(o => o.Split(' ', StringSplitOptions.RemoveEmptyEntries)[0] == SongIndex.SongIdField))
+        order.RemoveAll(string.IsNullOrWhiteSpace);
+        if (order.Count == 0)
+        {
+            order.Add("search.score() desc");
+        }
+
+        if (!order.Any(o => o.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() == SongIndex.SongIdField))
         {
             order.Add($"{SongIndex.SongIdField} asc");
         }

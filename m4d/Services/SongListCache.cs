@@ -212,14 +212,14 @@ public class SongListCache<TList, TInfo>(string name, ILogger logger)
     }
 
     /// <summary>
-    /// Drops every list whose info passes <paramref name="match"/>, as <see cref="Remove"/> does,
-    /// and returns how many there were.
+    /// Drops every entry whose info and list (null while the first build runs) pass
+    /// <paramref name="match"/>, as <see cref="Remove"/> does, and returns how many there were.
     /// </summary>
-    public int RemoveWhere(Func<TInfo, bool> match)
+    public int RemoveWhere(Func<TInfo, TList, bool> match)
     {
         lock (_lock)
         {
-            var keys = _entries.Where(e => match(e.Value.Info)).Select(e => e.Key).ToList();
+            var keys = _entries.Where(e => match(e.Value.Info, e.Value.List)).Select(e => e.Key).ToList();
             foreach (var key in keys)
             {
                 _ = _entries.Remove(key);
