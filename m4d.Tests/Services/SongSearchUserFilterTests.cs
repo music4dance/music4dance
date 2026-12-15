@@ -164,12 +164,17 @@ public class SongSearchUserFilterTests
     }
 
     [TestMethod]
-    public void FlatteningAPredicateFilter_WithoutApplyingIt_Throws()
+    public void FlatteningAPredicateFilter_WithoutApplyingIt_ThrowsInDebug()
     {
         var filter = Filter("+dwgray|d:SLS");
         var index = new Mock<SongIndex> { CallBase = true };
 
+        // The check throws only in a Debug build; a Release build (as CI runs) just traces it.
+#if DEBUG
         _ = Assert.ThrowsExactly<InvalidOperationException>(() => index.Object.AzureParmsFromFilter(filter));
+#else
+        Assert.IsNotNull(index.Object.AzureParmsFromFilter(filter));
+#endif
         Assert.IsNotNull(index.Object.AzureParmsFromFilter(filter, appliesPredicate: true));
     }
 }
