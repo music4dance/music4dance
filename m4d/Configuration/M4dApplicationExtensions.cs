@@ -151,6 +151,10 @@ public static class M4dApplicationExtensions
             Console.WriteLine($"[{startupTimer.Elapsed.TotalSeconds:F2}s] [Azure] DefaultAzureCredential created (will try: VS Code, Azure CLI, Azure PowerShell, etc.)");
         }
 
+        // Log each new token and any slow token call, to test whether the ~13-hourly Search stalls
+        // are a managed-identity token refresh (see TimedTokenCredential)
+        azureCredential = new TimedTokenCredential(azureCredential);
+
         if (!isDevelopment)
         {
             Console.WriteLine($"[{startupTimer.Elapsed.TotalSeconds:F2}s] Production environment detected. Deployment mode: {(isSelfContained ? "self-contained" : "framework-dependent")}");
