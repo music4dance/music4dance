@@ -4,7 +4,7 @@ using Azure.Search.Documents.Models;
 namespace m4dModels.Tests;
 
 /// <summary>
-/// The UserVotes index field (architecture/plans/user-activity-search.md §3): one entry per user
+/// The UserVotes index field (architecture/runbooks/user-votes-index-operations.md): one entry per user
 /// and dance with a non-zero net vote, written only when the live index has the field.
 /// </summary>
 [TestClass]

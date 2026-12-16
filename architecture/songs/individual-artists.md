@@ -293,7 +293,7 @@ The upload paths (`UpdateAzureIndex`, `UploadIndex`) read every optional field o
 `SongIndex.GetCapabilitiesAsync`, which returns an `IndexCapabilities` record (`Artists`,
 `UserVotes`), and pass it to `DocumentFromSong`, which writes only the fields that are present.
 `UserVotes` is the second field added this way
-([user-activity-search §3](../plans/user-activity-search.md#3-the-uservotes-index-field)).
+([user-votes-index-operations](../runbooks/user-votes-index-operations.md)).
 
 Anything that changes a live schema drops the cache: `AddMissingIndexFields`, and
 `CreateIndexAsync` / `CreateOrUpdateIndexAsync` / `DeleteIndexAsync`. That last group matters more

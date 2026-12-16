@@ -4,15 +4,27 @@ import { DanceQuery } from "@/models/DanceQuery";
 import { SongFilter } from "@/models/SongFilter";
 import { SongSort, SortOrder } from "@/models/SongSort";
 import { Tag, TagContext } from "@/models/Tag";
+import { UserFilter } from "@/models/UserFilter";
 import { UserQuery } from "@/models/UserQuery";
 import { getMenuContext } from "@/helpers/GetMenuContext";
 import { safeDanceDatabase } from "@/helpers/DanceEnvironmentManager";
 import { safeTagDatabase } from "@/helpers/TagEnvironmentManager";
 import { useUrlQuerySync } from "@/composables/useUrlQuerySync";
-import { computed, ref, watch } from "vue";
+import { computed, ref, shallowRef, watch } from "vue";
 import type { DanceDatabase } from "@/models/DanceDatabase/DanceDatabase";
 import { DanceQueryItem } from "@/models/DanceQueryItem";
 import TagQuerySelector from "./components/TagQuerySelector.vue";
+import {
+  activityActions,
+  buildUserCell,
+  listsExpressible,
+  listsFromFilter,
+  loadUserCell,
+  newRow,
+  rowProblem,
+  type ActivityRow,
+  type UserLists,
+} from "./userCell";
 
 const context = getMenuContext();
 const danceDB: DanceDatabase = safeDanceDatabase();
@@ -127,27 +139,53 @@ const tempoMax = ref(filter.tempoMax ?? 400);
 const lengthMin = ref(filter.lengthMin ?? 0);
 const lengthMax = ref(filter.lengthMax ?? 600);
 
-// The first clause; the rest of a multi-clause cell isn't editable here yet
-const userQueryInit = filter.userQuery;
-
-// The single-clause controls below can't show more than one clause, or a clause with an
-// argument (a vote's dances, a tag). Such a cell is kept as it is unless the user or the
-// activity is changed here.
-const userFilterInit = filter.userFilter;
-const userCellEditable =
-  userFilterInit.clauses.length <= 1 && !userQueryInit.argument && !userQueryInit.isTagClause;
-
-const user = ref(userQueryInit.userName ?? context.userName ?? "");
-const displayUser = ref(userQueryInit.displayName);
+// The user cell: favorites and blocked for one user, then rows of user activity. A signed-in
+// user starts with "me" and the site default of hiding their blocked list.
+const defaultUser = context.isAuthenticated ? "me" : undefined;
+// A cell loaded from a link can hold clauses the form can't edit; those are shown read-only (see
+// loadUserCell)
+const loadedCell = loadUserCell(filter.userFilter, {
+  defaultUser,
+  filterDances: danceQueryInit.danceQueryItems.map((d) => d.id),
+  canEditRows: context.isAuthenticated,
+});
+const userLists = ref<UserLists>(loadedCell.lists);
+// Favorites and blocked without unmarked, or nothing checked, can't be searched for: the filter
+// keeps the last choice that can while a note says why
+const lastExpressibleLists = ref<UserLists>({ ...userLists.value });
+watch(
+  userLists,
+  (lists) => {
+    if (listsExpressible(lists)) {
+      lastExpressibleLists.value = { ...lists };
+    }
+  },
+  { deep: true },
+);
+const activityRows = ref<ActivityRow[]>(loadedCell.rows);
+// Shown read-only, each with a remove button, and written back unchanged
+const fixedClauses = shallowRef<UserQuery[]>(loadedCell.fixed);
+// The server ignores these (past the limits, or unusable), so they're dropped with a note
+const droppedCount = ref(loadedCell.dropped.length);
+const activityCount = computed(
+  () => activityRows.value.length + fixedClauses.value.filter((c) => !c.isList).length,
+);
+const canAddActivity = computed(() => activityCount.value < UserFilter.MaxActivityClauses);
+// Everyone gets one activity; more takes premium, which the server enforces
+const showActivityPremium = computed(
+  () => context.isAuthenticated && !context.isPremium && activityCount.value >= 1,
+);
+const activityOverPremium = computed(() => showActivityPremium.value && activityCount.value > 1);
+// A signed-out visitor can run a search on someone else's activity, but not on their own
+const fixedNeedsSignIn = computed(
+  () => !context.isAuthenticated && fixedClauses.value.some((c) => isMe(c.userName)),
+);
 
 const bonuses = ref(computeBonuses());
 const validated = ref(false);
 const purchaseParts = SongFilter.splitPurchase(filter.purchase);
 const services = ref(purchaseParts.include ? purchaseParts.include.split("") : []);
 const excludeServices = ref(purchaseParts.exclude ? purchaseParts.exclude.split("") : []);
-const activity = ref(userQueryInit.parts);
-const initialActivity = activity.value;
-const initialDisplayUser = displayUser.value;
 
 const songFilter = computed(() => {
   const scopeId = scopeDanceId.value;
@@ -163,10 +201,6 @@ const songFilter = computed(() => {
       }).toString();
     }),
     danceConnector.value === "all",
-  );
-  const userQuery = UserQuery.fromParts(
-    computedActivity.value ? computedActivity.value : undefined,
-    isAnonymous.value ? user.value : displayUser.value,
   );
   const filter = new SongFilter();
   let level = 0;
@@ -184,11 +218,10 @@ const songFilter = computed(() => {
   filter.searchString = keyWords.value;
   filter.dances = danceQuery.query;
   filter.sortOrder = SongSort.fromParts(sortId.value ?? undefined, sortDirection.value).query;
-  const keepUserCell =
-    !userCellEditable &&
-    computedActivity.value === initialActivity &&
-    displayUser.value === initialDisplayUser;
-  filter.user = keepUserCell ? userFilterInit.query : userQuery.query;
+  const lists = listsExpressible(userLists.value)
+    ? userLists.value
+    : { ...lastExpressibleLists.value, user: userLists.value.user };
+  filter.user = buildUserCell(lists, activityRows.value, fixedClauses.value);
   filter.purchase = SongFilter.joinPurchase(services.value, excludeServices.value);
   filter.tempoMin = tempoMin.value === 0 ? undefined : tempoMin.value;
   filter.tempoMax = tempoMax.value >= 400 ? undefined : tempoMax.value;
@@ -233,60 +266,116 @@ const initialSortId = validSortOrders.includes(sortInit.id as SortOrder)
 const sortId = ref<SortOrder | null>(initialSortId);
 const sortDirection = ref(sortInit.direction);
 
-const danceNames = computed(() => {
-  return dances.value
-    .map((danceId) => danceDB.fromId(danceId)?.name)
-    .filter((name): name is string => !!name);
+const listsUser = computed(() => {
+  const user = userLists.value.user.trim().toLowerCase();
+  return {
+    my: user === "me" ? "my" : user ? `${userDisplay(user)}'s` : "their",
+    disabled: !user,
+  };
 });
 
-const activities = computed(() => {
-  const user = displayUser;
-  const empty = { text: "Don't filter on user activity", value: "NT" };
-
-  if (!user.value) {
-    return [empty];
+const listsProblem = computed(() => {
+  const lists = userLists.value;
+  if (listsUser.value.disabled || listsExpressible(lists)) {
+    return undefined;
   }
-
-  const my = user.value === "me" ? "my" : user.value + "'s";
-  const i = user.value === "me" ? "I have" : user.value + " has";
-
-  const items = [
-    { text: `Include all songs in ${my} favorites`, value: "IL" },
-    { text: `Exclude all songs in ${my} favorites`, value: "XL" },
-    { text: `Include all songs ${i} tagged`, value: "IT" },
-    { text: `Exclude all songs ${i} tagged`, value: "XT" },
-    { text: `Exclude all songs in ${my} blocked list`, value: "XH" },
-    { text: `Include all songs in ${my} blocked list`, value: "IH" },
-  ];
-
-  if (dances.value.length > 0) {
-    items.unshift({
-      text: `Include all songs ${i} voted against ${danceNames.value.join(", ")}`,
-      value: "IX",
-    });
-    items.unshift({
-      text: `Include all songs ${i} voted for ${danceNames.value.join(", ")}`,
-      value: "ID",
-    });
-  }
-  items.unshift(empty);
-  return items;
+  return lists.favorites || lists.blocked
+    ? 'Your favorites and blocked list can only be searched together with "in neither list": check it, or uncheck one of them. Until then the search keeps your last choice.'
+    : "Check at least one. Until then the search keeps your last choice.";
 });
 
-const computedActivity = computed({
-  get: function (): string {
-    return displayUser.value ? activity.value : "NT";
-  },
-  set: function (value: string): void {
-    if (displayUser.value) {
-      activity.value = value;
+const includeOptions = [
+  { text: "Include songs", value: true },
+  { text: "Exclude songs", value: false },
+];
+
+// The first row is nearly always "songs I voted for" the dances already chosen, so it starts
+// with them; later rows start empty
+function addActivityRow(): void {
+  if (canAddActivity.value) {
+    const first = activityRows.value.length === 0;
+    activityRows.value = [
+      ...activityRows.value,
+      newRow(defaultUser ?? "", first ? { dances: [...dances.value] } : undefined),
+    ];
+  }
+}
+
+function removeActivityRow(key: number): void {
+  activityRows.value = activityRows.value.filter((r) => r.key !== key);
+}
+
+function removeFixedClause(index: number): void {
+  fixedClauses.value = fixedClauses.value.filter((_, i) => i !== index);
+}
+
+// A read-only clause as a sentence: "Including songs dwgray voted for Salsa"
+function fixedClauseText(clause: UserQuery): string {
+  const text = clause.description;
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+// An anonymized name (a filter shown to someone other than its owner) reads as "Anonymous" and
+// can't be edited: the real name is never shown. Choosing "I" (or "My lists") replaces it.
+function isAnonymousUser(user: string): boolean {
+  return new UserQuery(`+${user}|a`).isAnonymous;
+}
+
+function userDisplay(user: string): string {
+  return user ? new UserQuery(`+${user}|a`).displayName : user;
+}
+
+// A signed-in user picks "me" or another user from a dropdown, so the special name "me" never
+// has to be typed; the name box shows only for another user
+type Whose = "me" | "other";
+
+const listsWhoseOptions: { value: Whose; text: string }[] = [
+  { value: "me", text: "My lists" },
+  { value: "other", text: "Another user's lists" },
+];
+
+const rowWhoseOptions: { value: Whose; text: string }[] = [
+  { value: "me", text: "I" },
+  { value: "other", text: "User" },
+];
+
+function isMe(user: string): boolean {
+  return user.trim().toLowerCase() === "me";
+}
+
+function whose(user: string): Whose {
+  return isMe(user) ? "me" : "other";
+}
+
+// Switching the lists back from "me" restores the name typed before
+let otherListsUser = "";
+
+function setListsWhose(value: unknown): void {
+  if (value === "me") {
+    if (!isMe(userLists.value.user) && !isAnonymousUser(userLists.value.user)) {
+      otherListsUser = userLists.value.user;
     }
-  },
-});
+    userLists.value.user = "me";
+  } else if (isMe(userLists.value.user)) {
+    userLists.value.user = otherListsUser;
+  }
+}
 
-const isAnonymous = computed(() => {
-  return displayUser.value === "Anonymous";
-});
+function setRowWhose(row: ActivityRow, value: unknown): void {
+  if (value === "me") {
+    row.user = "me";
+  } else if (isMe(row.user)) {
+    row.user = "";
+  }
+}
+
+function isVoteRow(row: ActivityRow): boolean {
+  return row.action === "d" || row.action === "x";
+}
+
+function isTagRow(row: ActivityRow): boolean {
+  return row.action === "t" || row.action === "r";
+}
 
 // Whether the given top-level dance-query item is the current scope dance's owner, and (if
 // it's a group) the specific member id to record as its primaryTargetId. A plain dance owns
@@ -368,7 +457,6 @@ async function onSubmit(): Promise<void> {
 
 function onReset(evt: Event): void {
   evt.preventDefault();
-  const userName = isAnonymous.value ? user : displayUser;
 
   keyWords.value = "";
   advancedText.value = false;
@@ -378,14 +466,10 @@ function onReset(evt: Event): void {
   tempoMax.value = 400;
   lengthMin.value = 0;
   lengthMax.value = 600;
-  if (userName) {
-    user.value = userName.value;
-    activity.value = "IH";
-  } else {
-    user.value = "";
-    activity.value = "NT";
-  }
-  displayUser.value = "";
+  userLists.value = listsFromFilter(new UserFilter(), defaultUser);
+  activityRows.value = [];
+  fixedClauses.value = [];
+  droppedCount.value = 0;
   services.value = [];
   excludeServices.value = [];
   sortId.value = null;
@@ -624,16 +708,201 @@ const resultsLink = computed(
           </BFormGroup>
         </BFormGroup>
 
-        <BFormGroup id="activity-group" label="By User:" label-for="activity">
-          <div class="d-flex">
-            <BFormInput
-              id="user"
-              v-model="displayUser"
-              placeholder="UserName or me"
-              style="width: 10rem"
-              class="me-2"
-            />
-            <BFormSelect id="activity" v-model="computedActivity" :options="activities" />
+        <BFormGroup id="user-group" class="mb-3" label="By User:">
+          <BAlert
+            v-if="droppedCount"
+            id="user-dropped"
+            :model-value="true"
+            variant="warning"
+            class="small py-2"
+          >
+            {{ droppedCount === 1 ? "One part" : `${droppedCount} parts` }} of this search's user
+            filter couldn't be used ({{ droppedCount === 1 ? "it was" : "they were" }} past the
+            limit or incomplete) and {{ droppedCount === 1 ? "was" : "were" }} removed.
+          </BAlert>
+          <div style="border: 1px solid #ced4da; border-radius: 0.25rem" class="p-3">
+            <BFormGroup
+              id="lists-group"
+              class="mb-4"
+              label="Include songs that are:"
+              :label-for="defaultUser ? 'lists-whose' : 'user'"
+            >
+              <div class="d-flex flex-wrap gap-2">
+                <BFormSelect
+                  v-if="defaultUser"
+                  id="lists-whose"
+                  :model-value="whose(userLists.user)"
+                  :options="listsWhoseOptions"
+                  style="width: auto"
+                  @update:model-value="setListsWhose"
+                />
+                <BFormInput
+                  v-if="!defaultUser || !isMe(userLists.user)"
+                  id="user"
+                  :model-value="userDisplay(userLists.user)"
+                  :disabled="isAnonymousUser(userLists.user)"
+                  placeholder="User name"
+                  aria-label="User name"
+                  style="width: 12rem"
+                  @update:model-value="(v) => (userLists.user = String(v ?? ''))"
+                />
+              </div>
+              <div class="d-flex flex-wrap column-gap-4 mt-2">
+                <BFormCheckbox
+                  id="lists-favorites"
+                  v-model="userLists.favorites"
+                  :disabled="listsUser.disabled"
+                >
+                  in {{ listsUser.my }} favorites
+                </BFormCheckbox>
+                <BFormCheckbox
+                  id="lists-unmarked"
+                  v-model="userLists.unmarked"
+                  :disabled="listsUser.disabled"
+                >
+                  in neither list
+                </BFormCheckbox>
+                <BFormCheckbox
+                  id="lists-blocked"
+                  v-model="userLists.blocked"
+                  :disabled="listsUser.disabled"
+                >
+                  in {{ listsUser.my }} blocked list
+                </BFormCheckbox>
+              </div>
+              <div v-if="listsProblem" id="lists-problem" class="text-danger small mt-1">
+                {{ listsProblem }}
+              </div>
+            </BFormGroup>
+
+            <BFormGroup id="activity-group" label="User activity:" class="mb-0">
+              <template v-if="context.isAuthenticated">
+                <div
+                  v-for="row in activityRows"
+                  :key="row.key"
+                  class="activity-row position-relative border rounded p-2 pe-5 mb-2"
+                >
+                  <BCloseButton
+                    class="activity-remove position-absolute top-0 end-0 m-2"
+                    aria-label="Remove this activity"
+                    @click="removeActivityRow(row.key)"
+                  />
+                  <div class="d-flex flex-wrap gap-2 align-items-center">
+                    <BFormSelect
+                      v-model="row.include"
+                      class="activity-include"
+                      :options="includeOptions"
+                      size="sm"
+                      style="width: auto"
+                    />
+                    <BFormSelect
+                      class="activity-whose"
+                      :model-value="whose(row.user)"
+                      :options="rowWhoseOptions"
+                      size="sm"
+                      style="width: auto"
+                      aria-label="Whose activity"
+                      @update:model-value="(v) => setRowWhose(row, v)"
+                    />
+                    <BFormInput
+                      v-if="!isMe(row.user)"
+                      class="activity-user"
+                      :model-value="userDisplay(row.user)"
+                      :disabled="isAnonymousUser(row.user)"
+                      placeholder="User name"
+                      aria-label="User name"
+                      size="sm"
+                      style="width: 7rem"
+                      @update:model-value="(v) => (row.user = String(v ?? ''))"
+                    />
+                    <BFormSelect
+                      v-model="row.action"
+                      class="activity-action"
+                      :options="activityActions"
+                      size="sm"
+                      style="width: auto"
+                    />
+                  </div>
+                  <DanceSelector
+                    v-if="isVoteRow(row)"
+                    v-model="row.dances"
+                    :dance-list="allDances"
+                  />
+                  <TagCategorySelector
+                    v-if="isTagRow(row)"
+                    class="mt-2"
+                    :model-value="row.tag ? [row.tag] : []"
+                    :tag-list="tags"
+                    :context="[TagContext.Song, TagContext.Dance]"
+                    choose-label="Choose a Tag"
+                    search-label="Search Tags"
+                    empty-label="No more tags to choose"
+                    @update:model-value="(v: string[]) => (row.tag = v.at(-1))"
+                  />
+                  <div v-if="rowProblem(row)" class="activity-problem text-danger small mt-1">
+                    {{ rowProblem(row) }}
+                  </div>
+                </div>
+                <BButton
+                  id="add-activity"
+                  variant="outline-primary"
+                  size="sm"
+                  :disabled="!canAddActivity"
+                  @click="addActivityRow"
+                >
+                  <IBiPlus /> Add user activity
+                </BButton>
+              </template>
+              <p v-else id="activity-sign-in" class="mb-0">
+                <a :href="context.getAccountLink('login')">Sign in</a> to search by the songs people
+                have voted for, tagged or edited.
+              </p>
+              <template #description>
+                <span v-if="activityOverPremium" id="activity-premium" class="text-danger">
+                  Searching on more than one activity is
+                  <a href="https://music4dance.blog/music4dance-help/subscriptions/"
+                    >Premium content</a
+                  >: remove all but one to search, or upgrade.
+                </span>
+                <span v-else-if="showActivityPremium" id="activity-premium">
+                  More than one activity is
+                  <a href="https://music4dance.blog/music4dance-help/subscriptions/"
+                    >Premium content</a
+                  >
+                </span>
+              </template>
+            </BFormGroup>
+
+            <BFormGroup
+              v-if="fixedClauses.length"
+              id="fixed-group"
+              label="Also in this search:"
+              class="mt-3 mb-0"
+            >
+              <div
+                v-for="(clause, index) in fixedClauses"
+                :key="index"
+                class="fixed-clause position-relative border rounded p-2 pe-5 mb-2 bg-body-tertiary"
+              >
+                <BCloseButton
+                  class="fixed-remove position-absolute top-0 end-0 m-2"
+                  aria-label="Remove this from the search"
+                  @click="removeFixedClause(index)"
+                />
+                {{ fixedClauseText(clause) }}
+              </div>
+              <template #description>
+                <span v-if="context.isAuthenticated" id="fixed-note">
+                  The form can't change these. Remove any you don't want.
+                </span>
+                <span v-else id="fixed-note">
+                  <a :href="context.getAccountLink('login')">Sign in</a> to change these, or remove
+                  any you don't want.<template v-if="fixedNeedsSignIn">
+                    The ones that say "I" need you to sign in to search.</template
+                  >
+                </span>
+              </template>
+            </BFormGroup>
           </div>
         </BFormGroup>
 
@@ -711,15 +980,14 @@ tempoMin = {{ tempoMin }}
 tempoMax = {{ tempoMax }}
 lengthMin = {{ lengthMin }}
 lengthMax = {{ lengthMax }}
-activity = {{ computedActivity }}
+userLists = {{ userLists }}
+activityRows = {{ activityRows }}
 services = {{ services }}
 excludeServices = {{ excludeServices }}
 sort = {{ sortId }}
 order = {{ sortDirection }}
 bonus = {{ bonuses }}
 tags = {{ tagString }}
-user = {{ user }}
-displayUser = {{ displayUser }}
 
 filter = {{ songFilter }}
 query = {{ songFilter.query }}

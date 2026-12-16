@@ -352,6 +352,18 @@ Procedures that use this page: [runbooks/respond-to-attack](../runbooks/respond-
   after it clears, a CAPTCHA.
 - **Fixed windows.** The rate-limit window is 1 minute, the CAPTCHA lasts 5 minutes, and history
   covers about 48 hours at most.
+- **Shared user-activity searches.** An Advanced Search link can carry a user cell, and the form
+  keeps every clause in it, even ones the visitor can't edit (signed out, or more than the form
+  can show; see [song-filter](../search/song-filter.md)). `SongSearch.Search` limits what runs
+  without sign-in: a clause on `me`, or one that has to be tested in memory (tag clauses, and
+  vote clauses while `UserVotesFilter` is off), redirects to sign-in. More than one activity
+  clause redirects to RequiresPremium. What's left, list clauses on other users and one
+  edited or vote clause, is plain OData, about as costly as any other filtered search. Known
+  crawlers get the BotFilter stub, and `robots.txt` disallows `filtersearch`. So the exposure is
+  an unlisted scraper replaying one complex link at volume. We don't think that's likely, and
+  nothing watches for it beyond `/Admin/Traffic`. If it happens, the options are adding the agent to
+  `SpiderManager` or to `CrawlerThrottle`'s `PathPrefixes`, or requiring sign-in for any user cell
+  that names another user.
 
 ## Future improvements
 

@@ -165,8 +165,6 @@ The 2026-12-01 plan (in git history as `architecture/plans/custom-search-ranking
 
 ## Future improvements
 
-- Index user votes (a `UserVotes` collection) so vote searches become plain OData. Planned, with
-  several user clauses per search, in [user-activity-search](../plans/user-activity-search.md).
 - A Broadway playlist flavor for `BulkCreate`. `FromPlaylistName` already recognizes the names.
 - Optionally rewrite the stored `Search` of the seasonal playlist rows to the generated filter, so
   the admin playlist page shows what runs.
@@ -178,7 +176,8 @@ The 2026-12-01 plan (in git history as `architecture/plans/custom-search-ranking
   `CreateCustomSearchFilter` and the plan `plans/custom-search-ranking.md`.
 - 2026-12-13: the cache split out as `SongListCache`, shared with the new `FilteredSearchService`
   (vote searches, `EditedBySearch`), which replaced `SongSearch.PostSearch`; the admin page shows
-  both pools (PR A of [user-activity-search](../plans/user-activity-search.md)).
+  both pools (PR A of the user activity search work; see
+  [song-search-service](song-search-service.md#filteredsearchservice--cached-in-memory-post-filter)).
 
 ## Related
 

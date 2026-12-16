@@ -1,11 +1,13 @@
 import { safeDanceDatabase } from "@/helpers/DanceEnvironmentManager";
+import { Tag } from "./Tag";
 
 /**
  * One clause of a filter's user cell: `(+|-){user}|{modifier}[:{argument}]`. The user and
  * modifier are lowercased; the argument keeps its case, with `;` and `\` escaped by a backslash
  * (the cell separates clauses with `;`, see UserFilter). Modifiers: `l` favorites, `h` blocked,
- * `a` touched, `d`/`x` voted for/against (argument: dance ids), `t` holds a tag and `r` removed
- * a tag (argument: one tag). See architecture/plans/user-activity-search.md.
+ * `a` touched, `d`/`x` voted for/against (argument: dance ids, see danceArgument), `t` holds a
+ * tag and `r` removed a tag (argument: one tag, see argumentTag).
+ * See architecture/search/song-filter.md.
  */
 export class UserQuery {
   namePseudo = "|p";
@@ -43,6 +45,12 @@ export class UserQuery {
 
   public static unescapeArgument(argument: string): string {
     return argument.replace(/\\(.)/g, "$1");
+  }
+
+  /** A vote clause's argument for these dance and group ids; undefined when there are none */
+  public static danceArgument(ids: string[]): string | undefined {
+    const kept = ids.map((id) => id.trim().toUpperCase()).filter((id) => !!id);
+    return kept.length ? kept.join(",") : undefined;
   }
 
   public static fromParts(parts?: string, user?: string, argument?: string): UserQuery {
@@ -146,6 +154,23 @@ export class UserQuery {
     return UserQuery.unescapeArgument(this.data.substring(colon + 1));
   }
 
+  /** The dance and group ids a vote clause names, uppercased; empty for no argument or no vote */
+  public get argumentDanceIds(): string[] {
+    const argument = this.argument;
+    return argument && (this.modifier === "d" || this.modifier === "x")
+      ? argument
+          .split(",")
+          .map((id) => id.trim().toUpperCase())
+          .filter((id) => !!id)
+      : [];
+  }
+
+  /** The tag a tag clause names; undefined for no argument or another kind of clause */
+  public get argumentTag(): Tag | undefined {
+    const argument = this.argument;
+    return argument && this.isTagClause ? Tag.fromString(argument) : undefined;
+  }
+
   /** Holds a tag (`t`) or removed it (`r`) */
   public get isTagClause(): boolean {
     return this.modifier === "t" || this.modifier === "r";
@@ -206,62 +231,54 @@ export class UserQuery {
     return field ? field === "-me|h" || field === `-${userName?.toLowerCase()}|h` : !field;
   }
 
+  /** The clause alone, worded as UserFilter.description words it */
   public get description(): string {
+    return this.isEmpty ? "" : `${this.include ? "including" : "excluding"} songs ${this.phrase}`;
+  }
+
+  /**
+   * What the clause says about a song, to follow "songs": "in my favorites", "user1 voted for
+   * Salsa". Users are named by displayName and dance ids the site doesn't know are left out.
+   * Mirrors UserQuery.Phrase on the server; user-filter-descriptions.json holds the cases both
+   * sides test.
+   */
+  public get phrase(): string {
     if (this.isEmpty) {
       return "";
     }
 
-    const include = this.include ? "including" : "excluding";
-    let like = "";
-    const user = this.displayName;
-    const my = user === "me" ? "my" : user + "'s";
-    const dances = this.argumentDanceNames;
-    const tag = this.argument?.split(":")[0] ?? "";
+    const me = this.userName === "me";
+    const user = me ? "I" : this.displayName;
+    const my = me ? "my" : `${this.displayName}'s`;
+    const tag = this.argumentTag?.value ?? "";
     switch (this.parts[1]) {
       case "L":
-        like = `in ${my} favorites`;
-        break;
+        return `in ${my} favorites`;
       case "H":
-        like = `in ${my} blocked list`;
-        break;
-      case "T":
-        like = `edited by ${user}`;
-        break;
+        return `in ${my} blocked list`;
       case "D":
-        like = `voted for${dances} by ${user}`;
-        break;
+        return `${user} voted for${this.argumentDanceNames}`;
       case "X":
-        like = `voted against${dances} by ${user}`;
-        break;
+        return `${user} voted against${this.argumentDanceNames}`;
       case "G":
-        like = `tagged ${tag} by ${user}`;
-        break;
+        return `${user} tagged ${tag}`;
       case "R":
-        like = `with the tag ${tag} removed by ${user}`;
-        break;
+        return `${user} took the tag ${tag} off`;
+      default:
+        return `${user} edited`;
     }
-
-    return `${include} songs ${like}`;
   }
 
   private get argumentDanceNames(): string {
-    const argument = this.argument;
-    if (!argument || (this.modifier !== "d" && this.modifier !== "x")) {
-      return "";
-    }
-    const name = (id: string): string => {
+    const name = (id: string): string | undefined => {
       try {
-        return safeDanceDatabase().fromId(id.toUpperCase())?.name ?? id;
+        return safeDanceDatabase().fromId(id)?.name;
       } catch {
         // No dance data on the page: the id is all there is
         return id;
       }
     };
-    const names = argument
-      .split(",")
-      .map((id) => id.trim())
-      .filter((id) => !!id)
-      .map(name);
+    const names = this.argumentDanceIds.map(name).filter((n): n is string => !!n);
     return names.length ? ` ${names.join(" or ")}` : "";
   }
 

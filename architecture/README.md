@@ -132,6 +132,7 @@ into `runbooks/` as its area is consolidated.
 | Roll out a breaking search-index schema change | [runbooks/search-index-breaking-migration](runbooks/search-index-breaking-migration.md) |
 | Maintain SpotifyFromSearch playlists (connect the service account, scheduled refreshes, new dances, seasons) | [runbooks/spotify-from-search-maintenance](runbooks/spotify-from-search-maintenance.md) |
 | Roll out / re-run / roll back the artist index | [runbooks/artist-index-operations](runbooks/artist-index-operations.md) |
+| Roll out the `UserVotes` index field, turn vote searches into OData (`UserVotesFilter`), or roll back | [runbooks/user-votes-index-operations](runbooks/user-votes-index-operations.md) |
 | Triage the production 4xx export | [runbooks/triage-4xx](runbooks/triage-4xx.md) (automated by the `analyze-4xx` skill) |
 | Respond to an attack or traffic spike on login/register | [runbooks/respond-to-attack](runbooks/respond-to-attack.md) |
 | Set up GTM / GA4 engagement tracking | [runbooks/gtm-ga4-setup](runbooks/gtm-ga4-setup.md) |
@@ -181,7 +182,6 @@ into `runbooks/` as its area is consolidated.
 | Visitor engagement next steps (post-launch priorities, enhancements) | Proposed | [plans/visitor-engagement-next](plans/visitor-engagement-next.md) |
 | Add-song matching: compare artists, titles and lengths the way the shared-id review does | Proposed | [plans/add-song-matching-next](plans/add-song-matching-next.md) |
 | Genre tag quality: Spotify artist-level genres spread over every song (holiday bleed), seasonal playlist tags imported year round, Apple compilation genres; options from season windows to Apple as the primary source | Partially implemented: Spotify mixes soft deleted, Spotify genre fetching removed, seasonal tag cleanup batch built (2026-11-29); Apple-side fixes and the broader Spotify-genre decision open | [plans/genre-tag-quality](plans/genre-tag-quality.md) |
-| User activity search: several user clauses per search (voted for a dance, holds or removed a tag), favorites and blocked kept apart from them in Advanced Search, post-filtered searches cached like the custom search lists, and a `UserVotes` index field added in place; no index or filter version bump | Partially implemented (PRs A and B; PR C in code; B rollout pending) | [plans/user-activity-search](plans/user-activity-search.md) |
 | Artist alias fix-up: optionally rewrite credits to the name `ArtistAliases` gives (folding into individual artists, artist pages and song-page links shipped 2026-11-22) | Proposed (optional) | [plans/artist-alias-fixup](plans/artist-alias-fixup.md) |
 | Shared-id ownership: give each shared id to the song it belongs to | Partially implemented: Sort out ids (per card and per page) shipped 2026-11; bulk task, bad-id report and telling a missing track from a failed lookup next | [plans/shared-id-ownership](plans/shared-id-ownership.md) |
 | Dance family voting next steps | Proposed | [plans/dance-family-voting-next](plans/dance-family-voting-next.md) |

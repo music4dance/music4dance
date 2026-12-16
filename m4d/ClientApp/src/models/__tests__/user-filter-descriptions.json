@@ -1,0 +1,113 @@
+{
+  "description": "A filter's user cell and how it reads; trivial is the form for a filter with nothing else to describe. Shared by UserFilter.test.ts (client) and UserFilterDescriptionTests.cs (server); see architecture/search/song-filter.md.",
+  "cases": [
+    {
+      "cell": "",
+      "description": ""
+    },
+    {
+      "cell": "-me|h",
+      "description": "excluding songs in my blocked list"
+    },
+    {
+      "cell": "+me|h",
+      "description": "including songs in my blocked list"
+    },
+    {
+      "cell": "+me|l",
+      "description": "including songs in my favorites"
+    },
+    {
+      "cell": "-charlie|l",
+      "description": "excluding songs in charlie's favorites"
+    },
+    {
+      "cell": "+charlie|a",
+      "description": "including songs charlie edited"
+    },
+    {
+      "cell": "-me|a",
+      "description": "excluding songs I edited"
+    },
+    {
+      "cell": "+dwgray|d",
+      "description": "including songs dwgray voted for"
+    },
+    {
+      "cell": "+dwgray|d:SLS",
+      "description": "including songs dwgray voted for Salsa"
+    },
+    {
+      "cell": "-me|x:SLS,RMB",
+      "description": "excluding songs I voted against Salsa or Rumba"
+    },
+    {
+      "cell": "+user2|t:Holiday:Other",
+      "description": "including songs user2 tagged Holiday"
+    },
+    {
+      "cell": "+user3|r:Rock:Music",
+      "description": "including songs user3 took the tag Rock off"
+    },
+    {
+      "cell": "-me|l;-me|h",
+      "description": "excluding songs in my favorites or in my blocked list"
+    },
+    {
+      "cell": "-me|l;+user1|d:SLS;+user2|t:Holiday:Other",
+      "description": "excluding songs in my favorites, including songs user1 voted for Salsa and that user2 tagged Holiday"
+    },
+    {
+      "cell": "+me|l;+me|d:SLS",
+      "description": "including songs in my favorites and that I voted for Salsa"
+    },
+    {
+      "cell": "-me|h;-user1|a;+user2|x:RMB",
+      "description": "excluding songs in my blocked list or that user1 edited, including songs user2 voted against Rumba"
+    },
+    {
+      "cell": "+user3|r:Rock:Music;+me|d:SLS",
+      "description": "including songs user3 took the tag Rock off and that I voted for Salsa"
+    },
+    {
+      "cell": "+batch-s|a",
+      "description": "including songs Spotify edited"
+    },
+    {
+      "cell": "-tempo-bot|d:SLS",
+      "description": "excluding songs Tempo Bot voted for Salsa"
+    },
+    {
+      "cell": "+0f1e2d3c-4b5a-4978-8796-a5b4c3d2e1f0|l",
+      "description": "including songs in Anonymous's favorites"
+    },
+    {
+      "cell": "+me|d:ZZZ",
+      "description": "including songs I voted for"
+    },
+    {
+      "cell": "+me|d:SLS,ZZZ",
+      "description": "including songs I voted for Salsa"
+    },
+    {
+      "cell": "+me|l",
+      "trivial": true,
+      "description": "in my favorites"
+    },
+    {
+      "cell": "-charlie|a",
+      "trivial": true,
+      "description": "except those charlie edited"
+    },
+    {
+      "cell": "-me|h;+me|d:SLS",
+      "trivial": true,
+      "description": "except those in my blocked list, including songs I voted for Salsa"
+    },
+    {
+      "cell": "+user3|r:Rock:Music;+me|d:SLS",
+      "trivial": true,
+      "description": "user3 took the tag Rock off and that I voted for Salsa"
+    }
+  ]
+}

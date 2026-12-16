@@ -11,7 +11,7 @@ namespace m4dModels;
 /// <see cref="UserFilter"/>). Modifiers: <c>l</c> favorites, <c>h</c> blocked, <c>a</c> touched the
 /// song, <c>d</c>/<c>x</c> voted for/against (argument: dance ids, comma-separated; none means the
 /// filter's own dances), <c>t</c> holds a tag and <c>r</c> removed a tag (argument: one tag).
-/// See architecture/plans/user-activity-search.md.
+/// See architecture/search/song-filter.md.
 /// </summary>
 public class UserQuery
 {
@@ -122,6 +122,29 @@ public class UserQuery
 
     public bool IsAnonymous =>
         !string.IsNullOrEmpty(UserName) && UserName.Length == 36 && UserName.Contains('-');
+
+    private static readonly Dictionary<string, string> SystemUserNames = new()
+    {
+        ["batch"] = "Anonymous Import",
+        ["batch-s"] = "Spotify",
+        ["batch-a"] = "Amazon Music",
+        ["batch-i"] = "iTunes",
+        ["batch-x"] = "Xbox Music",
+        ["batch-e"] = "EchoNest",
+        ["tempo-bot"] = "Tempo Bot",
+        ["artist-bot"] = "Artist Bot",
+    };
+
+    /// <summary>
+    /// The user as a description names them: "Anonymous" for an anonymized name, a service or
+    /// bot by its name ("Spotify", "Tempo Bot"), anyone else as written. Mirrors
+    /// <c>displayName</c> in UserQuery.ts.
+    /// </summary>
+    public string DisplayName =>
+        UserName == "*unavailable*" ? "UNAVAILABLE"
+        : IsAnonymous ? "Anonymous"
+        : UserName != null && SystemUserNames.TryGetValue(UserName, out var name) ? name
+        : UserName;
 
     public string ActionDescription
     {
@@ -281,45 +304,44 @@ public class UserQuery
         }
     }
 
-    public string Description(bool trivial = false)
+    /// <summary>The clause alone, worded as <see cref="UserFilter.Description"/> words it</summary>
+    public string Description(bool trivial = false) =>
+        IsEmpty ? string.Empty : UserFilter.Describe([this], trivial);
+
+    /// <summary>
+    /// What the clause says about a song, to follow "songs": "in my favorites", "user1 voted for
+    /// Salsa". Users are named by <see cref="DisplayName"/> and dance ids the site doesn't know
+    /// are left out. Mirrors <c>phrase</c> in UserQuery.ts; user-filter-descriptions.json holds
+    /// the cases both sides test.
+    /// </summary>
+    public string Phrase
     {
-        if (IsEmpty)
+        get
         {
-            return string.Empty;
+            if (IsEmpty)
+            {
+                return string.Empty;
+            }
+
+            var user = IsIdentity ? "I" : DisplayName;
+            var my = IsIdentity ? "my" : $"{DisplayName}'s";
+
+            var dances = ArgumentDances;
+            var danceNames = dances.Count == 0
+                ? string.Empty
+                : " " + string.Join(" or ", dances.Select(d => d.Name));
+
+            return Modifier switch
+            {
+                'l' => $"in {my} favorites",
+                'h' => $"in {my} blocked list",
+                'd' => $"{user} voted for{danceNames}",
+                'x' => $"{user} voted against{danceNames}",
+                't' => $"{user} tagged {TagLabel}",
+                'r' => $"{user} took the tag {TagLabel} off",
+                _ => $"{user} edited",
+            };
         }
-
-        string start;
-        if (trivial)
-        {
-            start = IsInclude ? string.Empty : " not";
-        }
-        else
-        {
-            start = IsInclude ? " including songs" : " excluding songs";
-        }
-
-        var ret = new StringBuilder(start);
-
-        var dances = ArgumentDances;
-        var danceNames = dances.Count == 0
-            ? string.Empty
-            : " " + string.Join(" or ", dances.Select(d => d.Name));
-
-        _ = Modifier switch
-        {
-            'l' => ret.Append(" liked"),
-            'h' => ret.Append(" blocked"),
-            'd' => ret.Append(" voted for" + danceNames),
-            'x' => ret.Append(" voted against" + danceNames),
-            't' => ret.Append($" tagged {TagLabel}"),
-            'r' => ret.Append($" with the tag {TagLabel} removed"),
-            _ => ret.Append(" edited"),
-        };
-        _ = ret.Append(" by ");
-
-        _ = ret.Append(UserName);
-
-        return ret.ToString();
     }
 
     private string TagLabel
