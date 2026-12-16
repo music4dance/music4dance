@@ -265,30 +265,38 @@ exports[`AdvancedSearch.vue > renders the advanced search page 1`] = `
             <!---->
             <!---->
           </fieldset>
-          <fieldset id="lists-group" class="b-form-group"><label id="BootstrapVueNext__ID__v-89___BV_label____" for="user" class="form-label d-block">By User:</label>
-            <div class="d-flex flex-wrap gap-2"><input id="user" class="form-control" type="text" placeholder="UserName or me" style="width: 10rem;" value=""><select id="favorites" class="form-select" disabled="" style="width: auto;">
-                <option selected="" value="any">Any song</option>
-                <option value="only">Only my favorites</option>
-                <option value="not">Not my favorites</option>
-              </select><select id="blocked" class="form-select" disabled="" style="width: auto;">
-                <option value="hide">Hide my blocked list</option>
-                <option selected="" value="show">Show my blocked list</option>
-                <option value="only">Only my blocked list</option>
-              </select></div>
+          <fieldset id="user-group" class="b-form-group">
+            <legend id="BootstrapVueNext__ID__v-89___BV_label____" tabindex="-1" class="form-label bv-no-focus-ring col-form-label pt-0">By User:</legend>
+            <div style="border: 1px solid rgb(206, 212, 218); border-radius: 0.25rem;" class="p-3">
+              <fieldset id="lists-group" class="b-form-group"><label id="BootstrapVueNext__ID__v-94___BV_label____" for="user" class="form-label d-block">Favorites and blocked list:</label>
+                <div class="d-flex flex-wrap gap-2"><input id="user" class="form-control" type="text" placeholder="UserName or me" style="width: 10rem;" value=""><select id="favorites" class="form-select" disabled="" style="width: auto;">
+                    <option selected="" value="any">Any song</option>
+                    <option value="only">Only my favorites</option>
+                    <option value="not">Not my favorites</option>
+                  </select><select id="blocked" class="form-select" disabled="" style="width: auto;">
+                    <option value="hide">Hide my blocked list</option>
+                    <option selected="" value="show">Show my blocked list</option>
+                    <option value="only">Only my blocked list</option>
+                  </select></div>
+                <!---->
+                <!---->
+                <!---->
+              </fieldset>
+              <fieldset id="activity-group" class="mb-0 b-form-group">
+                <legend id="BootstrapVueNext__ID__v-102___BV_label____" tabindex="-1" class="form-label bv-no-focus-ring col-form-label pt-0">User activity:</legend>
+                <p id="activity-sign-in" class="mb-0"><a href="/identity/account/login?returnUrl=%2Fsong%2Fadvancedsearchform%3Ffilter%3Dv2-Advanced-BOL%252CRMB--Love">Sign in</a> to search by the songs people have voted for, tagged or edited. </p>
+                <!---->
+                <!----><small id="BootstrapVueNext__ID__v-105___BV_description____" class="text-body-secondary form-text"></small>
+              </fieldset>
+            </div>
             <!---->
             <!---->
             <!---->
           </fieldset>
-          <fieldset id="activity-group" class="b-form-group">
-            <legend id="BootstrapVueNext__ID__v-97___BV_label____" tabindex="-1" class="form-label bv-no-focus-ring col-form-label pt-0">User activity:</legend>
-            <p id="activity-sign-in" class="mb-0"><a href="/identity/account/login?returnUrl=%2Fsong%2Fadvancedsearchform%3Ffilter%3Dv2-Advanced-BOL%252CRMB--Love">Sign in</a> to search by the songs people have voted for, tagged or edited. </p>
-            <!---->
-            <!----><small id="BootstrapVueNext__ID__v-100___BV_description____" class="text-body-secondary form-text"></small>
-          </fieldset>
-          <fieldset id="services-group" class="mx-2 mb-2 b-form-group"><label id="BootstrapVueNext__ID__v-102___BV_label____" for="services" class="form-label d-block">Available on:</label>
+          <fieldset id="services-group" class="mx-2 mb-2 b-form-group"><label id="BootstrapVueNext__ID__v-107___BV_label____" for="services" class="form-label d-block">Available on:</label>
             <div id="services" role="group" class="bv-no-focus-ring" tabindex="-1">
-              <div class="form-check form-check-inline"><input id="BootstrapVueNext__ID__v-108__form-check___" class="form-check-input" type="checkbox" name="BootstrapVueNext__ID__v-107__checkbox___" true-value="I" value="I"><label for="BootstrapVueNext__ID__v-108__form-check___" class="form-check-label">ITunes</label></div>
-              <div class="form-check form-check-inline"><input id="BootstrapVueNext__ID__v-109__form-check___" class="form-check-input" type="checkbox" name="BootstrapVueNext__ID__v-107__checkbox___" true-value="S" value="S"><label for="BootstrapVueNext__ID__v-109__form-check___" class="form-check-label">Spotify</label></div>
+              <div class="form-check form-check-inline"><input id="BootstrapVueNext__ID__v-113__form-check___" class="form-check-input" type="checkbox" name="BootstrapVueNext__ID__v-112__checkbox___" true-value="I" value="I"><label for="BootstrapVueNext__ID__v-113__form-check___" class="form-check-label">ITunes</label></div>
+              <div class="form-check form-check-inline"><input id="BootstrapVueNext__ID__v-114__form-check___" class="form-check-input" type="checkbox" name="BootstrapVueNext__ID__v-112__checkbox___" true-value="S" value="S"><label for="BootstrapVueNext__ID__v-114__form-check___" class="form-check-label">Spotify</label></div>
               <!--v-if-->
             </div>
             <!---->
@@ -296,16 +304,16 @@ exports[`AdvancedSearch.vue > renders the advanced search page 1`] = `
             <!---->
           </fieldset>
           <!--v-if-->
-          <fieldset id="bonuses-group" class="mx-2 mb-2 b-form-group"><label id="BootstrapVueNext__ID__v-111___BV_label____" for="bonuses" class="form-label d-block">Bonus content:</label>
+          <fieldset id="bonuses-group" class="mx-2 mb-2 b-form-group"><label id="BootstrapVueNext__ID__v-116___BV_label____" for="bonuses" class="form-label d-block">Bonus content:</label>
             <div id="bonuses" role="group" class="bv-no-focus-ring" tabindex="-1">
-              <div class="form-check form-check-inline"><input id="BootstrapVueNext__ID__v-117__form-check___" class="form-check-input" type="checkbox" name="BootstrapVueNext__ID__v-116__checkbox___" true-value="P" value="P"><label for="BootstrapVueNext__ID__v-117__form-check___" class="form-check-label">Not found in any publisher catalog</label></div>
-              <div class="form-check form-check-inline"><input id="BootstrapVueNext__ID__v-118__form-check___" class="form-check-input" type="checkbox" name="BootstrapVueNext__ID__v-116__checkbox___" true-value="D" value="D"><label for="BootstrapVueNext__ID__v-118__form-check___" class="form-check-label">Not categorized by dance</label></div>
-              <div class="form-check form-check-inline"><input id="BootstrapVueNext__ID__v-119__form-check___" class="form-check-input" type="checkbox" name="BootstrapVueNext__ID__v-116__checkbox___" true-value="U" value="U"><label for="BootstrapVueNext__ID__v-119__form-check___" class="form-check-label">Not confirmed by a dancer</label></div>
+              <div class="form-check form-check-inline"><input id="BootstrapVueNext__ID__v-122__form-check___" class="form-check-input" type="checkbox" name="BootstrapVueNext__ID__v-121__checkbox___" true-value="P" value="P"><label for="BootstrapVueNext__ID__v-122__form-check___" class="form-check-label">Not found in any publisher catalog</label></div>
+              <div class="form-check form-check-inline"><input id="BootstrapVueNext__ID__v-123__form-check___" class="form-check-input" type="checkbox" name="BootstrapVueNext__ID__v-121__checkbox___" true-value="D" value="D"><label for="BootstrapVueNext__ID__v-123__form-check___" class="form-check-label">Not categorized by dance</label></div>
+              <div class="form-check form-check-inline"><input id="BootstrapVueNext__ID__v-124__form-check___" class="form-check-input" type="checkbox" name="BootstrapVueNext__ID__v-121__checkbox___" true-value="U" value="U"><label for="BootstrapVueNext__ID__v-124__form-check___" class="form-check-label">Not confirmed by a dancer</label></div>
             </div>
             <!---->
-            <!----><small id="BootstrapVueNext__ID__v-114___BV_description____" class="text-body-secondary form-text"><a href="https://music4dance.blog/music4dance-help/subscriptions/">Premium content</a></small>
+            <!----><small id="BootstrapVueNext__ID__v-119___BV_description____" class="text-body-secondary form-text"><a href="https://music4dance.blog/music4dance-help/subscriptions/">Premium content</a></small>
           </fieldset>
-          <fieldset id="sort-group" class="b-form-group"><label id="BootstrapVueNext__ID__v-121___BV_label____" for="sort" class="form-label d-block">Sort By:</label><select id="sort" class="form-select" required="" aria-required="true">
+          <fieldset id="sort-group" class="b-form-group"><label id="BootstrapVueNext__ID__v-126___BV_label____" for="sort" class="form-label d-block">Sort By:</label><select id="sort" class="form-select" required="" aria-required="true">
               <option selected="">Default: Closest Match</option>
               <option value="Dances">Dance Rating</option>
               <option value="Closest">Closest Match</option>
@@ -322,8 +330,8 @@ exports[`AdvancedSearch.vue > renders the advanced search page 1`] = `
               <option value="Comments">Comments</option>
             </select>
             <div id="sort-order" role="radiogroup" class="bv-no-focus-ring my-2" tabindex="-1">
-              <div class="form-check form-check-inline"><input id="BootstrapVueNext__ID__v-128__form-check___" class="form-check-input" type="radio" name="sort-order" value="asc"><label for="BootstrapVueNext__ID__v-128__form-check___" class="form-check-label">Ascending (A-Z, Slow-Fast, Newest-Oldest, Shortest-Longest)</label></div>
-              <div class="form-check form-check-inline"><input id="BootstrapVueNext__ID__v-129__form-check___" class="form-check-input" type="radio" name="sort-order" value="desc"><label for="BootstrapVueNext__ID__v-129__form-check___" class="form-check-label">Descending (Z-A, Fast-Slow, Oldest-Newest, Longest-Shortest)</label></div>
+              <div class="form-check form-check-inline"><input id="BootstrapVueNext__ID__v-133__form-check___" class="form-check-input" type="radio" name="sort-order" value="asc"><label for="BootstrapVueNext__ID__v-133__form-check___" class="form-check-label">Ascending (A-Z, Slow-Fast, Newest-Oldest, Shortest-Longest)</label></div>
+              <div class="form-check form-check-inline"><input id="BootstrapVueNext__ID__v-134__form-check___" class="form-check-input" type="radio" name="sort-order" value="desc"><label for="BootstrapVueNext__ID__v-134__form-check___" class="form-check-label">Descending (Z-A, Fast-Slow, Oldest-Newest, Longest-Shortest)</label></div>
             </div>
             <!---->
             <!---->

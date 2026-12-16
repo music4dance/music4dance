@@ -614,104 +614,114 @@ const resultsLink = computed(
           </BFormGroup>
         </BFormGroup>
 
-        <BFormGroup id="lists-group" label="By User:" label-for="user">
-          <div class="d-flex flex-wrap gap-2">
-            <BFormInput
-              id="user"
-              v-model="userLists.user"
-              placeholder="UserName or me"
-              style="width: 10rem"
-            />
-            <BFormSelect
-              id="favorites"
-              v-model="userLists.favorites"
-              :options="favoritesOptions"
-              :disabled="listsUser.disabled"
-              style="width: auto"
-            />
-            <BFormSelect
-              id="blocked"
-              v-model="userLists.blocked"
-              :options="blockedOptions"
-              :disabled="listsUser.disabled"
-              style="width: auto"
-            />
-          </div>
-        </BFormGroup>
-
-        <BFormGroup id="activity-group" label="User activity:">
-          <template v-if="context.isAuthenticated">
-            <div
-              v-for="row in activityRows"
-              :key="row.key"
-              class="activity-row border rounded p-2 mb-2"
-            >
-              <div class="d-flex flex-wrap gap-2 align-items-center">
-                <BFormSelect
-                  v-model="row.include"
-                  class="activity-include"
-                  :options="includeOptions"
-                  size="sm"
-                  style="width: auto"
-                />
+        <BFormGroup id="user-group" label="By User:">
+          <div style="border: 1px solid #ced4da; border-radius: 0.25rem" class="p-3">
+            <BFormGroup id="lists-group" label="Favorites and blocked list:" label-for="user">
+              <div class="d-flex flex-wrap gap-2">
                 <BFormInput
-                  class="activity-user"
-                  :model-value="rowUserDisplay(row.user)"
+                  id="user"
+                  v-model="userLists.user"
                   placeholder="UserName or me"
-                  size="sm"
-                  style="width: 9rem"
-                  @update:model-value="(v) => (row.user = String(v ?? ''))"
+                  style="width: 10rem"
                 />
                 <BFormSelect
-                  v-model="row.action"
-                  class="activity-action"
-                  :options="activityActions"
-                  size="sm"
+                  id="favorites"
+                  v-model="userLists.favorites"
+                  :options="favoritesOptions"
+                  :disabled="listsUser.disabled"
                   style="width: auto"
                 />
-                <BButton
-                  class="activity-remove ms-auto"
-                  variant="outline-danger"
-                  size="sm"
-                  aria-label="Remove this activity"
-                  @click="removeActivityRow(row.key)"
-                >
-                  <IBiX />
-                </BButton>
+                <BFormSelect
+                  id="blocked"
+                  v-model="userLists.blocked"
+                  :options="blockedOptions"
+                  :disabled="listsUser.disabled"
+                  style="width: auto"
+                />
               </div>
-              <DanceSelector v-if="isVoteRow(row)" v-model="row.dances" :dance-list="allDances" />
-              <TagCategorySelector
-                v-if="isTagRow(row)"
-                class="mt-2"
-                :model-value="row.tag ? [row.tag] : []"
-                :tag-list="tags"
-                :context="[TagContext.Song, TagContext.Dance]"
-                choose-label="Choose a Tag"
-                search-label="Search Tags"
-                empty-label="No more tags to choose"
-                @update:model-value="(v: string[]) => (row.tag = v.at(-1))"
-              />
-            </div>
-            <BButton
-              id="add-activity"
-              variant="outline-primary"
-              size="sm"
-              :disabled="!canAddActivity"
-              @click="addActivityRow"
-            >
-              <IBiPlus /> Add user activity
-            </BButton>
-          </template>
-          <p v-else id="activity-sign-in" class="mb-0">
-            <a :href="context.getAccountLink('login')">Sign in</a> to search by the songs people
-            have voted for, tagged or edited.
-          </p>
-          <template #description>
-            <span v-if="showActivityPremium" id="activity-premium">
-              More than one activity is
-              <a href="https://music4dance.blog/music4dance-help/subscriptions/">Premium content</a>
-            </span>
-          </template>
+            </BFormGroup>
+
+            <BFormGroup id="activity-group" label="User activity:" class="mb-0">
+              <template v-if="context.isAuthenticated">
+                <div
+                  v-for="row in activityRows"
+                  :key="row.key"
+                  class="activity-row border rounded p-2 mb-2"
+                >
+                  <div class="d-flex flex-wrap gap-2 align-items-center">
+                    <BFormSelect
+                      v-model="row.include"
+                      class="activity-include"
+                      :options="includeOptions"
+                      size="sm"
+                      style="width: auto"
+                    />
+                    <BFormInput
+                      class="activity-user"
+                      :model-value="rowUserDisplay(row.user)"
+                      placeholder="UserName or me"
+                      size="sm"
+                      style="width: 9rem"
+                      @update:model-value="(v) => (row.user = String(v ?? ''))"
+                    />
+                    <BFormSelect
+                      v-model="row.action"
+                      class="activity-action"
+                      :options="activityActions"
+                      size="sm"
+                      style="width: auto"
+                    />
+                    <BButton
+                      class="activity-remove ms-auto"
+                      variant="outline-danger"
+                      size="sm"
+                      aria-label="Remove this activity"
+                      @click="removeActivityRow(row.key)"
+                    >
+                      <IBiX />
+                    </BButton>
+                  </div>
+                  <DanceSelector
+                    v-if="isVoteRow(row)"
+                    v-model="row.dances"
+                    :dance-list="allDances"
+                  />
+                  <TagCategorySelector
+                    v-if="isTagRow(row)"
+                    class="mt-2"
+                    :model-value="row.tag ? [row.tag] : []"
+                    :tag-list="tags"
+                    :context="[TagContext.Song, TagContext.Dance]"
+                    choose-label="Choose a Tag"
+                    search-label="Search Tags"
+                    empty-label="No more tags to choose"
+                    @update:model-value="(v: string[]) => (row.tag = v.at(-1))"
+                  />
+                </div>
+                <BButton
+                  id="add-activity"
+                  variant="outline-primary"
+                  size="sm"
+                  :disabled="!canAddActivity"
+                  @click="addActivityRow"
+                >
+                  <IBiPlus /> Add user activity
+                </BButton>
+              </template>
+              <p v-else id="activity-sign-in" class="mb-0">
+                <a :href="context.getAccountLink('login')">Sign in</a> to search by the songs people
+                have voted for, tagged or edited.
+              </p>
+              <template #description>
+                <span v-if="showActivityPremium" id="activity-premium">
+                  More than one activity is
+                  <a href="https://music4dance.blog/music4dance-help/subscriptions/"
+                    >Premium content</a
+                  >
+                </span>
+              </template>
+            </BFormGroup>
+          </div>
         </BFormGroup>
 
         <BFormGroup
