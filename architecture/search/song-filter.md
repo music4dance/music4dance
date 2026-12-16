@@ -349,9 +349,12 @@ Notable details for anyone adding a new advanced-search field:
     without premium sees a "Premium content" note once they have one, and the server enforces the
     limit. Anonymous visitors get a sign-in link in place of the rows (a loaded cell is kept). A
     legacy vote clause with no argument loads as a row with the filter's dances filled in.
-  An incomplete row (no user, or a tag row without a tag) writes nothing. For a signed-in user,
-  every user box has a **Me** button that puts `me` back. The default is the only other place
-  the special name shows up, so the button gives a user who typed over it a way back.
+  An incomplete row (no user, or a tag row without a tag) writes nothing.
+  - **Whose:** a signed-in user never types `me`. The lists have a "My lists / Another user's
+    lists" dropdown, and each row has "I / Another user". The name box shows only for another
+    user, and the labels follow the choice ("in my favorites", "in charlie's favorites"). Which
+    one is shown is read from the user name (`me`, in any case, is me), and switching the lists
+    back from me restores the name typed before. Anonymous visitors get just the name box.
 - The `showDiagnostics` query param (`?showDiagnostics=1`) reveals a raw dump of every ref plus
   `songFilter` and `songFilter.query`, useful for debugging a filter that isn't matching what the
   form shows.

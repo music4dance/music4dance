@@ -253,7 +253,7 @@ const sortDirection = ref(sortInit.direction);
 const listsUser = computed(() => {
   const user = userLists.value.user.trim().toLowerCase();
   return {
-    my: !user || user === "me" ? "my" : `${user}'s`,
+    my: user === "me" ? "my" : user ? `${user}'s` : "their",
     disabled: !user,
   };
 });
@@ -289,8 +289,48 @@ function rowUserDisplay(user: string): string {
   return new UserQuery(`+${user}|a`).isAnonymous ? "Anonymous" : user;
 }
 
+// A signed-in user picks "me" or another user from a dropdown, so the special name "me" never
+// has to be typed; the name box shows only for another user
+type Whose = "me" | "other";
+
+const listsWhoseOptions: { value: Whose; text: string }[] = [
+  { value: "me", text: "My lists" },
+  { value: "other", text: "Another user's lists" },
+];
+
+const rowWhoseOptions: { value: Whose; text: string }[] = [
+  { value: "me", text: "I" },
+  { value: "other", text: "Another user" },
+];
+
 function isMe(user: string): boolean {
   return user.trim().toLowerCase() === "me";
+}
+
+function whose(user: string): Whose {
+  return isMe(user) ? "me" : "other";
+}
+
+// Switching the lists back from "me" restores the name typed before
+let otherListsUser = "";
+
+function setListsWhose(value: unknown): void {
+  if (value === "me") {
+    if (!isMe(userLists.value.user)) {
+      otherListsUser = userLists.value.user;
+    }
+    userLists.value.user = "me";
+  } else if (isMe(userLists.value.user)) {
+    userLists.value.user = otherListsUser;
+  }
+}
+
+function setRowWhose(row: ActivityRow, value: unknown): void {
+  if (value === "me") {
+    row.user = "me";
+  } else if (isMe(row.user)) {
+    row.user = "";
+  }
 }
 
 function isVoteRow(row: ActivityRow): boolean {
@@ -636,21 +676,26 @@ const resultsLink = computed(
               id="lists-group"
               class="mb-4"
               label="Include songs that are:"
-              label-for="user"
+              :label-for="defaultUser ? 'lists-whose' : 'user'"
             >
-              <BInputGroup style="max-width: 16rem">
-                <BFormInput id="user" v-model="userLists.user" placeholder="UserName or me" />
-                <BButton
+              <div class="d-flex flex-wrap gap-2">
+                <BFormSelect
                   v-if="defaultUser"
-                  id="user-me"
-                  variant="outline-secondary"
-                  :disabled="isMe(userLists.user)"
-                  title="Search your own lists"
-                  @click="userLists.user = defaultUser"
-                >
-                  Me
-                </BButton>
-              </BInputGroup>
+                  id="lists-whose"
+                  :model-value="whose(userLists.user)"
+                  :options="listsWhoseOptions"
+                  style="width: auto"
+                  @update:model-value="setListsWhose"
+                />
+                <BFormInput
+                  v-if="!defaultUser || !isMe(userLists.user)"
+                  id="user"
+                  v-model="userLists.user"
+                  placeholder="User name"
+                  aria-label="User name"
+                  style="width: 12rem"
+                />
+              </div>
               <div class="d-flex flex-wrap column-gap-4 mt-2">
                 <BFormCheckbox
                   id="lists-favorites"
@@ -686,40 +731,44 @@ const resultsLink = computed(
                   :key="row.key"
                   class="activity-row border rounded p-2 mb-2"
                 >
-                  <div class="d-flex flex-wrap gap-2 align-items-center">
-                    <BFormSelect
-                      v-model="row.include"
-                      class="activity-include"
-                      :options="includeOptions"
-                      size="sm"
-                      style="width: auto"
-                    />
-                    <BInputGroup size="sm" style="width: 13rem">
+                  <div class="d-flex gap-2 align-items-start">
+                    <div class="d-flex flex-wrap gap-2 align-items-center flex-grow-1">
+                      <BFormSelect
+                        v-model="row.include"
+                        class="activity-include"
+                        :options="includeOptions"
+                        size="sm"
+                        style="width: auto"
+                      />
+                      <BFormSelect
+                        class="activity-whose"
+                        :model-value="whose(row.user)"
+                        :options="rowWhoseOptions"
+                        size="sm"
+                        style="width: auto"
+                        aria-label="Whose activity"
+                        @update:model-value="(v) => setRowWhose(row, v)"
+                      />
                       <BFormInput
+                        v-if="!isMe(row.user)"
                         class="activity-user"
                         :model-value="rowUserDisplay(row.user)"
-                        placeholder="UserName or me"
+                        placeholder="User name"
+                        aria-label="User name"
+                        size="sm"
+                        style="width: 7rem"
                         @update:model-value="(v) => (row.user = String(v ?? ''))"
                       />
-                      <BButton
-                        class="activity-me"
-                        variant="outline-secondary"
-                        :disabled="isMe(row.user)"
-                        title="Search your own activity"
-                        @click="row.user = 'me'"
-                      >
-                        Me
-                      </BButton>
-                    </BInputGroup>
-                    <BFormSelect
-                      v-model="row.action"
-                      class="activity-action"
-                      :options="activityActions"
-                      size="sm"
-                      style="width: auto"
-                    />
+                      <BFormSelect
+                        v-model="row.action"
+                        class="activity-action"
+                        :options="activityActions"
+                        size="sm"
+                        style="width: auto"
+                      />
+                    </div>
                     <BButton
-                      class="activity-remove ms-auto"
+                      class="activity-remove"
                       variant="outline-danger"
                       size="sm"
                       aria-label="Remove this activity"

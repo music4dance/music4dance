@@ -269,15 +269,13 @@ exports[`AdvancedSearch.vue > renders the advanced search page 1`] = `
             <legend id="BootstrapVueNext__ID__v-89___BV_label____" tabindex="-1" class="form-label bv-no-focus-ring col-form-label pt-0">By User:</legend>
             <div style="border: 1px solid rgb(206, 212, 218); border-radius: 0.25rem;" class="p-3">
               <fieldset id="lists-group" class="mb-4 b-form-group"><label id="BootstrapVueNext__ID__v-94___BV_label____" for="user" class="form-label d-block">Include songs that are:</label>
-                <div class="input-group" role="group" style="max-width: 16rem;">
-                  <!----><input id="user" class="form-control" type="text" placeholder="UserName or me" value="">
-                  <!--v-if-->
-                  <!---->
+                <div class="d-flex flex-wrap gap-2">
+                  <!--v-if--><input id="user" class="form-control" type="text" placeholder="User name" aria-label="User name" style="width: 12rem;" value="">
                 </div>
                 <div class="d-flex flex-wrap column-gap-4 mt-2">
-                  <div class="form-check"><input id="lists-favorites" class="form-check-input" type="checkbox" disabled="" true-value="true" value="true"><label for="lists-favorites" class="form-check-label"> in my favorites </label></div>
+                  <div class="form-check"><input id="lists-favorites" class="form-check-input" type="checkbox" disabled="" true-value="true" value="true"><label for="lists-favorites" class="form-check-label"> in their favorites </label></div>
                   <div class="form-check"><input id="lists-unmarked" class="form-check-input" type="checkbox" disabled="" true-value="true" value="true"><label for="lists-unmarked" class="form-check-label"> in neither list </label></div>
-                  <div class="form-check"><input id="lists-blocked" class="form-check-input" type="checkbox" disabled="" true-value="true" value="true"><label for="lists-blocked" class="form-check-label"> in my blocked list </label></div>
+                  <div class="form-check"><input id="lists-blocked" class="form-check-input" type="checkbox" disabled="" true-value="true" value="true"><label for="lists-blocked" class="form-check-label"> in their blocked list </label></div>
                 </div>
                 <!--v-if-->
                 <!---->

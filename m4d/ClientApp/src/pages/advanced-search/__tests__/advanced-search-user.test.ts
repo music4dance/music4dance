@@ -97,6 +97,8 @@ describe("Advanced Search by user", () => {
     await wrapper.find("#add-activity").trigger("click");
 
     const rows = wrapper.findAll(".activity-row");
+    await rows[0]!.find(".activity-whose").setValue("other");
+    await rows[1]!.find(".activity-whose").setValue("other");
     await rows[0]!.find(".activity-user").setValue("user1");
     await rows[1]!.find(".activity-user").setValue("user2");
     await rows[1]!.find(".activity-action").setValue("a");
@@ -135,17 +137,40 @@ describe("Advanced Search by user", () => {
     expect(lastFilter(replaceSpy).user).toBe("-me|h");
   });
 
-  test("puts me back in the lists and in a row with the Me buttons", async () => {
+  test("shows a name box only for another user", async () => {
+    openWith();
+    const wrapper = loadTestPage(App);
+    await wrapper.find("#add-activity").trigger("click");
+
+    expect((wrapper.find("#lists-whose").element as HTMLSelectElement).value).toBe("me");
+    expect(wrapper.find("#user").exists()).toBe(false);
+    expect(wrapper.find(".activity-user").exists()).toBe(false);
+    expect(wrapper.find("#lists-group").text()).toContain("in my favorites");
+
+    await wrapper.find("#lists-whose").setValue("other");
+
+    expect(wrapper.find("#user").exists()).toBe(true);
+    expect(wrapper.find("#lists-group").text()).toContain("in their favorites");
+    expect(wrapper.find("#lists-favorites").attributes("disabled")).toBeDefined();
+  });
+
+  test("switches between me and another user, keeping the other user's name", async () => {
     openWith("+charlie|l;+user1|a");
     const wrapper = loadTestPage(App);
-    expect(wrapper.find("#user-me").attributes("disabled")).toBeUndefined();
 
-    await wrapper.find("#user-me").trigger("click");
-    await wrapper.find(".activity-me").trigger("click");
+    expect((wrapper.find("#lists-whose").element as HTMLSelectElement).value).toBe("other");
+    expect((wrapper.find("#user").element as HTMLInputElement).value).toBe("charlie");
+
+    await wrapper.find("#lists-whose").setValue("me");
+    await wrapper.find(".activity-whose").setValue("me");
 
     expect(lastFilter(replaceSpy).user).toBe("+me|l;+me|a");
-    expect(wrapper.find("#user-me").attributes("disabled")).toBeDefined();
-    expect(wrapper.find(".activity-me").attributes("disabled")).toBeDefined();
+    expect(wrapper.find("#user").exists()).toBe(false);
+    expect(wrapper.find(".activity-user").exists()).toBe(false);
+
+    await wrapper.find("#lists-whose").setValue("other");
+
+    expect(lastFilter(replaceSpy).user).toBe("+charlie|l;+me|a");
   });
 
   test("turns a legacy vote clause into a row with the filter's dances", () => {
@@ -195,7 +220,8 @@ describe("Advanced Search by user", () => {
 
     expect(wrapper.find("#activity-sign-in").exists()).toBe(true);
     expect(wrapper.find("#add-activity").exists()).toBe(false);
-    expect(wrapper.find("#user-me").exists()).toBe(false);
+    expect(wrapper.find("#lists-whose").exists()).toBe(false);
+    expect(wrapper.find("#user").exists()).toBe(true);
     expect(lastFilter(replaceSpy).user).toBe("+user1|a");
   });
 });
