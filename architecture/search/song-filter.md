@@ -2,7 +2,7 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-12-15 (the user cell and Advanced Search's By User section; the rest 2026-10-01, code references checked, behavior not re-traced)
+**Last verified:** 2026-12-16 (the user cell and Advanced Search's By User section; the rest 2026-10-01, code references checked, behavior not re-traced)
 **Code:** `m4dModels/SongFilter.cs`, `m4dModels/SongFilterNext.cs`, `m4d/ClientApp/src/models/SongFilter.ts`, `m4dModels/UserFilter.cs`, `m4d/ClientApp/src/models/UserFilter.ts`, `m4d/ClientApp/src/pages/advanced-search/userCell.ts`, `m4d/Controllers/CustomSearchController.cs`
 
 ## Overview
