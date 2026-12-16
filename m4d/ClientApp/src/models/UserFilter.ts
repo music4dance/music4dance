@@ -5,7 +5,7 @@ import { UserQuery } from "./UserQuery";
  * `;`). A cell with one clause and no argument is exactly the single clause it has always been.
  * List clauses (favorites, blocked) come first, then activity clauses as entered, at most
  * MaxListClauses and MaxActivityClauses of them. Mirrors m4dModels/UserFilter.cs.
- * See architecture/plans/user-activity-search.md.
+ * See architecture/search/song-filter.md.
  */
 export class UserFilter {
   public static readonly MaxListClauses = 2;
@@ -82,11 +82,27 @@ export class UserFilter {
     );
   }
 
+  /**
+   * The clauses as one phrase: "excluding songs in my favorites, including songs user1 voted for
+   * Salsa and that user2 tagged Holiday". A run of include clauses is joined with "and" (a song
+   * has to match every one), a run of exclude clauses with "or" (matching any drops it). Mirrors
+   * UserFilter.Description on the server; user-filter-descriptions.json holds the cases both
+   * sides test.
+   */
   public get description(): string {
     return this.clauses
-      .map((c) => c.description)
-      .filter((d) => !!d)
-      .join(", ");
+      .filter((c) => !c.isEmpty && c.query !== "null")
+      .map((c, i, all) => {
+        const lead = c.include ? "including songs " : "excluding songs ";
+        if (i === 0) {
+          return lead + c.phrase;
+        }
+        if (all[i - 1]!.include !== c.include) {
+          return `, ${lead}${c.phrase}`;
+        }
+        return `${c.include ? " and " : " or "}${c.isList ? "" : "that "}${c.phrase}`;
+      })
+      .join("");
   }
 
   /**

@@ -23,7 +23,7 @@ public sealed record UserFilterPredicate(string Key, Func<Song, bool> Test, IRea
 /// <c>UserVotes</c> when the index can be read for it; otherwise it and every tag clause
 /// (<c>t</c>, <c>r</c>) need the in-memory predicate, and an include clause also pushes down
 /// "the user touched the song" (and for <c>t</c>, the tag) so Azure returns a superset.
-/// See architecture/plans/user-activity-search.md.
+/// See architecture/search/song-filter.md.
 /// </summary>
 public sealed class UserFilter
 {
@@ -159,15 +159,45 @@ public sealed class UserFilter
             : new UserQuery(clause, mapped);
     }
 
-    public string Description(bool trivial = false)
+    /// <summary>
+    /// The clauses as one phrase, with a leading space: " excluding songs in my favorites,
+    /// including songs user1 voted for Salsa and that user2 tagged Holiday". A run of include
+    /// clauses is joined with "and" (a song has to match every one), a run of exclude clauses
+    /// with "or" (matching any drops it). <paramref name="trivial"/> is for a filter with nothing
+    /// else to say, which reads "All songs in my favorites" rather than "All songs including
+    /// songs in my favorites". Mirrors <c>description</c> in UserFilter.ts;
+    /// user-filter-descriptions.json holds the cases both sides test.
+    /// </summary>
+    public string Description(bool trivial = false) => Describe(Clauses, trivial);
+
+    internal static string Describe(IEnumerable<UserQuery> clauses, bool trivial)
     {
-        var parts = Clauses.Where(c => !c.IsEmpty).Select((c, i) => c.Description(trivial && i == 0)).ToList();
-        return parts.Count switch
+        var list = clauses.Where(c => !c.IsEmpty && !c.IsNull).ToList();
+        var sb = new StringBuilder();
+        for (var i = 0; i < list.Count; i++)
         {
-            0 => string.Empty,
-            1 => parts[0],
-            _ => string.Join(",", parts),
-        };
+            var c = list[i];
+            var lead = c.IsInclude ? "including songs " : "excluding songs ";
+            if (i == 0)
+            {
+                if (trivial)
+                {
+                    lead = c.IsInclude ? string.Empty : "except those ";
+                }
+                _ = sb.Append(' ').Append(lead).Append(c.Phrase);
+            }
+            else if (list[i - 1].IsInclude != c.IsInclude)
+            {
+                _ = sb.Append(", ").Append(lead).Append(c.Phrase);
+            }
+            else
+            {
+                _ = sb.Append(c.IsInclude ? " and " : " or ")
+                    .Append(c.IsList ? string.Empty : "that ")
+                    .Append(c.Phrase);
+            }
+        }
+        return sb.ToString();
     }
 
     #region Planner

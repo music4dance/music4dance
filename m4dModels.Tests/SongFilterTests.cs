@@ -122,8 +122,8 @@ public class SongFilterTests
         Assert.AreEqual(
             @"All songs having tempo less than 150 beats per minute. Sorted by Title from A to Z.",
             f4.Description);
-        Assert.AreEqual(@"All songs liked by charlie. Sorted by Dance Rating from most popular to least popular.", f5.Description);
-        Assert.AreEqual(@"All songs not edited by charlie. Sorted by Dance Rating from most popular to least popular.", f6.Description);
+        Assert.AreEqual(@"All songs in charlie's favorites. Sorted by Dance Rating from most popular to least popular.", f5.Description);
+        Assert.AreEqual(@"All songs except those charlie edited. Sorted by Dance Rating from most popular to least popular.", f6.Description);
         Assert.AreEqual(
             @"All songs including tags Blues, R&B / Soul and Rhythm and Blues. Sorted by Dance Rating from most popular to least popular.",
             f7.Description);

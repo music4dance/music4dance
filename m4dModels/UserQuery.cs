@@ -11,7 +11,7 @@ namespace m4dModels;
 /// <see cref="UserFilter"/>). Modifiers: <c>l</c> favorites, <c>h</c> blocked, <c>a</c> touched the
 /// song, <c>d</c>/<c>x</c> voted for/against (argument: dance ids, comma-separated; none means the
 /// filter's own dances), <c>t</c> holds a tag and <c>r</c> removed a tag (argument: one tag).
-/// See architecture/plans/user-activity-search.md.
+/// See architecture/search/song-filter.md.
 /// </summary>
 public class UserQuery
 {
@@ -281,45 +281,43 @@ public class UserQuery
         }
     }
 
-    public string Description(bool trivial = false)
+    /// <summary>The clause alone, worded as <see cref="UserFilter.Description"/> words it</summary>
+    public string Description(bool trivial = false) =>
+        IsEmpty ? string.Empty : UserFilter.Describe([this], trivial);
+
+    /// <summary>
+    /// What the clause says about a song, to follow "songs": "in my favorites", "user1 voted for
+    /// Salsa". Mirrors <c>phrase</c> in UserQuery.ts; user-filter-descriptions.json holds the
+    /// cases both sides test.
+    /// </summary>
+    public string Phrase
     {
-        if (IsEmpty)
+        get
         {
-            return string.Empty;
+            if (IsEmpty)
+            {
+                return string.Empty;
+            }
+
+            var user = IsIdentity ? "I" : UserName;
+            var my = IsIdentity ? "my" : $"{UserName}'s";
+
+            var dances = ArgumentDances;
+            var danceNames = dances.Count == 0
+                ? string.Empty
+                : " " + string.Join(" or ", dances.Select(d => d.Name));
+
+            return Modifier switch
+            {
+                'l' => $"in {my} favorites",
+                'h' => $"in {my} blocked list",
+                'd' => $"{user} voted for{danceNames}",
+                'x' => $"{user} voted against{danceNames}",
+                't' => $"{user} tagged {TagLabel}",
+                'r' => $"{user} removed the tag {TagLabel} from",
+                _ => $"{user} edited",
+            };
         }
-
-        string start;
-        if (trivial)
-        {
-            start = IsInclude ? string.Empty : " not";
-        }
-        else
-        {
-            start = IsInclude ? " including songs" : " excluding songs";
-        }
-
-        var ret = new StringBuilder(start);
-
-        var dances = ArgumentDances;
-        var danceNames = dances.Count == 0
-            ? string.Empty
-            : " " + string.Join(" or ", dances.Select(d => d.Name));
-
-        _ = Modifier switch
-        {
-            'l' => ret.Append(" liked"),
-            'h' => ret.Append(" blocked"),
-            'd' => ret.Append(" voted for" + danceNames),
-            'x' => ret.Append(" voted against" + danceNames),
-            't' => ret.Append($" tagged {TagLabel}"),
-            'r' => ret.Append($" with the tag {TagLabel} removed"),
-            _ => ret.Append(" edited"),
-        };
-        _ = ret.Append(" by ");
-
-        _ = ret.Append(UserName);
-
-        return ret.ToString();
     }
 
     private string TagLabel

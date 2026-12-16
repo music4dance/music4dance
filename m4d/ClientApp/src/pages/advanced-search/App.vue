@@ -4,6 +4,7 @@ import { DanceQuery } from "@/models/DanceQuery";
 import { SongFilter } from "@/models/SongFilter";
 import { SongSort, SortOrder } from "@/models/SongSort";
 import { Tag, TagContext } from "@/models/Tag";
+import { UserFilter } from "@/models/UserFilter";
 import { UserQuery } from "@/models/UserQuery";
 import { getMenuContext } from "@/helpers/GetMenuContext";
 import { safeDanceDatabase } from "@/helpers/DanceEnvironmentManager";
@@ -13,6 +14,17 @@ import { computed, ref, watch } from "vue";
 import type { DanceDatabase } from "@/models/DanceDatabase/DanceDatabase";
 import { DanceQueryItem } from "@/models/DanceQueryItem";
 import TagQuerySelector from "./components/TagQuerySelector.vue";
+import {
+  activityActions,
+  buildUserCell,
+  listsFromFilter,
+  newRow,
+  rowsFromFilter,
+  type ActivityRow,
+  type BlockedChoice,
+  type FavoritesChoice,
+  type UserLists,
+} from "./userCell";
 
 const context = getMenuContext();
 const danceDB: DanceDatabase = safeDanceDatabase();
@@ -127,27 +139,26 @@ const tempoMax = ref(filter.tempoMax ?? 400);
 const lengthMin = ref(filter.lengthMin ?? 0);
 const lengthMax = ref(filter.lengthMax ?? 600);
 
-// The first clause; the rest of a multi-clause cell isn't editable here yet
-const userQueryInit = filter.userQuery;
-
-// The single-clause controls below can't show more than one clause, or a clause with an
-// argument (a vote's dances, a tag). Such a cell is kept as it is unless the user or the
-// activity is changed here.
+// The user cell: favorites and blocked for one user, then rows of user activity. A signed-in
+// user starts with "me" and the site default of hiding their blocked list.
+const defaultUser = context.isAuthenticated ? "me" : undefined;
 const userFilterInit = filter.userFilter;
-const userCellEditable =
-  userFilterInit.clauses.length <= 1 && !userQueryInit.argument && !userQueryInit.isTagClause;
-
-const user = ref(userQueryInit.userName ?? context.userName ?? "");
-const displayUser = ref(userQueryInit.displayName);
+const userLists = ref<UserLists>(listsFromFilter(userFilterInit, defaultUser));
+const activityRows = ref<ActivityRow[]>(
+  rowsFromFilter(
+    userFilterInit,
+    danceQueryInit.danceQueryItems.map((d) => d.id),
+  ),
+);
+const canAddActivity = computed(() => activityRows.value.length < UserFilter.MaxActivityClauses);
+// Everyone gets one activity row; more takes premium, which the server enforces
+const showActivityPremium = computed(() => !context.isPremium && activityRows.value.length >= 1);
 
 const bonuses = ref(computeBonuses());
 const validated = ref(false);
 const purchaseParts = SongFilter.splitPurchase(filter.purchase);
 const services = ref(purchaseParts.include ? purchaseParts.include.split("") : []);
 const excludeServices = ref(purchaseParts.exclude ? purchaseParts.exclude.split("") : []);
-const activity = ref(userQueryInit.parts);
-const initialActivity = activity.value;
-const initialDisplayUser = displayUser.value;
 
 const songFilter = computed(() => {
   const scopeId = scopeDanceId.value;
@@ -163,10 +174,6 @@ const songFilter = computed(() => {
       }).toString();
     }),
     danceConnector.value === "all",
-  );
-  const userQuery = UserQuery.fromParts(
-    computedActivity.value ? computedActivity.value : undefined,
-    isAnonymous.value ? user.value : displayUser.value,
   );
   const filter = new SongFilter();
   let level = 0;
@@ -184,11 +191,7 @@ const songFilter = computed(() => {
   filter.searchString = keyWords.value;
   filter.dances = danceQuery.query;
   filter.sortOrder = SongSort.fromParts(sortId.value ?? undefined, sortDirection.value).query;
-  const keepUserCell =
-    !userCellEditable &&
-    computedActivity.value === initialActivity &&
-    displayUser.value === initialDisplayUser;
-  filter.user = keepUserCell ? userFilterInit.query : userQuery.query;
+  filter.user = buildUserCell(userLists.value, activityRows.value);
   filter.purchase = SongFilter.joinPurchase(services.value, excludeServices.value);
   filter.tempoMin = tempoMin.value === 0 ? undefined : tempoMin.value;
   filter.tempoMax = tempoMax.value >= 400 ? undefined : tempoMax.value;
@@ -233,60 +236,54 @@ const initialSortId = validSortOrders.includes(sortInit.id as SortOrder)
 const sortId = ref<SortOrder | null>(initialSortId);
 const sortDirection = ref(sortInit.direction);
 
-const danceNames = computed(() => {
-  return dances.value
-    .map((danceId) => danceDB.fromId(danceId)?.name)
-    .filter((name): name is string => !!name);
+const listsUser = computed(() => {
+  const user = userLists.value.user.trim().toLowerCase();
+  return {
+    my: !user || user === "me" ? "my" : `${user}'s`,
+    disabled: !user,
+  };
 });
 
-const activities = computed(() => {
-  const user = displayUser;
-  const empty = { text: "Don't filter on user activity", value: "NT" };
+const favoritesOptions = computed<{ text: string; value: FavoritesChoice }[]>(() => [
+  { text: "Any song", value: "any" },
+  { text: `Only ${listsUser.value.my} favorites`, value: "only" },
+  { text: `Not ${listsUser.value.my} favorites`, value: "not" },
+]);
 
-  if (!user.value) {
-    return [empty];
+const blockedOptions = computed<{ text: string; value: BlockedChoice }[]>(() => [
+  { text: `Hide ${listsUser.value.my} blocked list`, value: "hide" },
+  { text: `Show ${listsUser.value.my} blocked list`, value: "show" },
+  { text: `Only ${listsUser.value.my} blocked list`, value: "only" },
+]);
+
+const includeOptions = [
+  { text: "Include", value: true },
+  { text: "Exclude", value: false },
+];
+
+function addActivityRow(): void {
+  if (canAddActivity.value) {
+    activityRows.value = [...activityRows.value, newRow(defaultUser ?? "")];
   }
+}
 
-  const my = user.value === "me" ? "my" : user.value + "'s";
-  const i = user.value === "me" ? "I have" : user.value + " has";
+function removeActivityRow(key: number): void {
+  activityRows.value = activityRows.value.filter((r) => r.key !== key);
+}
 
-  const items = [
-    { text: `Include all songs in ${my} favorites`, value: "IL" },
-    { text: `Exclude all songs in ${my} favorites`, value: "XL" },
-    { text: `Include all songs ${i} tagged`, value: "IT" },
-    { text: `Exclude all songs ${i} tagged`, value: "XT" },
-    { text: `Exclude all songs in ${my} blocked list`, value: "XH" },
-    { text: `Include all songs in ${my} blocked list`, value: "IH" },
-  ];
+// An anonymized name (a filter shown to someone other than its owner) reads as "Anonymous";
+// typing over it replaces it
+function rowUserDisplay(user: string): string {
+  return new UserQuery(`+${user}|a`).isAnonymous ? "Anonymous" : user;
+}
 
-  if (dances.value.length > 0) {
-    items.unshift({
-      text: `Include all songs ${i} voted against ${danceNames.value.join(", ")}`,
-      value: "IX",
-    });
-    items.unshift({
-      text: `Include all songs ${i} voted for ${danceNames.value.join(", ")}`,
-      value: "ID",
-    });
-  }
-  items.unshift(empty);
-  return items;
-});
+function isVoteRow(row: ActivityRow): boolean {
+  return row.action === "d" || row.action === "x";
+}
 
-const computedActivity = computed({
-  get: function (): string {
-    return displayUser.value ? activity.value : "NT";
-  },
-  set: function (value: string): void {
-    if (displayUser.value) {
-      activity.value = value;
-    }
-  },
-});
-
-const isAnonymous = computed(() => {
-  return displayUser.value === "Anonymous";
-});
+function isTagRow(row: ActivityRow): boolean {
+  return row.action === "t" || row.action === "r";
+}
 
 // Whether the given top-level dance-query item is the current scope dance's owner, and (if
 // it's a group) the specific member id to record as its primaryTargetId. A plain dance owns
@@ -368,7 +365,6 @@ async function onSubmit(): Promise<void> {
 
 function onReset(evt: Event): void {
   evt.preventDefault();
-  const userName = isAnonymous.value ? user : displayUser;
 
   keyWords.value = "";
   advancedText.value = false;
@@ -378,14 +374,8 @@ function onReset(evt: Event): void {
   tempoMax.value = 400;
   lengthMin.value = 0;
   lengthMax.value = 600;
-  if (userName) {
-    user.value = userName.value;
-    activity.value = "IH";
-  } else {
-    user.value = "";
-    activity.value = "NT";
-  }
-  displayUser.value = "";
+  userLists.value = listsFromFilter(new UserFilter(), defaultUser);
+  activityRows.value = [];
   services.value = [];
   excludeServices.value = [];
   sortId.value = null;
@@ -624,17 +614,104 @@ const resultsLink = computed(
           </BFormGroup>
         </BFormGroup>
 
-        <BFormGroup id="activity-group" label="By User:" label-for="activity">
-          <div class="d-flex">
+        <BFormGroup id="lists-group" label="By User:" label-for="user">
+          <div class="d-flex flex-wrap gap-2">
             <BFormInput
               id="user"
-              v-model="displayUser"
+              v-model="userLists.user"
               placeholder="UserName or me"
               style="width: 10rem"
-              class="me-2"
             />
-            <BFormSelect id="activity" v-model="computedActivity" :options="activities" />
+            <BFormSelect
+              id="favorites"
+              v-model="userLists.favorites"
+              :options="favoritesOptions"
+              :disabled="listsUser.disabled"
+              style="width: auto"
+            />
+            <BFormSelect
+              id="blocked"
+              v-model="userLists.blocked"
+              :options="blockedOptions"
+              :disabled="listsUser.disabled"
+              style="width: auto"
+            />
           </div>
+        </BFormGroup>
+
+        <BFormGroup id="activity-group" label="User activity:">
+          <template v-if="context.isAuthenticated">
+            <div
+              v-for="row in activityRows"
+              :key="row.key"
+              class="activity-row border rounded p-2 mb-2"
+            >
+              <div class="d-flex flex-wrap gap-2 align-items-center">
+                <BFormSelect
+                  v-model="row.include"
+                  class="activity-include"
+                  :options="includeOptions"
+                  size="sm"
+                  style="width: auto"
+                />
+                <BFormInput
+                  class="activity-user"
+                  :model-value="rowUserDisplay(row.user)"
+                  placeholder="UserName or me"
+                  size="sm"
+                  style="width: 9rem"
+                  @update:model-value="(v) => (row.user = String(v ?? ''))"
+                />
+                <BFormSelect
+                  v-model="row.action"
+                  class="activity-action"
+                  :options="activityActions"
+                  size="sm"
+                  style="width: auto"
+                />
+                <BButton
+                  class="activity-remove ms-auto"
+                  variant="outline-danger"
+                  size="sm"
+                  aria-label="Remove this activity"
+                  @click="removeActivityRow(row.key)"
+                >
+                  <IBiX />
+                </BButton>
+              </div>
+              <DanceSelector v-if="isVoteRow(row)" v-model="row.dances" :dance-list="allDances" />
+              <TagCategorySelector
+                v-if="isTagRow(row)"
+                class="mt-2"
+                :model-value="row.tag ? [row.tag] : []"
+                :tag-list="tags"
+                :context="[TagContext.Song, TagContext.Dance]"
+                choose-label="Choose a Tag"
+                search-label="Search Tags"
+                empty-label="No more tags to choose"
+                @update:model-value="(v: string[]) => (row.tag = v.at(-1))"
+              />
+            </div>
+            <BButton
+              id="add-activity"
+              variant="outline-primary"
+              size="sm"
+              :disabled="!canAddActivity"
+              @click="addActivityRow"
+            >
+              <IBiPlus /> Add user activity
+            </BButton>
+          </template>
+          <p v-else id="activity-sign-in" class="mb-0">
+            <a :href="context.getAccountLink('login')">Sign in</a> to search by the songs people
+            have voted for, tagged or edited.
+          </p>
+          <template #description>
+            <span v-if="showActivityPremium" id="activity-premium">
+              More than one activity is
+              <a href="https://music4dance.blog/music4dance-help/subscriptions/">Premium content</a>
+            </span>
+          </template>
         </BFormGroup>
 
         <BFormGroup
@@ -711,15 +788,14 @@ tempoMin = {{ tempoMin }}
 tempoMax = {{ tempoMax }}
 lengthMin = {{ lengthMin }}
 lengthMax = {{ lengthMax }}
-activity = {{ computedActivity }}
+userLists = {{ userLists }}
+activityRows = {{ activityRows }}
 services = {{ services }}
 excludeServices = {{ excludeServices }}
 sort = {{ sortId }}
 order = {{ sortDirection }}
 bonus = {{ bonuses }}
 tags = {{ tagString }}
-user = {{ user }}
-displayUser = {{ displayUser }}
 
 filter = {{ songFilter }}
 query = {{ songFilter.query }}

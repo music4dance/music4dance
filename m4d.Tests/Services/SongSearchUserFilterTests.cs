@@ -15,7 +15,7 @@ namespace m4d.Tests.Services;
 /// <summary>
 /// SongSearch.Search with user filters: who may run a predicate search, the premium limit on
 /// activity clauses, and the dispatch between plain OData and FilteredSearchService.
-/// See architecture/plans/user-activity-search.md.
+/// See architecture/search/song-search-service.md.
 /// </summary>
 [TestClass]
 public class SongSearchUserFilterTests

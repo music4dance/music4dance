@@ -41,7 +41,7 @@ public class SongIndex
     /// <summary>
     /// One entry per user and dance with a non-zero net vote, <c>{user}|{danceId}|+</c> or
     /// <c>|-</c>. Added in place, so code must tolerate its absence (see
-    /// <see cref="IndexCapabilities"/>); architecture/plans/user-activity-search.md §3.
+    /// <see cref="IndexCapabilities"/>); architecture/runbooks/user-votes-index-operations.md.
     /// </summary>
     public const string UserVotesField = "UserVotes";
     public const string CommentsField = "Comments";
@@ -2396,7 +2396,7 @@ public class SongIndex
     }
 
     /// <summary>
-    /// The UserVotes rollout's verification step (architecture/plans/user-activity-search.md §3):
+    /// The UserVotes rollout's verification step (architecture/runbooks/user-votes-index-operations.md):
     /// how many documents carry a UserVotes value, and how many have a confirmed dance rating but
     /// no UserVotes. Every vote belongs to a user, so after a backfill the second count should be
     /// zero (or very close: a song whose only votes were never attributed to a user); a larger

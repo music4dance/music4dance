@@ -16,7 +16,7 @@ public static class FeatureFlags
     /// <summary>
     /// Vote clauses in a user filter read the UserVotes index field (exact OData) instead of
     /// testing each song in memory. Turn on only once the field is backfilled; turning it off
-    /// again is always safe. See architecture/plans/user-activity-search.md.
+    /// again is always safe. See architecture/runbooks/user-votes-index-operations.md.
     /// </summary>
     public const string UserVotesFilter = "UserVotesFilter";
 }

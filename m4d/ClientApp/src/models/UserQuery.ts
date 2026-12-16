@@ -5,7 +5,7 @@ import { safeDanceDatabase } from "@/helpers/DanceEnvironmentManager";
  * modifier are lowercased; the argument keeps its case, with `;` and `\` escaped by a backslash
  * (the cell separates clauses with `;`, see UserFilter). Modifiers: `l` favorites, `h` blocked,
  * `a` touched, `d`/`x` voted for/against (argument: dance ids), `t` holds a tag and `r` removed
- * a tag (argument: one tag). See architecture/plans/user-activity-search.md.
+ * a tag (argument: one tag). See architecture/search/song-filter.md.
  */
 export class UserQuery {
   namePseudo = "|p";
@@ -206,42 +206,41 @@ export class UserQuery {
     return field ? field === "-me|h" || field === `-${userName?.toLowerCase()}|h` : !field;
   }
 
+  /** The clause alone, worded as UserFilter.description words it */
   public get description(): string {
+    return this.isEmpty ? "" : `${this.include ? "including" : "excluding"} songs ${this.phrase}`;
+  }
+
+  /**
+   * What the clause says about a song, to follow "songs": "in my favorites", "user1 voted for
+   * Salsa". Mirrors UserQuery.Phrase on the server; user-filter-descriptions.json holds the
+   * cases both sides test.
+   */
+  public get phrase(): string {
     if (this.isEmpty) {
       return "";
     }
 
-    const include = this.include ? "including" : "excluding";
-    let like = "";
-    const user = this.displayName;
-    const my = user === "me" ? "my" : user + "'s";
-    const dances = this.argumentDanceNames;
+    const me = this.userName === "me";
+    const user = me ? "I" : this.displayName;
+    const my = me ? "my" : `${this.displayName}'s`;
     const tag = this.argument?.split(":")[0] ?? "";
     switch (this.parts[1]) {
       case "L":
-        like = `in ${my} favorites`;
-        break;
+        return `in ${my} favorites`;
       case "H":
-        like = `in ${my} blocked list`;
-        break;
-      case "T":
-        like = `edited by ${user}`;
-        break;
+        return `in ${my} blocked list`;
       case "D":
-        like = `voted for${dances} by ${user}`;
-        break;
+        return `${user} voted for${this.argumentDanceNames}`;
       case "X":
-        like = `voted against${dances} by ${user}`;
-        break;
+        return `${user} voted against${this.argumentDanceNames}`;
       case "G":
-        like = `tagged ${tag} by ${user}`;
-        break;
+        return `${user} tagged ${tag}`;
       case "R":
-        like = `with the tag ${tag} removed by ${user}`;
-        break;
+        return `${user} removed the tag ${tag} from`;
+      default:
+        return `${user} edited`;
     }
-
-    return `${include} songs ${like}`;
   }
 
   private get argumentDanceNames(): string {

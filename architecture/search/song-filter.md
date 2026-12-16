@@ -2,8 +2,8 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-10-01 (code references checked; behavior not re-traced)
-**Code:** `m4dModels/SongFilter.cs`, `m4dModels/SongFilterNext.cs`, `m4d/ClientApp/src/models/SongFilter.ts`, `m4d/Controllers/CustomSearchController.cs`
+**Last verified:** 2026-12-15 (the user cell and Advanced Search's By User section; the rest 2026-10-01, code references checked, behavior not re-traced)
+**Code:** `m4dModels/SongFilter.cs`, `m4dModels/SongFilterNext.cs`, `m4d/ClientApp/src/models/SongFilter.ts`, `m4dModels/UserFilter.cs`, `m4d/ClientApp/src/models/UserFilter.ts`, `m4d/ClientApp/src/pages/advanced-search/userCell.ts`, `m4d/Controllers/CustomSearchController.cs`
 
 ## Overview
 
@@ -87,7 +87,7 @@ Azure query.
 | `Dances`       | `DanceQuery` / `DanceQuery.ts`                                        | `AND,` prefix (optional) + comma-separated `DanceQueryItem` values, e.g. `AND,WCS+2,CHA-1\|GenreTags`                        | Which dances, combined `and`/`or`; each item can carry a vote threshold and a dance-scoped `TagQuery`                                                                                                                                                                            |
 | —              | `DanceQueryItem` / `DanceQueryItem.ts`                                | `{danceId}[*[{targetId}]][+\|-]{threshold}[\|{tagQuery}]` — regex `^([a-zA-Z0-9]+)(\*)?([a-zA-Z0-9]+)?([+-]?)(\d*)\|?(.*)?$` | One dance selection: id, optional `*` "scope dance" marker with an optional explicit member `targetId` (see below), vote threshold (`+n`/`-n`, default `1`), optional nested tag filter scoped to that dance                                                                     |
 | `Tags`         | `TagQuery` / `TagQuery.ts`                                            | `^` prefix (optional, "exclude dance_ALL tags") + `TagList` syntax (`+`/`-` qualified, `\|`-delimited)                       | Song-level (and optionally dance-level) tag include/exclude, classified into Music/Style/Tempo/Other with different OData shapes per class                                                                                                                                       |
-| `User`         | `UserFilter` / `UserFilter.ts` (clauses: `UserQuery` / `UserQuery.ts`) | `[+\|-]{userName}\|{modifier}[:{argument}]`, clauses separated by `;` | Identity/named-user scoping: include vs. exclude, and a modifier — `l`=liked, `h`=disliked/blocked, `a`=touched, `d`=up-voted, `x`=down-voted (argument: dance ids), `t`=holds a tag, `r`=removed a tag (argument: one tag). A single clause with no argument is the original format. See [song-search-service](song-search-service.md) for how clauses OData can't decide go to `PredicateSearch`'s in-memory path, and [user-activity-search](../plans/user-activity-search.md) for the design |
+| `User`         | `UserFilter` / `UserFilter.ts` (clauses: `UserQuery` / `UserQuery.ts`) | `[+\|-]{userName}\|{modifier}[:{argument}]`, clauses separated by `;` | Identity/named-user scoping: include vs. exclude, and a modifier — `l`=liked, `h`=disliked/blocked, `a`=touched, `d`=up-voted, `x`=down-voted (argument: dance ids), `t`=holds a tag, `r`=removed a tag (argument: one tag). A single clause with no argument is the original format. See [The user cell](#the-user-cell) below, and [song-search-service](song-search-service.md) for how clauses OData can't decide go to `PredicateSearch`'s in-memory path |
 | `SearchString` | `KeywordQuery` / `KeywordQuery.ts`                                    | plain text, or `` `Field:(value) ... `` (Lucene, leading backtick) for per-field search                                      | Free-text search; a leading backtick switches Azure `QueryType` to `Full` (Lucene) and enables per-field (`Title:`/`Artist:`/`Albums:`) syntax via `KeywordQuery.Update`/`Fields`. Field values escape `\`, `(` and `)`. The field syntax is the only Lucene a user gets: `KeywordQuery.AzureSearch` escapes every other special character in the text (and lowercases `AND`/`OR`/`NOT`) before `SongIndex` sends it, so `IAMSU!` or `AC/DC` is searched literally instead of failing with a 400. It keeps repeated fields and drops blank ones (an empty group is also a 400). Filter callers pass `SongFilter.AzureSearchText`, which leaves a raw admin search as typed                                                                                                |
 | `SortOrder`    | `SongSort` / `SongSort.ts`                                            | `{fieldId}[_asc\|_desc]`                                                                                                     | Sort field + direction; `fieldId` must be one of a fixed allow-list (`s_directional`/`s_intrinsic`/`s_numerical` in the server class) or it's silently dropped                                                                                                                   |
 | `Purchase`     | (no class — `SongFilter.SplitPurchase`/`splitPurchase` static helper) | service-code letters, optionally split by a literal `N`: `{include}[N{exclude}]`                                             | Which `MusicService` codes (`I`=ITunes, `S`=Spotify, `R`=ISRC/admin-only, etc.) a song must/must-not be available on                                                                                                                                                             |
@@ -102,6 +102,59 @@ scalar cells with no sub-class. See [unconfirmed-dance-votes](../songs/unconfirm
 owns which field. `DanceQueryItem.fromValue`/`FromValue` and `TagQuery`'s `TagList` parsing in
 particular have escaping/regex edge cases (threshold sign, `|`-delimited nested tag queries) that
 are easy to get subtly wrong by hand.
+
+### The user cell
+
+The `User` cell is a list of clauses separated by `;`:
+
+```text
+clause    = sign user "|" modifier [ ":" argument ]
+sign      = "+" (include) | "-" (exclude)
+modifier  = "l" | "h" | "a" | "d" | "x" | "t" | "r"
+```
+
+| Modifier | Meaning | Argument |
+| --- | --- | --- |
+| `l` | In the user's favorites | none |
+| `h` | In the user's blocked list | none |
+| `a` | The user touched the song (edited, voted or tagged) | none |
+| `d` | The user voted for the dance | dance ids, comma-separated, any of them; groups expand to members. No argument: the filter's own dances |
+| `x` | The user voted against the dance | as for `d` |
+| `t` | The user holds the tag: added it and hasn't removed it, on the song or any of its dances | one tag, `Value:Category` |
+| `r` | The user removed the tag: their last action on it was a removal | one tag |
+
+"Not in my favorites, User1 voted for Salsa, User2 tagged Holiday" is
+`-me|l;+user1|d:SLS;+user2|t:Holiday:Other`; in the whole filter string the cell is escaped as
+every cell is (`-` becomes `\-`).
+
+- **Compatibility.** A cell with one clause and no argument parses exactly as the single clause
+  always did, so saved searches, the `Searches` table, bookmarks and the default `-me|h` keep their
+  meaning, with no filter version bump. User names can't contain `:`, `;`, `,`, `|` or `@`
+  ([account-management](../users-admin/account-management.md#allowed-characters)), so neither
+  separator can be confused with a name. A tag argument is the last thing in its clause, so its own
+  `:` is safe; it escapes `;` and `\` with a backslash.
+- **Case.** The user and modifier are lowercased; the argument keeps its case, and the server
+  resolves a tag to its primary before building OData, which is case-sensitive.
+- **Order and limits.** `ToString` writes list clauses (`l`, `h`) first, then activity clauses as
+  entered. At most two list clauses and four activity clauses are read; the rest are ignored (and
+  logged by `SongSearch`), as is a tag clause without a usable tag.
+- **One clause for single-user callers.** `SongFilter.UserFilter` / `userFilter` returns every
+  clause; `UserQuery` / `userQuery` the first, for callers that only make sense for one user.
+- **Who can use what.** A search that needs the in-memory predicate requires sign-in; more than one
+  activity clause requires premium. See [song-search-service](song-search-service.md#search--entry-point).
+- **Descriptions.** `UserFilter.Description` (server) and `description` (client) are separate
+  implementations that read the same: "excluding songs in my favorites, including songs user1 voted
+  for Salsa and that user2 tagged Holiday". A run of include clauses is joined with "and" and a run
+  of exclude clauses with "or"; `me` reads as "I" and "my". The server's `trivial` form, for a
+  filter with nothing else to describe, drops the first lead ("All songs in charlie's favorites",
+  "All songs except those charlie edited"). Both test suites read the cases in
+  `m4d/ClientApp/src/models/__tests__/user-filter-descriptions.json`.
+
+Two designs were set aside: a new filter cell for activity clauses (it needs a new prefix or shifts
+every later cell, a version bump), and a `UserTags` index field that would make `t` exact OData (it
+would be several times the size of `UserVotes`, and the push-down already narrows the tag
+predicate to songs the user touched that carry the tag). The `UserVotes` field that makes `d` and
+`x` exact is in [user-votes-index-operations](../runbooks/user-votes-index-operations.md).
 
 ### Explicit dance scoping (`*` marker) for rating sort, tempo sort, and tempo filter
 
@@ -208,8 +261,11 @@ const danceQueryInit = new DanceQuery(filter.dances);
 const danceQueryItems = ref(danceQueryInit.danceQueryItems);
 const danceConnector = ref(danceQueryInit.isExclusive ? "all" : "any");
 ...
-const userQueryInit = new UserQuery(filter.user);
-const user = ref(userQueryInit.userName ?? context.userName ?? "");
+const defaultUser = context.isAuthenticated ? "me" : undefined;
+const userLists = ref<UserLists>(listsFromFilter(filter.userFilter, defaultUser));
+const activityRows = ref<ActivityRow[]>(
+  rowsFromFilter(filter.userFilter, danceQueryInit.danceQueryItems.map((d) => d.id)),
+);
 ...
 const purchaseParts = SongFilter.splitPurchase(filter.purchase);
 const services = ref(purchaseParts.include ? purchaseParts.include.split("") : []);
@@ -238,10 +294,6 @@ const songFilter = computed(() => {
     }),
     danceConnector.value === "all",
   );
-  const userQuery = UserQuery.fromParts(
-    computedActivity.value ? computedActivity.value : undefined,
-    isAnonymous.value ? user.value : displayUser.value,
-  );
   const filter = new SongFilter();
   filter.action = "advanced";
   filter.searchString = keyWords.value;
@@ -250,7 +302,7 @@ const songFilter = computed(() => {
     sortId.value ?? undefined,
     sortDirection.value,
   ).query;
-  filter.user = userQuery.query;
+  filter.user = buildUserCell(userLists.value, activityRows.value);
   filter.purchase = SongFilter.joinPurchase(
     services.value,
     excludeServices.value,
@@ -270,7 +322,8 @@ const songFilter = computed(() => {
 Notable details for anyone adding a new advanced-search field:
 
 - **Every field composition goes through the sub-query class's own builder** —
-  `DanceQuery.fromParts`, `UserQuery.fromParts`, `SongSort.fromParts`, `SongFilter.joinPurchase` —
+  `DanceQuery.fromParts`, `UserQuery.fromParts` (through `buildUserCell`), `SongSort.fromParts`,
+  `SongFilter.joinPurchase` —
   never manual string concatenation of the filter cell itself.
 - **Range fields use sentinel-at-default, not the literal value**: `tempoMin`/`tempoMax` only
   populate the filter when they differ from the slider's full range (`0`/`400`); same for
@@ -280,6 +333,18 @@ Notable details for anyone adding a new advanced-search field:
 - `songFilter.value.description` is rendered live in a `BAlert` above the submit button — this is
   the same `Description` getter documented in the sub-query table, giving the user a plain-English
   preview before they search.
+- The **By User** section has two parts, read from and written to the user cell by the pure
+  helpers in `advanced-search/userCell.ts`:
+  - **Lists**, for one user (`me` for a signed-in user): Favorites (Any song, Only, Not) and
+    Blocked (Hide, the default; Show; Only). That's zero to two clauses, so "not my favorites" with
+    "hide my blocked list" is expressible.
+  - **User activity**, rows of `[Include | Exclude] [user] [voted for | voted against | tagged |
+    removed tag | edited]` with a `DanceSelector` (dances and groups) for a vote and a
+    `TagCategorySelector` (one tag) for a tag. "Add user activity" adds up to four rows; a user
+    without premium sees a "Premium content" note once they have one, and the server enforces the
+    limit. Anonymous visitors get a sign-in link in place of the rows (a loaded cell is kept). A
+    legacy vote clause with no argument loads as a row with the filter's dances filled in.
+  An incomplete row (no user, or a tag row without a tag) writes nothing.
 - The `showDiagnostics` query param (`?showDiagnostics=1`) reveals a raw dump of every ref plus
   `songFilter` and `songFilter.query`, useful for debugging a filter that isn't matching what the
   form shows.
@@ -314,7 +379,7 @@ re-parses whatever `Filter` the query string already encodes and searches unchan
 its state. The shared `useUrlQuerySync` composable (`m4d/ClientApp/src/composables/`, see
 [tempo-list-page](../pages/tempo-list-page.md) "Shareable URLs" for the general mechanism) now makes that continuous: a
 `watchEffect` declared at the end of `App.vue`'s `<script setup>` (after `onReset`, so it doesn't
-read `computedActivity` before that ref exists) keeps `?filter=` and `?showDiagnostics=` live as
+read a ref before it exists) keeps `?filter=` and `?showDiagnostics=` live as
 every form field changes, using the raw `songFilter.value.query` rather than `.encodedQuery` — the
 composable does its own `URLSearchParams`-based encoding, so passing the already-percent-encoded
 `.encodedQuery` through it would double-encode values like `~`.
@@ -521,7 +586,9 @@ Results render through a **separate** model and Vue page, not `song-index`:
 | `m4dModels/DanceQuery.cs`, `DanceQueryItem.cs` / `.ts` equivalents | Dance selection sub-query and OData generation                                                                                                            |
 | `m4dModels/RawDanceQuery.cs` / `RawDanceQuery.ts`                  | Best-effort dance view over a raw OData filter                                                                                                            |
 | `m4dModels/TagQuery.cs` / `TagQuery.ts`                            | Tag include/exclude sub-query, OData per tag class (tag vocabulary and rings: [tag-system](../songs/tag-system.md))                                                                                                        |
-| `m4dModels/UserQuery.cs` / `UserQuery.ts`                          | User/vote scoping sub-query                                                                                                                               |
+| `m4dModels/UserFilter.cs` / `UserFilter.ts`                        | The user cell: its clauses, limits, description, and (server) the planner                                                                                 |
+| `m4dModels/UserQuery.cs` / `UserQuery.ts`                          | One user clause: parse, escape the argument, OData on `Users`, its phrase in a description                                                               |
+| `m4d/ClientApp/src/pages/advanced-search/userCell.ts`              | Advanced Search's lists and activity rows, to and from the user cell                                                                                      |
 | `m4dModels/KeywordQuery.cs` / `KeywordQuery.ts`                    | Free-text/Lucene search sub-query                                                                                                                         |
 | `m4dModels/SongSort.cs` / `SongSort.ts`                            | Sort field + direction sub-query                                                                                                                          |
 | `m4dModels/RawSearch.cs`                                           | Raw-filter form model, `GetAzureSearchParams`                                                                                                             |
@@ -536,3 +603,10 @@ Results render through a **separate** model and Vue page, not `song-index`:
 | `m4d/ViewModels/SongListModel.cs`                                  | `CustomSearchModel` (`SongListModel` + `Name`/`Description`/`Dance`/`PlayListId`)                                                                         |
 | `m4d/ClientApp/src/pages/custom-search/App.vue`                    | Vue page for canned seasonal search results, distinct from `song-index`                                                                                   |
 | `m4d/Controllers/PlayListController.cs`                            | Bulk-create flow reuses `CreateCustomSearchFilter`; seasonal playlists refresh from the page's ranking — see [custom-search-ranking](custom-search-ranking.md)                    |
+
+## History
+
+- 2026-12-15: the user cell became a list of clauses with the `t` and `r` modifiers and arguments
+  (PR C of the user activity search work), and Advanced Search's By User section split into lists
+  and activity rows, with matching server and client descriptions (PR D). Replaced the plan
+  `plans/user-activity-search.md`.

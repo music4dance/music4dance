@@ -3,7 +3,7 @@ namespace m4dModels.Tests;
 /// <summary>
 /// The User cell as a list of clauses (UserFilter), the t and r modifiers, the history replay
 /// (UserActivity) and the planner: which clauses are OData and which need the in-memory
-/// predicate. See architecture/plans/user-activity-search.md.
+/// predicate. See architecture/search/song-filter.md.
 /// </summary>
 [TestClass]
 public class UserFilterTests
@@ -163,15 +163,13 @@ public class UserFilterTests
     }
 
     [TestMethod]
-    public void Description_SingleClauseIsUnchanged_ManyAreListed()
+    public void Description_Trivial_DropsTheLeadOfTheFirstClause()
     {
-        Assert.AreEqual(" excluding songs blocked by me", UserFilter.Parse("-me|h").Description());
-        Assert.AreEqual(" including songs voted for by dwgray", UserFilter.Parse("+dwgray|d").Description());
-
+        Assert.AreEqual(" in charlie's favorites", UserFilter.Parse("+charlie|l").Description(trivial: true));
+        Assert.AreEqual(" except those in my blocked list", UserFilter.Parse("-me|h").Description(trivial: true));
         Assert.AreEqual(
-            " excluding songs liked by me, including songs voted for Salsa by user1," +
-            " including songs tagged Holiday by user2",
-            UserFilter.Parse("-me|l;+user1|d:SLS;+user2|t:Holiday:Other").Description());
+            " user1 voted for Salsa and that user2 tagged Holiday, excluding songs I edited",
+            UserFilter.Parse("+user1|d:SLS;+user2|t:Holiday:Other;-me|a").Description(trivial: true));
     }
 
     [TestMethod]

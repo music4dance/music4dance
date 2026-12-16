@@ -1,0 +1,36 @@
+{
+  "description": "A filter's user cell and how it reads. Shared by UserFilter.test.ts (client) and UserFilterDescriptionTests.cs (server); see architecture/search/song-filter.md.",
+  "cases": [
+    { "cell": "", "description": "" },
+    { "cell": "-me|h", "description": "excluding songs in my blocked list" },
+    { "cell": "+me|h", "description": "including songs in my blocked list" },
+    { "cell": "+me|l", "description": "including songs in my favorites" },
+    { "cell": "-charlie|l", "description": "excluding songs in charlie's favorites" },
+    { "cell": "+charlie|a", "description": "including songs charlie edited" },
+    { "cell": "-me|a", "description": "excluding songs I edited" },
+    { "cell": "+dwgray|d", "description": "including songs dwgray voted for" },
+    { "cell": "+dwgray|d:SLS", "description": "including songs dwgray voted for Salsa" },
+    { "cell": "-me|x:SLS,RMB", "description": "excluding songs I voted against Salsa or Rumba" },
+    { "cell": "+user2|t:Holiday:Other", "description": "including songs user2 tagged Holiday" },
+    {
+      "cell": "+user3|r:Rock:Music",
+      "description": "including songs user3 removed the tag Rock from"
+    },
+    {
+      "cell": "-me|l;-me|h",
+      "description": "excluding songs in my favorites or in my blocked list"
+    },
+    {
+      "cell": "-me|l;+user1|d:SLS;+user2|t:Holiday:Other",
+      "description": "excluding songs in my favorites, including songs user1 voted for Salsa and that user2 tagged Holiday"
+    },
+    {
+      "cell": "+me|l;+me|d:SLS",
+      "description": "including songs in my favorites and that I voted for Salsa"
+    },
+    {
+      "cell": "-me|h;-user1|a;+user2|x:RMB",
+      "description": "excluding songs in my blocked list or that user1 edited, including songs user2 voted against Rumba"
+    }
+  ]
+}

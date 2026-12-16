@@ -1,9 +1,16 @@
-import { describe, expect, test } from "vitest";
+import { beforeAll, describe, expect, test } from "vitest";
+import { loadTestDances } from "@/helpers/LoadTestDances";
+import { loadDancesFromString } from "@/helpers/DanceLoader";
 import { UserFilter } from "../UserFilter";
 import { UserQuery } from "../UserQuery";
 import { SongFilter } from "../SongFilter";
+import cases from "./user-filter-descriptions.json";
 
 describe("UserFilter", () => {
+  beforeAll(() => {
+    window.danceDatabase = loadDancesFromString(loadTestDances());
+  });
+
   test.each(["-me|h", "+me|l", "+dwgray|a", "+dwgray|d", "-dwgray|x", "+dwgray|", "null"])(
     "keeps the legacy cell %s unchanged",
     (cell) => {
@@ -65,11 +72,8 @@ describe("UserFilter", () => {
     expect(new UserFilter("-me|h;-me|l").isDefault("dwgray")).toBe(false);
   });
 
-  test("describes every clause", () => {
-    expect(new UserFilter("-me|l;+user2|t:Holiday:Other;-user3|r:Rock:Music").description).toEqual(
-      "excluding songs in my favorites, including songs tagged Holiday by user2, " +
-        "excluding songs with the tag Rock removed by user3",
-    );
+  test.each(cases.cases)("describes $cell", ({ cell, description }) => {
+    expect(new UserFilter(cell).description).toEqual(description);
   });
 
   test("reads the legacy modifiers as before", () => {
