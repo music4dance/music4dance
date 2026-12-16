@@ -312,7 +312,9 @@ describe("Advanced Search by user", () => {
     openWith("+dwgray|d:SLS;+me|a");
     const wrapper = loadTestPage(App);
 
-    expect(wrapper.find("#fixed-note").text()).toContain('The ones that say "I" need you to sign in');
+    expect(wrapper.find("#fixed-note").text()).toContain(
+      'The ones that say "I" need you to sign in',
+    );
 
     await wrapper.findAll(".fixed-remove")[0]!.trigger("click");
 
