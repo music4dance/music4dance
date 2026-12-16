@@ -269,8 +269,8 @@ const listsProblem = computed(() => {
 });
 
 const includeOptions = [
-  { text: "Include", value: true },
-  { text: "Exclude", value: false },
+  { text: "Include songs", value: true },
+  { text: "Exclude songs", value: false },
 ];
 
 function addActivityRow(): void {
@@ -300,7 +300,7 @@ const listsWhoseOptions: { value: Whose; text: string }[] = [
 
 const rowWhoseOptions: { value: Whose; text: string }[] = [
   { value: "me", text: "I" },
-  { value: "other", text: "Another user" },
+  { value: "other", text: "User" },
 ];
 
 function isMe(user: string): boolean {
@@ -729,53 +729,47 @@ const resultsLink = computed(
                 <div
                   v-for="row in activityRows"
                   :key="row.key"
-                  class="activity-row border rounded p-2 mb-2"
+                  class="activity-row position-relative border rounded p-2 pe-5 mb-2"
                 >
-                  <div class="d-flex gap-2 align-items-start">
-                    <div class="d-flex flex-wrap gap-2 align-items-center flex-grow-1">
-                      <BFormSelect
-                        v-model="row.include"
-                        class="activity-include"
-                        :options="includeOptions"
-                        size="sm"
-                        style="width: auto"
-                      />
-                      <BFormSelect
-                        class="activity-whose"
-                        :model-value="whose(row.user)"
-                        :options="rowWhoseOptions"
-                        size="sm"
-                        style="width: auto"
-                        aria-label="Whose activity"
-                        @update:model-value="(v) => setRowWhose(row, v)"
-                      />
-                      <BFormInput
-                        v-if="!isMe(row.user)"
-                        class="activity-user"
-                        :model-value="rowUserDisplay(row.user)"
-                        placeholder="User name"
-                        aria-label="User name"
-                        size="sm"
-                        style="width: 7rem"
-                        @update:model-value="(v) => (row.user = String(v ?? ''))"
-                      />
-                      <BFormSelect
-                        v-model="row.action"
-                        class="activity-action"
-                        :options="activityActions"
-                        size="sm"
-                        style="width: auto"
-                      />
-                    </div>
-                    <BButton
-                      class="activity-remove"
-                      variant="outline-danger"
+                  <BCloseButton
+                    class="activity-remove position-absolute top-0 end-0 m-2"
+                    aria-label="Remove this activity"
+                    @click="removeActivityRow(row.key)"
+                  />
+                  <div class="d-flex flex-wrap gap-2 align-items-center">
+                    <BFormSelect
+                      v-model="row.include"
+                      class="activity-include"
+                      :options="includeOptions"
                       size="sm"
-                      aria-label="Remove this activity"
-                      @click="removeActivityRow(row.key)"
-                    >
-                      <IBiX />
-                    </BButton>
+                      style="width: auto"
+                    />
+                    <BFormSelect
+                      class="activity-whose"
+                      :model-value="whose(row.user)"
+                      :options="rowWhoseOptions"
+                      size="sm"
+                      style="width: auto"
+                      aria-label="Whose activity"
+                      @update:model-value="(v) => setRowWhose(row, v)"
+                    />
+                    <BFormInput
+                      v-if="!isMe(row.user)"
+                      class="activity-user"
+                      :model-value="rowUserDisplay(row.user)"
+                      placeholder="User name"
+                      aria-label="User name"
+                      size="sm"
+                      style="width: 7rem"
+                      @update:model-value="(v) => (row.user = String(v ?? ''))"
+                    />
+                    <BFormSelect
+                      v-model="row.action"
+                      class="activity-action"
+                      :options="activityActions"
+                      size="sm"
+                      style="width: auto"
+                    />
                   </div>
                   <DanceSelector
                     v-if="isVoteRow(row)"

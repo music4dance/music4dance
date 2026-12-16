@@ -343,15 +343,16 @@ Notable details for anyone adding a new advanced-search field:
     blocked `-me|l`. Favorites and blocked without neither can't be written (clauses are ANDed),
     and nor can nothing: the form shows a note and the filter keeps the last choice that can be.
     A loaded cell that keeps nothing (`+me|l;+me|h`) reads as the default.
-  - **User activity**, rows of `[Include | Exclude] [user] [voted for | voted against | tagged |
-    removed tag | edited]` with a `DanceSelector` (dances and groups) for a vote and a
+  - **User activity**, rows that read as a sentence, `[Include songs | Exclude songs] [I | User]
+    [name] [voted for | voted against | tagged | removed tag | edited]`, with a `DanceSelector` (dances and groups) for a vote and a
     `TagCategorySelector` (one tag) for a tag. "Add user activity" adds up to four rows; a user
     without premium sees a "Premium content" note once they have one, and the server enforces the
-    limit. Anonymous visitors get a sign-in link in place of the rows (a loaded cell is kept). A
+    limit. The remove button sits in the row's top-right corner so it stays put when the row
+    wraps. Anonymous visitors get a sign-in link in place of the rows (a loaded cell is kept). A
     legacy vote clause with no argument loads as a row with the filter's dances filled in.
   An incomplete row (no user, or a tag row without a tag) writes nothing.
   - **Whose:** a signed-in user never types `me`. The lists have a "My lists / Another user's
-    lists" dropdown, and each row has "I / Another user". The name box shows only for another
+    lists" dropdown, and each row has "I / User". The name box shows only for another
     user, and the labels follow the choice ("in my favorites", "in charlie's favorites"). Which
     one is shown is read from the user name (`me`, in any case, is me), and switching the lists
     back from me restores the name typed before. Anonymous visitors get just the name box.
