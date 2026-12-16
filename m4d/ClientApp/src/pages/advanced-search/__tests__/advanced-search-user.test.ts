@@ -106,6 +106,16 @@ describe("Advanced Search by user", () => {
     expect(lastFilter(replaceSpy).user).toBe("-me|l;+user1|d;+user2|a");
   });
 
+  test("starts the first activity row with the dances already chosen", async () => {
+    openWith(undefined, "SWZ,FXT");
+    const wrapper = loadTestPage(App);
+
+    await wrapper.find("#add-activity").trigger("click");
+    await wrapper.find("#add-activity").trigger("click");
+
+    expect(lastFilter(replaceSpy).user).toBe("-me|h;+me|d:SWZ,FXT;+me|d");
+  });
+
   test("finds only songs in neither list", async () => {
     openWith();
     const wrapper = loadTestPage(App);

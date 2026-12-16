@@ -273,9 +273,15 @@ const includeOptions = [
   { text: "Exclude songs", value: false },
 ];
 
+// The first row is nearly always "songs I voted for" the dances already chosen, so it starts
+// with them; later rows start empty
 function addActivityRow(): void {
   if (canAddActivity.value) {
-    activityRows.value = [...activityRows.value, newRow(defaultUser ?? "")];
+    const first = activityRows.value.length === 0;
+    activityRows.value = [
+      ...activityRows.value,
+      newRow(defaultUser ?? "", first ? { dances: [...dances.value] } : undefined),
+    ];
   }
 }
 
