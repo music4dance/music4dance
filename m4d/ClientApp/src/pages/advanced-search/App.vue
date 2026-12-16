@@ -17,12 +17,11 @@ import TagQuerySelector from "./components/TagQuerySelector.vue";
 import {
   activityActions,
   buildUserCell,
+  listsExpressible,
   listsFromFilter,
   newRow,
   rowsFromFilter,
   type ActivityRow,
-  type BlockedChoice,
-  type FavoritesChoice,
   type UserLists,
 } from "./userCell";
 
@@ -144,6 +143,18 @@ const lengthMax = ref(filter.lengthMax ?? 600);
 const defaultUser = context.isAuthenticated ? "me" : undefined;
 const userFilterInit = filter.userFilter;
 const userLists = ref<UserLists>(listsFromFilter(userFilterInit, defaultUser));
+// Favorites and blocked without unmarked, or nothing checked, can't be searched for: the filter
+// keeps the last choice that can while a note says why
+const lastExpressibleLists = ref<UserLists>({ ...userLists.value });
+watch(
+  userLists,
+  (lists) => {
+    if (listsExpressible(lists)) {
+      lastExpressibleLists.value = { ...lists };
+    }
+  },
+  { deep: true },
+);
 const activityRows = ref<ActivityRow[]>(
   rowsFromFilter(
     userFilterInit,
@@ -191,7 +202,10 @@ const songFilter = computed(() => {
   filter.searchString = keyWords.value;
   filter.dances = danceQuery.query;
   filter.sortOrder = SongSort.fromParts(sortId.value ?? undefined, sortDirection.value).query;
-  filter.user = buildUserCell(userLists.value, activityRows.value);
+  const lists = listsExpressible(userLists.value)
+    ? userLists.value
+    : { ...lastExpressibleLists.value, user: userLists.value.user };
+  filter.user = buildUserCell(lists, activityRows.value);
   filter.purchase = SongFilter.joinPurchase(services.value, excludeServices.value);
   filter.tempoMin = tempoMin.value === 0 ? undefined : tempoMin.value;
   filter.tempoMax = tempoMax.value >= 400 ? undefined : tempoMax.value;
@@ -244,17 +258,15 @@ const listsUser = computed(() => {
   };
 });
 
-const favoritesOptions = computed<{ text: string; value: FavoritesChoice }[]>(() => [
-  { text: "Any song", value: "any" },
-  { text: `Only ${listsUser.value.my} favorites`, value: "only" },
-  { text: `Not ${listsUser.value.my} favorites`, value: "not" },
-]);
-
-const blockedOptions = computed<{ text: string; value: BlockedChoice }[]>(() => [
-  { text: `Hide ${listsUser.value.my} blocked list`, value: "hide" },
-  { text: `Show ${listsUser.value.my} blocked list`, value: "show" },
-  { text: `Only ${listsUser.value.my} blocked list`, value: "only" },
-]);
+const listsProblem = computed(() => {
+  const lists = userLists.value;
+  if (listsUser.value.disabled || listsExpressible(lists)) {
+    return undefined;
+  }
+  return lists.favorites || lists.blocked
+    ? 'Your favorites and blocked list can only be searched together with "in neither list": check it, or uncheck one of them. Until then the search keeps your last choice.'
+    : "Check at least one. Until then the search keeps your last choice.";
+});
 
 const includeOptions = [
   { text: "Include", value: true },
@@ -616,28 +628,38 @@ const resultsLink = computed(
 
         <BFormGroup id="user-group" label="By User:">
           <div style="border: 1px solid #ced4da; border-radius: 0.25rem" class="p-3">
-            <BFormGroup id="lists-group" label="Favorites and blocked list:" label-for="user">
-              <div class="d-flex flex-wrap gap-2">
+            <BFormGroup id="lists-group" label="Include songs that are:" label-for="user">
+              <div class="d-flex flex-wrap gap-3 align-items-center">
                 <BFormInput
                   id="user"
                   v-model="userLists.user"
                   placeholder="UserName or me"
                   style="width: 10rem"
                 />
-                <BFormSelect
-                  id="favorites"
+                <BFormCheckbox
+                  id="lists-favorites"
                   v-model="userLists.favorites"
-                  :options="favoritesOptions"
                   :disabled="listsUser.disabled"
-                  style="width: auto"
-                />
-                <BFormSelect
-                  id="blocked"
+                >
+                  in {{ listsUser.my }} favorites
+                </BFormCheckbox>
+                <BFormCheckbox
+                  id="lists-unmarked"
+                  v-model="userLists.unmarked"
+                  :disabled="listsUser.disabled"
+                >
+                  in neither list
+                </BFormCheckbox>
+                <BFormCheckbox
+                  id="lists-blocked"
                   v-model="userLists.blocked"
-                  :options="blockedOptions"
                   :disabled="listsUser.disabled"
-                  style="width: auto"
-                />
+                >
+                  in {{ listsUser.my }} blocked list
+                </BFormCheckbox>
+              </div>
+              <div v-if="listsProblem" id="lists-problem" class="text-danger small mt-1">
+                {{ listsProblem }}
               </div>
             </BFormGroup>
 

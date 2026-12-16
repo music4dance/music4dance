@@ -33,6 +33,10 @@ function openWith(user?: string, dances?: string): void {
   });
 }
 
+function checked(wrapper: ReturnType<typeof loadTestPage>, id: string): boolean {
+  return (wrapper.find(id).element as HTMLInputElement).checked;
+}
+
 function lastFilter(replaceSpy: ReturnType<typeof vi.spyOn>): SongFilter {
   const lastCall = replaceSpy.mock.calls.at(-1)!;
   const url = new URL(String(lastCall[2]), "https://localhost:5001");
@@ -73,8 +77,9 @@ describe("Advanced Search by user", () => {
 
     const wrapper = loadTestPage(App);
 
-    expect((wrapper.find("#favorites").element as HTMLSelectElement).value).toBe("not");
-    expect((wrapper.find("#blocked").element as HTMLSelectElement).value).toBe("show");
+    expect(checked(wrapper, "#lists-favorites")).toBe(false);
+    expect(checked(wrapper, "#lists-unmarked")).toBe(true);
+    expect(checked(wrapper, "#lists-blocked")).toBe(true);
     expect(wrapper.findAll(".activity-row")).toHaveLength(2);
     expect(lastFilter(replaceSpy).user).toBe(cell);
     expect(wrapper.text()).toContain(
@@ -86,8 +91,8 @@ describe("Advanced Search by user", () => {
     openWith();
     const wrapper = loadTestPage(App);
 
-    await wrapper.find("#favorites").setValue("not");
-    await wrapper.find("#blocked").setValue("show");
+    await wrapper.find("#lists-favorites").setValue(false);
+    await wrapper.find("#lists-blocked").setValue(true);
     await wrapper.find("#add-activity").trigger("click");
     await wrapper.find("#add-activity").trigger("click");
 
@@ -97,6 +102,37 @@ describe("Advanced Search by user", () => {
     await rows[1]!.find(".activity-action").setValue("a");
 
     expect(lastFilter(replaceSpy).user).toBe("-me|l;+user1|d;+user2|a");
+  });
+
+  test("finds only songs in neither list", async () => {
+    openWith();
+    const wrapper = loadTestPage(App);
+
+    await wrapper.find("#lists-favorites").setValue(false);
+
+    expect(lastFilter(replaceSpy).user).toBe("-me|l;-me|h");
+  });
+
+  test("keeps the last searchable choice while favorites and blocked are checked alone", async () => {
+    openWith();
+    const wrapper = loadTestPage(App);
+
+    await wrapper.find("#lists-blocked").setValue(true);
+    await wrapper.find("#lists-unmarked").setValue(false);
+
+    expect(wrapper.find("#lists-problem").exists()).toBe(true);
+    expect(lastFilter(replaceSpy).user ?? "").toBe("");
+
+    await wrapper.find("#lists-blocked").setValue(false);
+
+    expect(wrapper.find("#lists-problem").exists()).toBe(false);
+    expect(lastFilter(replaceSpy).user).toBe("+me|l");
+  });
+
+  test("reads a cell that keeps nothing as the site default", () => {
+    openWith("+me|l;+me|h");
+    loadTestPage(App);
+    expect(lastFilter(replaceSpy).user).toBe("-me|h");
   });
 
   test("turns a legacy vote clause into a row with the filter's dances", () => {

@@ -335,9 +335,14 @@ Notable details for anyone adding a new advanced-search field:
   preview before they search.
 - The **By User** section has two parts, read from and written to the user cell by the pure
   helpers in `advanced-search/userCell.ts`:
-  - **Lists**, for one user (`me` for a signed-in user): Favorites (Any song, Only, Not) and
-    Blocked (Hide, the default; Show; Only). That's zero to two clauses, so "not my favorites" with
-    "hide my blocked list" is expressible.
+  - **Lists**, for one user (`me` for a signed-in user): "Include songs that are" with three
+    checkboxes, in my favorites, in neither list, in my blocked list. Every song is in exactly one
+    of the three, so the checkboxes say which to keep, and each set maps to zero to two clauses:
+    all three is no clause, favorites and neither is `-me|h` (the default), neither alone is
+    `-me|l;-me|h` ("something new"), favorites alone `+me|l`, blocked alone `+me|h`, neither and
+    blocked `-me|l`. Favorites and blocked without neither can't be written (clauses are ANDed),
+    and nor can nothing: the form shows a note and the filter keeps the last choice that can be.
+    A loaded cell that keeps nothing (`+me|l;+me|h`) reads as the default.
   - **User activity**, rows of `[Include | Exclude] [user] [voted for | voted against | tagged |
     removed tag | edited]` with a `DanceSelector` (dances and groups) for a vote and a
     `TagCategorySelector` (one tag) for a tag. "Add user activity" adds up to four rows; a user

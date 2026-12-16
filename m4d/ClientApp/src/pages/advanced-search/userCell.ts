@@ -6,16 +6,18 @@ import { UserQuery } from "@/models/UserQuery";
  * blocked, for one user) and the activity rows. See architecture/search/song-filter.md.
  */
 
-export type FavoritesChoice = "any" | "only" | "not";
-export type BlockedChoice = "hide" | "show" | "only";
-
 /** `d` voted for, `x` voted against, `t` tagged, `r` removed a tag, `a` edited */
 export type ActivityAction = "d" | "x" | "t" | "r" | "a";
 
+/**
+ * Which of a user's three kinds of song to keep. Every song is in exactly one: in their
+ * favorites, in their blocked list, or in neither (unmarked).
+ */
 export interface UserLists {
   user: string;
-  favorites: FavoritesChoice;
-  blocked: BlockedChoice;
+  favorites: boolean;
+  unmarked: boolean;
+  blocked: boolean;
 }
 
 export interface ActivityRow {
@@ -56,27 +58,63 @@ export function newRow(user: string, init?: Partial<Omit<ActivityRow, "key">>): 
   return { key: nextKey, include: true, user, action: "d", dances: [], ...init };
 }
 
+const listsKey = (lists: Pick<UserLists, "favorites" | "unmarked" | "blocked">): string =>
+  `${lists.favorites ? "F" : ""}${lists.unmarked ? "U" : ""}${lists.blocked ? "B" : ""}`;
+
 /**
- * The list clauses of a cell, read for the first list clause's user. With no list clauses at
- * all, a signed-in user (defaultUser) gets the site default, hiding their blocked list, and
- * only when the cell is otherwise empty too: a cell with activity clauses and no `-me|h` said
- * "show my blocked list" before this form split it up.
+ * The list clauses for each set of kinds kept, as `parts` for UserQuery.fromParts. Favorites and
+ * blocked without unmarked, and nothing at all, have no entry: clauses are ANDed, so neither can
+ * be written.
+ */
+const listParts: Record<string, string[]> = {
+  FUB: [],
+  FU: ["XH"],
+  U: ["XL", "XH"],
+  F: ["IL"],
+  B: ["IH"],
+  UB: ["XL"],
+};
+
+/** Whether the kinds kept can be written as list clauses */
+export function listsExpressible(lists: UserLists): boolean {
+  return listsKey(lists) in listParts;
+}
+
+/**
+ * The list clauses of a cell, read for the first list clause's user. Each clause narrows the
+ * three kinds: `+l` keeps only favorites, `-l` drops them, and likewise `h` for blocked. A cell
+ * that narrows to nothing (`+l;+h`) reads as the site default. With no list clauses at all, a
+ * signed-in user (defaultUser) gets the site default, hiding their blocked list, and only when
+ * the cell is otherwise empty too: a cell with activity clauses and no `-me|h` said "show my
+ * blocked list" before this form split it up.
  */
 export function listsFromFilter(filter: UserFilter, defaultUser?: string): UserLists {
   const lists = filter.clauses.filter((c) => c.isList);
   const user = lists[0]?.userName || defaultUser || "";
-  const mine = lists.filter((c) => c.userName === user);
-  const like = mine.find((c) => c.like);
-  const hate = mine.find((c) => c.hate);
-  const favorites: FavoritesChoice = like ? (like.include ? "only" : "not") : "any";
-  const blocked: BlockedChoice = hate
-    ? hate.include
-      ? "only"
-      : "hide"
-    : filter.isEmpty && !!defaultUser
-      ? "hide"
-      : "show";
-  return { user, favorites, blocked };
+  const all = { favorites: true, unmarked: true, blocked: true };
+  const siteDefault = { favorites: true, unmarked: true, blocked: false };
+  if (lists.length === 0) {
+    return { user, ...(filter.isEmpty && !!defaultUser ? siteDefault : all) };
+  }
+  const kept = lists
+    .filter((c) => c.userName === user)
+    .reduce((k, c) => {
+      const only = c.like
+        ? { favorites: true, unmarked: false, blocked: false }
+        : { favorites: false, unmarked: false, blocked: true };
+      return c.include
+        ? {
+            favorites: k.favorites && only.favorites,
+            unmarked: false,
+            blocked: k.blocked && only.blocked,
+          }
+        : {
+            favorites: k.favorites && !only.favorites,
+            unmarked: k.unmarked,
+            blocked: k.blocked && !only.blocked,
+          };
+    }, all);
+  return { user, ...(listsKey(kept) ? kept : siteDefault) };
 }
 
 /**
@@ -99,20 +137,11 @@ export function rowsFromFilter(filter: UserFilter, filterDances: string[]): Acti
     });
 }
 
+/** The list clauses, or none when there's no user or the kinds kept can't be written */
 function listClauses(lists: UserLists): UserQuery[] {
   const user = lists.user.trim();
-  if (!user) {
-    return [];
-  }
-  const favorites =
-    lists.favorites === "any"
-      ? []
-      : [UserQuery.fromParts(lists.favorites === "only" ? "IL" : "XL", user)];
-  const blocked =
-    lists.blocked === "show"
-      ? []
-      : [UserQuery.fromParts(lists.blocked === "only" ? "IH" : "XH", user)];
-  return [...favorites, ...blocked];
+  const parts = listParts[listsKey(lists)];
+  return user && parts ? parts.map((p) => UserQuery.fromParts(p, user)) : [];
 }
 
 /** A row's clause, or undefined when the row isn't complete enough to mean anything */
