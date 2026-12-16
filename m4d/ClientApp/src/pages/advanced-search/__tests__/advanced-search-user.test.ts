@@ -135,6 +135,19 @@ describe("Advanced Search by user", () => {
     expect(lastFilter(replaceSpy).user).toBe("-me|h");
   });
 
+  test("puts me back in the lists and in a row with the Me buttons", async () => {
+    openWith("+charlie|l;+user1|a");
+    const wrapper = loadTestPage(App);
+    expect(wrapper.find("#user-me").attributes("disabled")).toBeUndefined();
+
+    await wrapper.find("#user-me").trigger("click");
+    await wrapper.find(".activity-me").trigger("click");
+
+    expect(lastFilter(replaceSpy).user).toBe("+me|l;+me|a");
+    expect(wrapper.find("#user-me").attributes("disabled")).toBeDefined();
+    expect(wrapper.find(".activity-me").attributes("disabled")).toBeDefined();
+  });
+
   test("turns a legacy vote clause into a row with the filter's dances", () => {
     openWith("+me|d", "SLS,RMB");
     const wrapper = loadTestPage(App);
@@ -182,6 +195,7 @@ describe("Advanced Search by user", () => {
 
     expect(wrapper.find("#activity-sign-in").exists()).toBe(true);
     expect(wrapper.find("#add-activity").exists()).toBe(false);
+    expect(wrapper.find("#user-me").exists()).toBe(false);
     expect(lastFilter(replaceSpy).user).toBe("+user1|a");
   });
 });

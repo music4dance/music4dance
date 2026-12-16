@@ -289,6 +289,10 @@ function rowUserDisplay(user: string): string {
   return new UserQuery(`+${user}|a`).isAnonymous ? "Anonymous" : user;
 }
 
+function isMe(user: string): boolean {
+  return user.trim().toLowerCase() === "me";
+}
+
 function isVoteRow(row: ActivityRow): boolean {
   return row.action === "d" || row.action === "x";
 }
@@ -626,16 +630,28 @@ const resultsLink = computed(
           </BFormGroup>
         </BFormGroup>
 
-        <BFormGroup id="user-group" label="By User:">
+        <BFormGroup id="user-group" class="mb-3" label="By User:">
           <div style="border: 1px solid #ced4da; border-radius: 0.25rem" class="p-3">
-            <BFormGroup id="lists-group" label="Include songs that are:" label-for="user">
-              <div class="d-flex flex-wrap gap-3 align-items-center">
-                <BFormInput
-                  id="user"
-                  v-model="userLists.user"
-                  placeholder="UserName or me"
-                  style="width: 10rem"
-                />
+            <BFormGroup
+              id="lists-group"
+              class="mb-4"
+              label="Include songs that are:"
+              label-for="user"
+            >
+              <BInputGroup style="max-width: 16rem">
+                <BFormInput id="user" v-model="userLists.user" placeholder="UserName or me" />
+                <BButton
+                  v-if="defaultUser"
+                  id="user-me"
+                  variant="outline-secondary"
+                  :disabled="isMe(userLists.user)"
+                  title="Search your own lists"
+                  @click="userLists.user = defaultUser"
+                >
+                  Me
+                </BButton>
+              </BInputGroup>
+              <div class="d-flex flex-wrap column-gap-4 mt-2">
                 <BFormCheckbox
                   id="lists-favorites"
                   v-model="userLists.favorites"
@@ -678,14 +694,23 @@ const resultsLink = computed(
                       size="sm"
                       style="width: auto"
                     />
-                    <BFormInput
-                      class="activity-user"
-                      :model-value="rowUserDisplay(row.user)"
-                      placeholder="UserName or me"
-                      size="sm"
-                      style="width: 9rem"
-                      @update:model-value="(v) => (row.user = String(v ?? ''))"
-                    />
+                    <BInputGroup size="sm" style="width: 13rem">
+                      <BFormInput
+                        class="activity-user"
+                        :model-value="rowUserDisplay(row.user)"
+                        placeholder="UserName or me"
+                        @update:model-value="(v) => (row.user = String(v ?? ''))"
+                      />
+                      <BButton
+                        class="activity-me"
+                        variant="outline-secondary"
+                        :disabled="isMe(row.user)"
+                        title="Search your own activity"
+                        @click="row.user = 'me'"
+                      >
+                        Me
+                      </BButton>
+                    </BInputGroup>
                     <BFormSelect
                       v-model="row.action"
                       class="activity-action"

@@ -349,7 +349,9 @@ Notable details for anyone adding a new advanced-search field:
     without premium sees a "Premium content" note once they have one, and the server enforces the
     limit. Anonymous visitors get a sign-in link in place of the rows (a loaded cell is kept). A
     legacy vote clause with no argument loads as a row with the filter's dances filled in.
-  An incomplete row (no user, or a tag row without a tag) writes nothing.
+  An incomplete row (no user, or a tag row without a tag) writes nothing. For a signed-in user,
+  every user box has a **Me** button that puts `me` back. The default is the only other place
+  the special name shows up, so the button gives a user who typed over it a way back.
 - The `showDiagnostics` query param (`?showDiagnostics=1`) reveals a raw dump of every ref plus
   `songFilter` and `songFilter.query`, useful for debugging a filter that isn't matching what the
   form shows.
