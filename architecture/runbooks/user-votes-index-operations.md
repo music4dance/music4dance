@@ -1,7 +1,7 @@
 # UserVotes Index Operations
 
 **Type:** Runbook
-**Status:** Current. The field is in code; the production rollout (steps 2 to 6) hasn't been run.
+**Status:** Current. The field is in code; the production rollout (steps 1 to 5 below) hasn't been run.
 **Last verified:** 2026-12-15
 **Code:** `m4dModels/SongIndex.cs` (`BuildIndexFields`, `DocumentFromSong`, `GetCapabilitiesAsync`),
 `m4dModels/IndexCapabilities.cs`, `m4dModels/UserFilter.cs` (`GetODataFilter`),
