@@ -418,7 +418,7 @@ disables `IncludeTotalCount` for the duration (Azure would otherwise compute a t
 page request unnecessarily).
 
 See [song-search-service.md](../search/song-search-service.md) for a description of the shared `FilteredSearchService`/`StreamAll`
-pattern used by `VoteSearch` and `EditedBySearch`, and of `SongSearch.Search()` more generally.
+pattern used by `PredicateSearch` and `EditedBySearch`, and of `SongSearch.Search()` more generally.
 
 ---
 

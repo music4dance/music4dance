@@ -1586,8 +1586,14 @@ public class SongIndex
     #endregion
 
     #region Search
+    /// <summary>
+    /// One page of the songs matching <paramref name="filter"/>, whose user clauses OData has to
+    /// decide (<see cref="AzureParmsFromFilter"/>): SongSearch sends a filter that needs a
+    /// predicate to FilteredSearchService instead, unless this index doesn't apply OData.
+    /// </summary>
     public virtual async Task<SearchResults> Search(
-    SongFilter filter, int? pageSize = null, CruftFilter cruft = CruftFilter.NoCruft)
+        SongFilter filter, int? pageSize = null, CruftFilter cruft = CruftFilter.NoCruft,
+        IndexCapabilities read = null)
     {
         if (filter.CruftFilter != CruftFilter.NoCruft)
         {
@@ -1595,7 +1601,7 @@ public class SongIndex
         }
 
         return await Search(
-            filter.AzureSearchText, AzureParmsFromFilter(filter, pageSize), cruft);
+            filter.AzureSearchText, AzureParmsFromFilter(filter, pageSize, read), cruft);
     }
 
     public virtual async Task<SearchResults> Search(
@@ -2173,7 +2179,16 @@ public class SongIndex
     #endregion
 
     #region Filters
-    public SearchOptions AzureParmsFromFilter(SongFilter filter, int? pageSize = null)
+    /// <summary>
+    /// The filter as Azure search options. <paramref name="read"/> says which optional fields the
+    /// user filter can read (null: none). When the filter has user clauses OData can't decide
+    /// (<see cref="SongFilter.NeedsPredicate"/>), the options only narrow the search to a
+    /// superset, and the caller has to apply <see cref="SongFilter.PostPredicate"/> itself and say
+    /// so with <paramref name="appliesPredicate"/>; a debug build throws for one that doesn't,
+    /// since it would silently return songs the filter should have dropped.
+    /// </summary>
+    public SearchOptions AzureParmsFromFilter(SongFilter filter, int? pageSize = null,
+        IndexCapabilities read = null, bool appliesPredicate = false)
     {
         pageSize ??= 25;
 
@@ -2182,8 +2197,13 @@ public class SongIndex
             return new RawSearch(filter).GetAzureSearchParams(pageSize);
         }
 
+        if (!appliesPredicate && filter.NeedsPredicate(read))
+        {
+            ReportUnappliedPredicate(filter);
+        }
+
         var order = filter.ODataSort;
-        var odataFilter = filter.GetOdataFilter(DanceMusicService);
+        var odataFilter = filter.GetOdataFilter(DanceMusicService, read);
 
         var useLucene = filter.KeywordQuery.IsLucene;
         var ret = new SearchOptions
@@ -2197,6 +2217,17 @@ public class SongIndex
         };
         ret.OrderBy.AddRange(order);
         return ret;
+    }
+
+    private static void ReportUnappliedPredicate(SongFilter filter)
+    {
+        var message = $"A filter whose user clauses need an in-memory test was flattened by a " +
+            $"caller that doesn't apply it: {filter}";
+#if DEBUG
+        throw new InvalidOperationException(message);
+#else
+        Trace.WriteLine(message);
+#endif
     }
 
     public static SearchOptions AddCruftInfo(SearchOptions parameters, CruftFilter cruft)

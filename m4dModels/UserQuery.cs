@@ -1,18 +1,29 @@
 ﻿using System.Text;
 
+using DanceLibrary;
+
 namespace m4dModels;
 
-// normalize to (+|-)UserName\|[l|h]
+/// <summary>
+/// One clause of a filter's User cell: <c>(+|-){user}|{modifier}[:{argument}]</c>. The user and
+/// modifier are lowercased; the argument is kept as written, with <c>;</c> and <c>\</c> escaped by
+/// a backslash in <see cref="Query"/> (the cell separates clauses with <c>;</c>, see
+/// <see cref="UserFilter"/>). Modifiers: <c>l</c> favorites, <c>h</c> blocked, <c>a</c> touched the
+/// song, <c>d</c>/<c>x</c> voted for/against (argument: dance ids, comma-separated; none means the
+/// filter's own dances), <c>t</c> holds a tag and <c>r</c> removed a tag (argument: one tag).
+/// See architecture/plans/user-activity-search.md.
+/// </summary>
 public class UserQuery
 {
     public const string IdentityUser = "me";
+    public const char ArgumentSeparator = ':';
 
     public UserQuery(string query = null)
     {
         Query = Normalize(query);
     }
 
-    public UserQuery(string userName, bool include, char? modifier)
+    public UserQuery(string userName, bool include, char? modifier, string argument = null)
     {
         var qs = Normalize(userName);
         if (!string.IsNullOrEmpty(qs) && !string.IsNullOrWhiteSpace(qs) && qs != "null")
@@ -24,7 +35,11 @@ public class UserQuery
 
             if (modifier.HasValue)
             {
-                qs += modifier;
+                qs += char.ToLowerInvariant(modifier.Value);
+                if (!string.IsNullOrEmpty(argument))
+                {
+                    qs += ArgumentSeparator + EscapeArgument(argument);
+                }
             }
         }
 
@@ -37,7 +52,7 @@ public class UserQuery
     }
 
     public UserQuery(UserQuery query, string userName)
-        : this(userName, query.IsInclude, query.Modifier)
+        : this(userName, query.IsInclude, query.Modifier, query.Argument)
     {
     }
 
@@ -51,11 +66,52 @@ public class UserQuery
     public bool HasOpinion => !IsEmpty && IsLike || IsHate || IsAny;
     public bool IsLike => Modifier == 'l';
     public bool IsHate => Modifier == 'h';
-    public bool IsAny => Modifier == 'a' || IsVoted;
+    public bool IsAny => Modifier == 'a' || IsVoted || IsTagClause;
     public bool IsUpVoted => Modifier == 'd';
     public bool IsDownVoted => Modifier == 'x';
     public bool IsVoted => IsDownVoted || IsUpVoted;
+
+    /// <summary>The user holds the tag in <see cref="Argument"/> (<c>t</c>)</summary>
+    public bool IsTagged => Modifier == 't';
+
+    /// <summary>The user's last action on the tag in <see cref="Argument"/> removed it (<c>r</c>)</summary>
+    public bool IsUntagged => Modifier == 'r';
+
+    public bool IsTagClause => IsTagged || IsUntagged;
+
+    /// <summary>Favorites or blocked: a list clause, not an activity clause</summary>
+    public bool IsList => IsLike || IsHate;
+
     public string UserName => IsEmpty ? null : Query[1..Query.IndexOf('|')];
+
+    /// <summary>The argument after the modifier, unescaped; null when there is none</summary>
+    public string Argument
+    {
+        get
+        {
+            if (IsEmpty)
+            {
+                return null;
+            }
+
+            var bar = Query.IndexOf('|');
+            var colon = Query.IndexOf(ArgumentSeparator, bar + 1);
+            return colon < 0 || colon == Query.Length - 1
+                ? null
+                : UnescapeArgument(Query[(colon + 1)..]);
+        }
+    }
+
+    /// <summary>
+    /// The dances a vote clause names in its argument, groups kept as groups; empty when it has
+    /// no argument (it then takes the filter's dances) or isn't a vote clause.
+    /// </summary>
+    public IReadOnlyList<DanceObject> ArgumentDances =>
+        !IsVoted || string.IsNullOrWhiteSpace(Argument)
+            ? []
+            : [.. Argument.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(id => Dances.Instance.DanceFromId(id.ToUpperInvariant()))
+                .Where(d => d != null)];
 
     public bool IsIdentity =>
         string.Equals(IdentityUser, UserName, StringComparison.OrdinalIgnoreCase);
@@ -84,12 +140,20 @@ public class UserQuery
                 'h' => $"{i} marked DON'T LIKE",
                 'd' => $"{i} voted FOR",
                 'x' => $"{i} voted AGAINST",
+                't' => $"{i} tagged {Argument}",
+                'r' => $"{i} removed the tag {Argument}",
                 _ => $"{i} tagged",
             };
             return $"{start} songs {end}";
         }
     }
 
+    /// <summary>
+    /// The clause as OData on the Users field: exact for <c>l</c>, <c>h</c> and <c>a</c>. For any
+    /// other include clause it is "the user touched the song", which a vote or tag clause implies
+    /// (the push-down, see <see cref="UserFilter"/>). Null for an empty or unresolved (<c>me</c>)
+    /// clause.
+    /// </summary>
     public string ODataFilter
     {
         get
@@ -134,12 +198,20 @@ public class UserQuery
             return string.Empty;
         }
 
-        if (string.Equals(query, "null", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(query.Trim(), "null", StringComparison.OrdinalIgnoreCase))
         {
             return "null";
         }
 
-        query = query.Trim().ToLower();
+        query = query.Trim();
+
+        // The user and modifier are lowercased; an argument keeps its case
+        var bar = query.IndexOf('|');
+        var colon = bar < 0 ? -1 : query.IndexOf(ArgumentSeparator, bar + 1);
+        query = colon < 0
+            ? query.ToLowerInvariant()
+            : query[..colon].ToLowerInvariant() + query[colon..];
+
         if (query[0] is not '+' and not '-')
         {
             query = "+" + query;
@@ -153,6 +225,35 @@ public class UserQuery
         return query;
     }
 
+    /// <summary>
+    /// Escapes <c>\</c> and <c>;</c> so an argument can't end its clause. A trailing backslash is
+    /// dropped: escaped, it would end the cell in <c>\</c>, which the filter's own <c>\-</c> escape
+    /// would join to the next cell.
+    /// </summary>
+    public static string EscapeArgument(string argument) =>
+        argument?.TrimEnd('\\').Replace(@"\", @"\\").Replace(";", @"\;");
+
+    public static string UnescapeArgument(string argument)
+    {
+        if (string.IsNullOrEmpty(argument) || !argument.Contains('\\'))
+        {
+            return argument;
+        }
+
+        var sb = new StringBuilder(argument.Length);
+        for (var i = 0; i < argument.Length; i++)
+        {
+            if (argument[i] == '\\' && i + 1 < argument.Length)
+            {
+                i += 1;
+            }
+
+            _ = sb.Append(argument[i]);
+        }
+
+        return sb.ToString();
+    }
+
     private static string MakeOneOdata(string userName, string inc, string cmp, bool? like)
     {
         var vote = string.Empty;
@@ -161,18 +262,24 @@ public class UserQuery
             vote = like.Value ? "|l" : "|h";
         }
 
-        return $"Users/{inc}(t: t {cmp} '{userName}{vote}')";
+        return $"Users/{inc}(t: t {cmp} '{userName.Replace("'", "''")}{vote}')";
     }
 
-    private char? Modifier
+    public char? Modifier
     {
         get
         {
-            var length = Query.Length;
-            return (length > 2 && Query[length - 2] == '|') ? char.ToLower(Query[length - 1]) : null;
+            if (IsEmpty)
+            {
+                return null;
+            }
+
+            var bar = Query.IndexOf('|');
+            var colon = Query.IndexOf(ArgumentSeparator, bar + 1);
+            var end = colon < 0 ? Query.Length : colon;
+            return end - bar == 2 ? char.ToLowerInvariant(Query[bar + 1]) : null;
         }
     }
-
 
     public string Description(bool trivial = false)
     {
@@ -193,12 +300,19 @@ public class UserQuery
 
         var ret = new StringBuilder(start);
 
+        var dances = ArgumentDances;
+        var danceNames = dances.Count == 0
+            ? string.Empty
+            : " " + string.Join(" or ", dances.Select(d => d.Name));
+
         _ = Modifier switch
         {
             'l' => ret.Append(" liked"),
-            'h' => ret.Append(" liked"),
-            'd' => ret.Append(" voted for"),
-            'x' => ret.Append(" voted against"),
+            'h' => ret.Append(" blocked"),
+            'd' => ret.Append(" voted for" + danceNames),
+            'x' => ret.Append(" voted against" + danceNames),
+            't' => ret.Append($" tagged {TagLabel}"),
+            'r' => ret.Append($" with the tag {TagLabel} removed"),
             _ => ret.Append(" edited"),
         };
         _ = ret.Append(" by ");
@@ -206,6 +320,21 @@ public class UserQuery
         _ = ret.Append(UserName);
 
         return ret.ToString();
+    }
+
+    private string TagLabel
+    {
+        get
+        {
+            var argument = Argument;
+            if (string.IsNullOrWhiteSpace(argument))
+            {
+                return string.Empty;
+            }
+
+            var colon = argument.IndexOf(':');
+            return colon < 0 ? argument : argument[..colon];
+        }
     }
 
     public override string ToString()

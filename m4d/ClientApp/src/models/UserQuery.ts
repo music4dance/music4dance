@@ -1,3 +1,12 @@
+import { safeDanceDatabase } from "@/helpers/DanceEnvironmentManager";
+
+/**
+ * One clause of a filter's user cell: `(+|-){user}|{modifier}[:{argument}]`. The user and
+ * modifier are lowercased; the argument keeps its case, with `;` and `\` escaped by a backslash
+ * (the cell separates clauses with `;`, see UserFilter). Modifiers: `l` favorites, `h` blocked,
+ * `a` touched, `d`/`x` voted for/against (argument: dance ids), `t` holds a tag and `r` removed
+ * a tag (argument: one tag). See architecture/plans/user-activity-search.md.
+ */
 export class UserQuery {
   namePseudo = "|p";
   queryPseudo = "[p]";
@@ -24,7 +33,19 @@ export class UserQuery {
     "artist-bot",
   ]);
 
-  public static fromParts(parts?: string, user?: string): UserQuery {
+  /**
+   * Escapes `\` and `;`. A trailing backslash is dropped: escaped, it would end the cell in `\`,
+   * which the filter's own `\-` escape would join to the next cell.
+   */
+  public static escapeArgument(argument: string): string {
+    return argument.replace(/\\+$/, "").replace(/\\/g, "\\\\").replace(/;/g, "\\;");
+  }
+
+  public static unescapeArgument(argument: string): string {
+    return argument.replace(/\\(.)/g, "$1");
+  }
+
+  public static fromParts(parts?: string, user?: string, argument?: string): UserQuery {
     if (!parts || parts === "NT") {
       return new UserQuery("");
     }
@@ -59,11 +80,20 @@ export class UserQuery {
       case "X":
         suffix = "x";
         break;
+      case "G":
+        suffix = "t";
+        break;
+      case "R":
+        suffix = "r";
+        break;
       default:
-        throw new Error('2nd character of parts must be one of "L", "H", or "T"');
+        throw new Error(
+          '2nd character of parts must be one of "L", "H", "T", "D", "X", "G" or "R"',
+        );
     }
 
-    return new UserQuery(`${prefix}${user ?? "me"}|${suffix}`);
+    const arg = argument ? `:${UserQuery.escapeArgument(argument)}` : "";
+    return new UserQuery(`${prefix}${user ?? "me"}|${suffix}${arg}`);
   }
 
   private data: string;
@@ -94,6 +124,36 @@ export class UserQuery {
 
   public get tag(): boolean {
     return this.parts[1] === "T";
+  }
+
+  /** The modifier after the user, lowercased; empty when there is none */
+  public get modifier(): string {
+    const bar = this.data.indexOf("|");
+    if (bar === -1) {
+      return "";
+    }
+    const colon = this.data.indexOf(":", bar + 1);
+    return this.data.substring(bar + 1, colon === -1 ? undefined : colon);
+  }
+
+  /** The argument after the modifier, unescaped; undefined when there is none */
+  public get argument(): string | undefined {
+    const bar = this.data.indexOf("|");
+    const colon = bar === -1 ? -1 : this.data.indexOf(":", bar + 1);
+    if (colon === -1 || colon === this.data.length - 1) {
+      return undefined;
+    }
+    return UserQuery.unescapeArgument(this.data.substring(colon + 1));
+  }
+
+  /** Holds a tag (`t`) or removed it (`r`) */
+  public get isTagClause(): boolean {
+    return this.modifier === "t" || this.modifier === "r";
+  }
+
+  /** Favorites or blocked: a list clause rather than an activity clause */
+  public get isList(): boolean {
+    return this.like || this.hate;
   }
 
   public get userName(): string {
@@ -155,6 +215,8 @@ export class UserQuery {
     let like = "";
     const user = this.displayName;
     const my = user === "me" ? "my" : user + "'s";
+    const dances = this.argumentDanceNames;
+    const tag = this.argument?.split(":")[0] ?? "";
     switch (this.parts[1]) {
       case "L":
         like = `in ${my} favorites`;
@@ -166,14 +228,41 @@ export class UserQuery {
         like = `edited by ${user}`;
         break;
       case "D":
-        like = `voted for by ${user}`;
+        like = `voted for${dances} by ${user}`;
         break;
       case "X":
-        like = `voted against by ${user}`;
+        like = `voted against${dances} by ${user}`;
+        break;
+      case "G":
+        like = `tagged ${tag} by ${user}`;
+        break;
+      case "R":
+        like = `with the tag ${tag} removed by ${user}`;
         break;
     }
 
     return `${include} songs ${like}`;
+  }
+
+  private get argumentDanceNames(): string {
+    const argument = this.argument;
+    if (!argument || (this.modifier !== "d" && this.modifier !== "x")) {
+      return "";
+    }
+    const name = (id: string): string => {
+      try {
+        return safeDanceDatabase().fromId(id.toUpperCase())?.name ?? id;
+      } catch {
+        // No dance data on the page: the id is all there is
+        return id;
+      }
+    };
+    const names = argument
+      .split(",")
+      .map((id) => id.trim())
+      .filter((id) => !!id)
+      .map(name);
+    return names.length ? ` ${names.join(" or ")}` : "";
   }
 
   public get parts(): string {
@@ -183,9 +272,8 @@ export class UserQuery {
 
     let ret = this.data[0] === "-" ? "X" : "I";
 
-    const parts = this.data.split("|");
-    if (parts.length > 1) {
-      switch (parts[1]) {
+    if (this.data.indexOf("|") !== -1) {
+      switch (this.modifier) {
         case "l":
           ret += "L";
           break;
@@ -197,6 +285,12 @@ export class UserQuery {
           break;
         case "x":
           ret += "X";
+          break;
+        case "t":
+          ret += "G";
+          break;
+        case "r":
+          ret += "R";
           break;
         default:
           ret += "T";
@@ -212,13 +306,21 @@ export class UserQuery {
     if (!query) {
       return "";
     }
-    query = query.trim().toLowerCase();
+    query = query.trim();
     if (!query) {
       return "";
     }
-    if (query === "null") {
-      return query;
+    if (query.toLowerCase() === "null") {
+      return "null";
     }
+
+    // The user and modifier are lowercased; an argument keeps its case
+    const bar = query.indexOf("|");
+    const colon = bar === -1 ? -1 : query.indexOf(":", bar + 1);
+    query =
+      colon === -1
+        ? query.toLowerCase()
+        : query.substring(0, colon).toLowerCase() + query.substring(colon);
 
     if (query.toLowerCase().endsWith(this.namePseudo)) {
       query = query.substring(0, query.length - this.namePseudo.length) + this.queryPseudo;

@@ -4,7 +4,8 @@ import { DanceQueryBase } from "./DanceQueryBase";
 import { PurchaseInfo } from "./Purchase";
 import { RawDanceQuery } from "./RawDanceQuery";
 import { SongSort, SortOrder } from "./SongSort";
-import { UserQuery } from "./UserQuery";
+import { UserFilter } from "./UserFilter";
+import type { UserQuery } from "./UserQuery";
 import { KeywordQuery } from "./KeywordQuery";
 import { TagQuery } from "./TagQuery";
 
@@ -189,8 +190,14 @@ export class SongFilter {
     return this.isRaw ? new RawDanceQuery(this.dances, this.tags) : new DanceQuery(this.dances);
   }
 
+  /** Every clause of the user cell */
+  public get userFilter(): UserFilter {
+    return new UserFilter(this.user);
+  }
+
+  /** The first clause of the user cell, for callers that only make sense for one user */
   public get userQuery(): UserQuery {
-    return new UserQuery(this.user);
+    return this.userFilter.first;
   }
 
   public get sort(): SongSort {
@@ -244,7 +251,7 @@ export class SongFilter {
       ]) &&
       !this.keywordQuery.isLucene &&
       this.danceQuery.isSimple &&
-      this.userQuery.isDefault(user) &&
+      this.userFilter.isDefault(user) &&
       !this.sortOrder?.startsWith(SortOrder.Comments)
     );
   }
@@ -263,7 +270,7 @@ export class SongFilter {
           `${this.describePart(this.tagQuery.description)}` +
           `${this.describePart(this.describeTempo)}` +
           `${this.describePart(this.describeLength)}` +
-          `${this.describePart(this.userQuery.description)}` +
+          `${this.describePart(this.userFilter.description)}` +
           `${this.describePart(this.describeComments)}` +
           `${this.describePart(this.describeSort)}.` +
           this.describeScopeDance;
@@ -396,7 +403,7 @@ export class SongFilter {
   }
 
   private isDefaultUser(user?: string): boolean {
-    return this.userQuery.isDefault(user);
+    return this.userFilter.isDefault(user);
   }
 
   /**

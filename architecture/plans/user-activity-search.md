@@ -3,9 +3,12 @@
 **Type:** Plan
 **Status:** Partially implemented. PR A (`SongListCache`, `FilteredSearchService`, vote searches
 on it) is done. PR B (`IndexCapabilities`, the `UserVotes` field, coverage on the Search Index page)
-is in code; its production rollout (steps 2–5 below) is pending. C and D are proposed.
-**Last verified:** 2026-12-13
-**Code:** `m4d/Services/SongSearch.cs` (`VoteSearch`, `EditedBySearch`, `PostSearch`),
+is done; its production rollout (steps 2–5 below) is pending. PR C (`UserFilter`, `t` and `r`,
+`UserActivity.Replay`, the planner, the call-site audit, the `UserVotesFilter` flag) is in code.
+D is proposed.
+**Last verified:** 2026-12-14
+**Code:** `m4d/Services/SongSearch.cs` (`Search`, `PredicateSearch`, `EditedBySearch`),
+`m4dModels/UserFilter.cs`, `m4dModels/UserActivity.cs`, `m4d/ClientApp/src/models/UserFilter.ts`,
 `m4d/Services/RankedSearchService.cs`, `m4dModels/UserQuery.cs`, `m4dModels/SongFilter.cs`,
 `m4dModels/SongIndex.cs` (`BuildIndexFields`, `DocumentFromSong`, `AddMissingIndexFields`,
 `StreamAll`), `m4dModels/CustomSearch.cs` (`Taggers`), `m4d/Utilities/UserMapper.cs`,
@@ -202,7 +205,7 @@ clauses past those (and logs it). The UI doesn't offer more.
   `IsEmpty`, and per-clause anonymize and deanonymize.
 - **`UserQuery`** stays the single clause and gains `Argument`, `IsTagged` (`t`) and `IsUntagged`
   (`r`). On the client, `parts` maps any unknown modifier to `"T"`, which is what `a` reads as:
-  `t` needs its own code there before anything writes it.
+  `t` needs its own code there before anything writes it. As built, `t` is `"G"` and `r` is `"R"`.
 - **`SongFilter.UserFilter`** returns every clause. `SongFilter.UserQuery` keeps returning one
   clause (the first) for the callers below that only make sense for a single user.
 
@@ -210,7 +213,9 @@ clauses past those (and logs it). The UI doesn't offer more.
 
 `UserActivity.Replay(song, tagManager)` walks the song's history once, the way
 `CustomSearch.Taggers` does, and yields per user: the tags held (song-level and any dance-level
-`Tag+`, resolved to primaries), the tags removed, and the net vote per dance. `DeleteTag` removes a
+`Tag+`, resolved to primaries) and the tags removed. As built, a tag counts where the index has
+its class (Music on the song, Style on a dance, the rest on either), so the push-down stays a
+superset; votes aren't part of the replay, since `d` and `x` read `NormalizedUserDanceRating`. `DeleteTag` removes a
 tag from everyone's held set without counting as anyone's removal. `CustomSearch.Taggers` then
 becomes a thin caller of the same replay, so the rank key and the filter agree on what "tagged"
 means. `d` and `x` keep using `NormalizedUserDanceRating`'s sum, so this doesn't change which songs
@@ -401,7 +406,8 @@ When D ships, fold the design into [song-filter](../search/song-filter.md) (the 
   user's edit.
 - **A missed call site** returns the push-down superset without error. The audit table above is
   the checklist, and PR C adds a debug assertion in `AzureParmsFromFilter` when a filter with a
-  predicate is flattened by a caller that hasn't said it applies the predicate.
+  predicate is flattened by a caller that hasn't said it applies the predicate. As built it throws
+  in a debug build and logs in a release build; callers say so with `appliesPredicate: true`.
 
 ## Decisions
 

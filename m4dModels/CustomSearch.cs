@@ -138,79 +138,15 @@ public sealed class CustomSearch
     /// order they first tagged the song. For the admin ranked search page.
     /// </summary>
     public IReadOnlyList<(string User, IReadOnlyList<string> Tags)> Taggers(Song song,
-        TagManager tagManager = null)
-    {
-        var byUser = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
-        string user = null;
-        foreach (var prop in song.SongProperties)
-        {
-            switch (prop.BaseName)
-            {
-                case Song.UserField:
-                case Song.UserProxy:
-                    user = new ModifiedRecord(prop.Value).UserName;
-                    break;
-                case Song.AddedTags:
-                case Song.RemovedTags:
-                    if (prop.DanceQualifier != null || string.IsNullOrEmpty(user))
-                    {
-                        break;
-                    }
-
-                    var matching = Matching(new TagList(prop.Value).Tags, tagManager);
-                    if (matching.Count == 0)
-                    {
-                        break;
-                    }
-
-                    if (!byUser.TryGetValue(user, out var tags))
-                    {
-                        tags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                        byUser[user] = tags;
-                    }
-
-                    if (prop.BaseName == Song.AddedTags)
-                    {
-                        tags.UnionWith(matching);
-                    }
-                    else
-                    {
-                        tags.ExceptWith(matching);
-                    }
-                    break;
-                case Song.DeleteTagLabel:
-                    // TagCount throws for a value with no parts or more than three
-                    var parts = prop.Value?.Split(':', StringSplitOptions.RemoveEmptyEntries);
-                    if (prop.DanceQualifier != null || parts is not { Length: >= 1 and <= 3 })
-                    {
-                        break;
-                    }
-
-                    var deleted = Matching([new TagCount(prop.Value).Value], tagManager);
-                    foreach (var set in byUser.Values)
-                    {
-                        set.ExceptWith(deleted);
-                    }
-                    break;
-            }
-        }
-
-        return [.. byUser
-            .Where(u => u.Value.Count > 0)
-            .Select(u => (u.Key, (IReadOnlyList<string>)[.. u.Value.Order(StringComparer.OrdinalIgnoreCase)]))];
-    }
-
-    private List<string> Matching(IEnumerable<string> tags, TagManager tagManager) =>
-        [.. tags
-            .Where(t => !string.IsNullOrWhiteSpace(t))
-            .Select(t => Primary(t, tagManager))
-            .Where(_tagSet.Contains)];
-
-    private static string Primary(string tag, TagManager tagManager)
-    {
-        var normalized = TagList.NormalizeTag(tag);
-        return tagManager?.TagMap.GetValueOrDefault(normalized)?.GetPrimary().Key ?? normalized;
-    }
+        TagManager tagManager = null) =>
+        [.. UserActivity.Replay(song, tagManager).Users
+            .Select(u => (
+                u.User,
+                Tags: u.SongTags.Where(_tagSet.Contains).Order(StringComparer.OrdinalIgnoreCase).ToList(),
+                First: Tags.Select(t => u.FirstSongAction(t)).Where(f => f.HasValue).DefaultIfEmpty().Min()))
+            .Where(u => u.Tags.Count > 0)
+            .OrderBy(u => u.First)
+            .Select(u => (u.User, (IReadOnlyList<string>)u.Tags))];
 
     private string BuildFilter()
     {

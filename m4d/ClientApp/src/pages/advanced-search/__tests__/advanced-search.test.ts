@@ -347,6 +347,25 @@ describe("AdvancedSearch.vue", () => {
       replaceSpy.mockRestore();
     });
 
+    test("keeps a user cell the form can't edit (several clauses, a tag) as it is", () => {
+      const source = new SongFilter();
+      source.action = "advanced";
+      source.user = "+me|t:Holiday:Other;-me|l";
+      Object.defineProperty(window, "location", {
+        configurable: true,
+        enumerable: true,
+        value: new URL(
+          `https://localhost:5001/song/advancedsearchform?filter=${source.encodedQuery}`,
+        ),
+      });
+      const replaceSpy = vi.spyOn(window.history, "replaceState");
+
+      loadTestPage(App);
+
+      expect(replacedFilter(replaceSpy).user).toBe("-me|l;+me|t:Holiday:Other");
+      replaceSpy.mockRestore();
+    });
+
     test("updates the URL live as the user edits the form", async () => {
       const replaceSpy = vi.spyOn(window.history, "replaceState");
 

@@ -440,9 +440,10 @@ flattening inline — so production behavior is identical. Tests:
 tag include, sort direction, paging/total-count). Left as explicit gaps, matching the "long tail
 can land incrementally" cost note below: raw/customsearch filters (`SongFilter.IsRaw` — falls
 back to keyword+sort+paging only, no structured filtering), per-dance-scoped tag queries
-(`DanceQueryItem.TagQuery`), Purchase/service-availability filtering, and vote-based queries
-(`UserQuery.IsVoted` — `SongSearch` routes those through `VoteSearch`/`StreamAll` instead, which
-`SongIndexLocal` doesn't override). The free-text search box and a few narrower flows
+(`DanceQueryItem.TagQuery`), and Purchase/service-availability filtering. User clauses, including
+votes and tags, are evaluated exactly by `UserFilter.Matches`; since `SongIndexLocal` doesn't apply
+OData (`AppliesODataFilters` is false), `SongSearch` sends predicate searches to it rather than
+through `StreamAll`. The free-text search box and a few narrower flows
 (`SimpleSearch`, `FindArtist`, `SongsFromTitle`, `SongsFromTitleArtist`, `List`) still call the
 private `DoSearch` directly and aren't intercepted — only the filter/sort/browse path is covered.
 

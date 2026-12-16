@@ -52,9 +52,22 @@ ServiceHealthManager serviceHealth) : DanceMusicApiController(context, userManag
             }
             else if (!string.IsNullOrWhiteSpace(filter))
             {
-                var songFilter = Database.SearchService.GetSongFilter(filter);
-                var results = await SongIndex.Search(songFilter);
-                songs = results.Songs;
+                // "me" is the caller; an anonymous caller's "me" clause filters nothing
+                var songFilter = Database.SearchService.GetSongFilter(filter)
+                    .WithIdentity(User.Identity?.Name);
+                var predicate = songFilter.PostPredicate(Database);
+                if (predicate == null)
+                {
+                    var results = await SongIndex.Search(songFilter);
+                    songs = results.Songs;
+                }
+                else
+                {
+                    // User clauses OData can't decide: tested on the one page this returns
+                    var results = await SongIndex.Search(songFilter.AzureSearchText,
+                        SongIndex.AzureParmsFromFilter(songFilter, appliesPredicate: true), songFilter.CruftFilter);
+                    songs = [.. results.Songs.Where(predicate.Test)];
+                }
             }
             else
             {

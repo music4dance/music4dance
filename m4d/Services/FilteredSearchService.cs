@@ -18,7 +18,24 @@ public sealed record FilteredSearchRequest(
     SearchOptions Options,
     CruftFilter Cruft,
     Func<Song, bool> Predicate,
-    IReadOnlySet<string> Users);
+    IReadOnlySet<string> Users)
+{
+    /// <summary>
+    /// A request whose key is everything that decides which songs stream, and in what order (not
+    /// the page), plus <paramref name="predicateKey"/>.
+    /// </summary>
+    public static FilteredSearchRequest Create(string searchText, SearchOptions options, CruftFilter cruft,
+        string predicateKey, Func<Song, bool> predicate, IReadOnlySet<string> users)
+    {
+        var key = string.Join("|",
+            searchText ?? "", options.Filter ?? "", string.Join(",", options.OrderBy),
+            options.QueryType?.ToString() ?? "", options.SearchMode?.ToString() ?? "",
+            string.Join(",", options.SearchFields), options.ScoringProfile ?? "",
+            string.Join(",", options.ScoringParameters), predicateKey);
+        return new FilteredSearchRequest(key, searchText, options, cruft, predicate,
+            users ?? new HashSet<string>());
+    }
+}
 
 /// <summary>The ids of every song a filtered search kept, in the search's own order.</summary>
 public sealed class FilteredList(IReadOnlyList<Guid> songIds, DateTime built, TimeSpan buildTime)

@@ -1,5 +1,4 @@
 ﻿using Azure.Search.Documents;
-using DanceLibrary;
 
 using m4d.Services.ServiceHealth;
 using m4d.Utilities;
@@ -14,7 +13,7 @@ namespace m4d.Services;
 public class SongSearch(SongFilter filter, string userName, bool isPremium, SongIndex songIndex,
     UserManager<ApplicationUser> userManager, IBackgroundTaskQueue backgroundTaskQueue,
     ServiceHealthManager serviceHealth = null, int? pageSize = null, bool isAdmin = false,
-    FilteredSearchService filteredSearch = null)
+    FilteredSearchService filteredSearch = null, IndexCapabilities read = null)
 {
     private SongFilter Filter { get; } = songIndex.DanceMusicService.SearchService.GetSongFilter(filter.ToString());
     private string UserName { get; } = userName;
@@ -25,6 +24,9 @@ public class SongSearch(SongFilter filter, string userName, bool isPremium, Song
     private IBackgroundTaskQueue BackgroundTaskQueue { get; } = backgroundTaskQueue;
     private ServiceHealthManager ServiceHealth { get; } = serviceHealth;
     private int? PageSize { get; } = pageSize;
+
+    // Which optional index fields the user filter reads (the UserVotesFilter flag)
+    private IndexCapabilities Read { get; } = read ?? IndexCapabilities.None;
 
     // Without the shared service (tests, a caller that has none) a list lives as long as this
     // SongSearch, so paging it still streams the search only once
@@ -43,31 +45,36 @@ public class SongSearch(SongFilter filter, string userName, bool isPremium, Song
             throw new RedirectException("RequiresPremium");
         }
 
-        var userQuery = Filter.UserQuery;
-        var currentUser = UserName;
-        if (!userQuery.IsEmpty)
+        var userFilter = Filter.UserFilter;
+        if (!userFilter.IsEmpty)
         {
-            if (userQuery.IsIdentity)
+            if (userFilter.Ignored.Count > 0)
             {
-                if (IsAuthenticated)
-                {
-                    Filter.User = new UserQuery(userQuery, currentUser).Query;
-                }
-                else
-                {
-                    throw new RedirectException("Login", Filter);
-                }
+                Trace.WriteLine($"SongSearch: ignored user clauses past the limits: " +
+                    string.Join(";", userFilter.Ignored.Select(c => c.Query)));
             }
-            else if (!string.Equals(currentUser, userQuery.UserName))
+
+            // Sign-in: to resolve "me", and for any search that has to test songs in memory
+            // (crawlers never start one of those builds)
+            if (!IsAuthenticated && (userFilter.HasIdentity || Filter.NeedsPredicate(Read)))
             {
-                // In this case we want to intentionally overwrite the incoming filter,
-                // unless the requesting user is an admin — admins can view any user's songs
-                // regardless of that user's privacy setting.
-                if (!IsAdmin)
-                {
-                    var temp = await UserMapper.AnonymizeFilter(Filter, UserManager, ServiceHealth);
-                    Filter.User = temp.User;
-                }
+                throw new RedirectException("Login", Filter);
+            }
+
+            if (userFilter.ActivityCount > 1 && !IsPremium)
+            {
+                throw new RedirectException("RequiresPremium");
+            }
+
+            var currentUser = UserName;
+            Filter.User = Filter.WithIdentity(currentUser).User;
+
+            // Other users' names are shown as their privacy asks, unless the requesting user is
+            // an admin, who can view any user's songs regardless of that user's privacy setting
+            if (!IsAdmin)
+            {
+                var temp = await UserMapper.AnonymizeFilter(Filter, UserManager, ServiceHealth, keep: currentUser);
+                Filter.User = temp.User;
             }
         }
 
@@ -76,21 +83,23 @@ public class SongSearch(SongFilter filter, string userName, bool isPremium, Song
 
         await LogSearch(Filter);
 
-        if (userQuery.IsVoted && Filter.DanceQuery.Dances.Any())
-        {
-            var p = SongIndex.AzureParmsFromFilter(deanonymized, PageSize);
-            return await VoteSearch(p);
-        }
-
         try
         {
+            // An index that doesn't run OData (the sandbox's SongIndexLocal) evaluates every user
+            // clause itself
+            if (SongIndex.AppliesODataFilters && deanonymized.NeedsPredicate(Read))
+            {
+                return await PredicateSearch(
+                    SongIndex.AzureParmsFromFilter(deanonymized, PageSize, Read, appliesPredicate: true));
+            }
+
             // Routed through the SongFilter overload (rather than flattening to SearchOptions
             // here as before) so index implementations that want the structured, already-parsed
             // query objects - see SongIndexLocal.Search in the sandbox - can use them directly
             // instead of re-deriving them from OData filter text. SongIndex's base implementation
             // still just flattens via AzureParmsFromFilter internally, so Azure-backed behavior
             // is unchanged.
-            return await SongIndex.Search(deanonymized, PageSize, Filter.CruftFilter);
+            return await SongIndex.Search(deanonymized, PageSize, Filter.CruftFilter, Read);
         }
         catch (InvalidOperationException ex) when (ex.Message.Contains("Azure Search service is unavailable") ||
                                                    ex.Message.Contains("Client registration requires a TokenCredential"))
@@ -101,25 +110,23 @@ public class SongSearch(SongFilter filter, string userName, bool isPremium, Song
     }
 
     /// <summary>
-    /// Songs the filter's user voted for (or against) in any of the filter's dances, groups
-    /// expanded to their members. The vote isn't in the index, so this runs through
-    /// <see cref="FilteredSearchService"/>: <paramref name="options"/> (from the filter) narrows
-    /// the stream and each song's own ratings decide.
+    /// The songs that match the filter's user clauses that OData can't decide (a vote without the
+    /// UserVotes field, a tag held or removed). The clauses aren't in the index, so this runs
+    /// through <see cref="FilteredSearchService"/>: <paramref name="options"/> (from the filter,
+    /// with the push-down) narrows the stream and each song's own history decides.
     /// </summary>
-    public async Task<SearchResults> VoteSearch(SearchOptions options)
+    public async Task<SearchResults> PredicateSearch(SearchOptions options)
     {
-        // The real name: the predicate reads the song's history, and a save invalidates by it
-        var userQuery = (Deanonymized ?? Filter).UserQuery;
-        var vote = userQuery.IsUpVoted ? 1 : -1;
-        var user = userQuery.IsIdentity ? UserName : userQuery.UserName;
-        var voteDances = Dances.Instance
-            .ExpandGroups(Filter.DanceQuery.Dances)
-            .GroupBy(d => d.Id)
-            .Select(g => g.First())
-            .ToList();
-        var danceIds = string.Join(",", voteDances.Select(d => d.Id).Order(StringComparer.Ordinal));
-        return await PostFilteredSearch(options, $"vote:{user}|{vote}|{danceIds}", user,
-            s => voteDances.Any(d => s.NormalizedUserDanceRating(user, d.Id) == vote));
+        // The real names: the predicate reads the song's history, and a save invalidates by them
+        var filter = (Deanonymized ?? Filter).WithIdentity(UserName);
+
+        var predicate = filter.PostPredicate(SongIndex.DanceMusicService, Read);
+        if (predicate == null)
+        {
+            return await SongIndex.Search(filter.AzureSearchText, options, Filter.CruftFilter);
+        }
+
+        return await PostFilteredSearch(options, predicate.Key, predicate.Users, predicate.Test);
     }
 
     /// <summary>
@@ -131,7 +138,8 @@ public class SongSearch(SongFilter filter, string userName, bool isPremium, Song
         DateTime from, DateTime to)
     {
         return await PostFilteredSearch(options,
-            $"editedby:{editorUser}|{from:o}|{to:o}", editorUser,
+            $"editedby:{editorUser}|{from:o}|{to:o}",
+            string.IsNullOrWhiteSpace(editorUser) ? new HashSet<string>() : new HashSet<string> { editorUser },
             s => s.WasEditedBy(editorUser, from, to));
     }
 
@@ -139,22 +147,16 @@ public class SongSearch(SongFilter filter, string userName, bool isPremium, Song
     /// One page (from <paramref name="options"/>' Skip and Size) of the songs that match
     /// <paramref name="options"/> and pass <paramref name="predicate"/>, from a list that
     /// <see cref="FilteredSearchService"/> builds once and caches. <paramref name="predicateKey"/>
-    /// names what the predicate tests; <paramref name="user"/> is the user whose edits change it.
+    /// names what the predicate tests; <paramref name="users"/> are the users whose edits change it.
     /// </summary>
     private async Task<SearchResults> PostFilteredSearch(SearchOptions options, string predicateKey,
-        string user, Func<Song, bool> predicate)
+        IReadOnlySet<string> users, Func<Song, bool> predicate)
     {
         var pageSize = options.Size ?? PageSize ?? 25;
         var searchText = Filter.AzureSearchText;
 
-        // Everything that decides which songs stream, and in what order: not the page
-        var key = string.Join("|",
-            searchText ?? "", options.Filter ?? "", string.Join(",", options.OrderBy),
-            options.QueryType?.ToString() ?? "", options.SearchMode?.ToString() ?? "",
-            string.Join(",", options.SearchFields), options.ScoringProfile ?? "",
-            string.Join(",", options.ScoringParameters), predicateKey);
-        var request = new FilteredSearchRequest(key, searchText, options, Filter.CruftFilter, predicate,
-            string.IsNullOrWhiteSpace(user) ? new HashSet<string>() : new HashSet<string> { user });
+        var request = FilteredSearchRequest.Create(searchText, options, Filter.CruftFilter, predicateKey,
+            predicate, users);
 
         try
         {

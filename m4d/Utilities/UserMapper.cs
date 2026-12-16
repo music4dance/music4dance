@@ -40,38 +40,50 @@ public static class UserMapper
     public static async Task<SongFilter> DeanonymizeFilter(
         SongFilter filter, UserManager<ApplicationUser> userManager, ServiceHealthManager serviceHealth = null)
     {
-        var dictionary = await GetUserIdDictionary(userManager, serviceHealth);
-        var userName = filter.UserQuery.UserName;
-        if (userName == null)
+        if (filter.UserFilter.IsEmpty)
         {
             return filter;
         }
-        var realName = Deanonymize(userName, dictionary);
-        if (!string.Equals(userName, realName, StringComparison.InvariantCultureIgnoreCase))
-        {
-            filter = filter.Clone();
-            filter.User = filter.User.Replace(userName, realName);
-        }
 
-        return filter;
+        var dictionary = await GetUserIdDictionary(userManager, serviceHealth);
+        return MapFilterUsers(filter, name => Deanonymize(name, dictionary));
     }
 
+    /// <summary>
+    /// The filter with each clause's user anonymized as the user's privacy asks, except
+    /// <paramref name="keep"/> (the signed-in viewer, whose own names stay as they are).
+    /// </summary>
     public static async Task<SongFilter> AnonymizeFilter(
-        SongFilter filter, UserManager<ApplicationUser> userManager, ServiceHealthManager serviceHealth = null)
+        SongFilter filter, UserManager<ApplicationUser> userManager, ServiceHealthManager serviceHealth = null,
+        string keep = null)
     {
-        var dictionary = await GetUserNameDictionary(userManager, serviceHealth);
-        var userName = filter.UserQuery.UserName;
-        if (userName == null)
+        if (filter.UserFilter.IsEmpty)
         {
             return filter;
         }
-        var anonName = Anonymize(userName, dictionary);
-        if (!string.Equals(userName, anonName, StringComparison.InvariantCultureIgnoreCase))
+
+        var dictionary = await GetUserNameDictionary(userManager, serviceHealth);
+        return MapFilterUsers(filter, name =>
+            keep != null && string.Equals(name, keep, StringComparison.OrdinalIgnoreCase)
+                ? name
+                : Anonymize(name, dictionary));
+    }
+
+    // Clause by clause: replacing one name in the whole cell would also change a longer name
+    // that contains it
+    private static SongFilter MapFilterUsers(SongFilter filter, Func<string, string> map)
+    {
+        var userFilter = filter.UserFilter;
+        var mapped = userFilter.MapUsers(name =>
+            string.Equals(name, UserQuery.IdentityUser, StringComparison.OrdinalIgnoreCase) ? name : map(name));
+        var value = mapped.ToString();
+        if (string.Equals(value, userFilter.ToString(), StringComparison.Ordinal))
         {
-            filter = filter.Clone();
-            filter.User = filter.User.Replace(userName, anonName, StringComparison.InvariantCultureIgnoreCase);
+            return filter;
         }
 
+        filter = filter.Clone();
+        filter.User = value;
         return filter;
     }
 
