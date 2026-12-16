@@ -88,7 +88,7 @@ describe("song filter", () => {
     expect(f).toBeInstanceOf(SongFilter);
     expect(f.isEmpty).toBeFalsy();
     expect(f.description).toEqual(
-      "All Argentine Tango songs excluding songs in my blocked list sorted by Dance Rating from most popular to least popular.",
+      "All Argentine Tango songs except those in my blocked list sorted by Dance Rating from most popular to least popular.",
     );
   });
 
@@ -98,7 +98,7 @@ describe("song filter", () => {
     expect(f).toBeInstanceOf(SongFilter);
     expect(f.isEmpty).toBeFalsy();
     expect(f.description).toEqual(
-      "All songs danceable to any of Argentine Tango or Bolero excluding songs in my blocked list " +
+      "All songs danceable to any of Argentine Tango or Bolero except those in my blocked list " +
         "sorted by Dance Rating from most popular to least popular.",
     );
   });

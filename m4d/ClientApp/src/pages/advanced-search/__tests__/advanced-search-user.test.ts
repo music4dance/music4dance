@@ -83,7 +83,7 @@ describe("Advanced Search by user", () => {
     expect(wrapper.findAll(".activity-row")).toHaveLength(2);
     expect(lastFilter(replaceSpy).user).toBe(cell);
     expect(wrapper.text()).toContain(
-      "excluding songs in my favorites, including songs user1 voted for Salsa and that user2 tagged Holiday",
+      "All songs except those in my favorites, including songs user1 voted for Salsa and that user2 tagged Holiday",
     );
   });
 
@@ -103,7 +103,9 @@ describe("Advanced Search by user", () => {
     await rows[1]!.find(".activity-user").setValue("user2");
     await rows[1]!.find(".activity-action").setValue("a");
 
-    expect(lastFilter(replaceSpy).user).toBe("-me|l;+user1|d;+user2|a");
+    // A vote row needs a dance before it writes anything
+    expect(lastFilter(replaceSpy).user).toBe("-me|l;+user2|a");
+    expect(rows[0]!.find(".activity-problem").exists()).toBe(true);
   });
 
   test("starts the first activity row with the dances already chosen", async () => {
@@ -113,7 +115,8 @@ describe("Advanced Search by user", () => {
     await wrapper.find("#add-activity").trigger("click");
     await wrapper.find("#add-activity").trigger("click");
 
-    expect(lastFilter(replaceSpy).user).toBe("-me|h;+me|d:SWZ,FXT;+me|d");
+    expect(lastFilter(replaceSpy).user).toBe("-me|h;+me|d:SWZ,FXT");
+    expect(wrapper.findAll(".activity-row")[1]!.find(".activity-problem").exists()).toBe(true);
   });
 
   test("finds only songs in neither list", async () => {
@@ -141,10 +144,71 @@ describe("Advanced Search by user", () => {
     expect(lastFilter(replaceSpy).user).toBe("+me|l");
   });
 
-  test("reads a cell that keeps nothing as the site default", () => {
+  test("shows a list set that keeps nothing read-only and keeps it", async () => {
     openWith("+me|l;+me|h");
-    loadTestPage(App);
+    const wrapper = loadTestPage(App);
+
+    expect(wrapper.findAll(".fixed-clause").map((c) => c.text())).toEqual([
+      "Including songs in my favorites",
+      "Including songs in my blocked list",
+    ]);
+    expect(checked(wrapper, "#lists-favorites")).toBe(true);
+    expect(checked(wrapper, "#lists-blocked")).toBe(true);
+    expect(lastFilter(replaceSpy).user).toBe("+me|l;+me|h");
+
+    await wrapper.findAll(".fixed-remove")[1]!.trigger("click");
+
+    expect(lastFilter(replaceSpy).user).toBe("+me|l");
+  });
+
+  test("keeps another user's list clauses read-only next to the checkboxes", () => {
+    openWith("+me|l;-charlie|h");
+    const wrapper = loadTestPage(App);
+
+    expect(wrapper.find(".fixed-clause").text()).toBe("Excluding songs in charlie's blocked list");
+    expect(checked(wrapper, "#lists-unmarked")).toBe(false);
+    expect(lastFilter(replaceSpy).user).toBe("+me|l;-charlie|h");
+  });
+
+  test("drops clauses past the limit with a note", () => {
+    openWith("+u1|a;+u2|a;+u3|a;+u4|a;+u5|a;+u6|a");
+    const wrapper = loadTestPage(App);
+
+    expect(wrapper.find("#user-dropped").text()).toContain("2 parts");
+    expect(wrapper.findAll(".activity-row")).toHaveLength(4);
+    expect(lastFilter(replaceSpy).user).toBe("+u1|a;+u2|a;+u3|a;+u4|a");
+  });
+
+  test("shows an anonymized user as Anonymous and doesn't let it be edited", () => {
+    const guid = "0f1e2d3c-4b5a-4978-8796-a5b4c3d2e1f0";
+    openWith(`+${guid}|l;+${guid}|a`);
+    const wrapper = loadTestPage(App);
+
+    const lists = wrapper.find("#user");
+    expect((lists.element as HTMLInputElement).value).toBe("Anonymous");
+    expect(lists.attributes("disabled")).toBeDefined();
+    expect(wrapper.find("#lists-group").text()).toContain("in Anonymous's favorites");
+    expect(wrapper.find("#lists-group").text()).not.toContain(guid);
+    expect(wrapper.find(".activity-user").attributes("disabled")).toBeDefined();
+    expect(lastFilter(replaceSpy).user).toBe(`+${guid}|l;+${guid}|a`);
+  });
+
+  test("writes nothing for a vote row with no dances, and says so", async () => {
+    openWith();
+    const wrapper = loadTestPage(App);
+    await wrapper.find("#add-activity").trigger("click");
+
+    expect(wrapper.find(".activity-problem").text()).toBe("Choose at least one dance");
     expect(lastFilter(replaceSpy).user).toBe("-me|h");
+  });
+
+  test("keeps a legacy vote clause read-only when there are no dances to fill in", () => {
+    openWith("+me|d");
+    const wrapper = loadTestPage(App);
+
+    expect(wrapper.findAll(".activity-row")).toHaveLength(0);
+    expect(wrapper.find(".fixed-clause").text()).toBe("Including songs I voted for");
+    expect(lastFilter(replaceSpy).user).toBe("+me|d");
   });
 
   test("shows a name box only for another user", async () => {
@@ -221,6 +285,10 @@ describe("Advanced Search by user", () => {
     await wrapper.find("#add-activity").trigger("click");
 
     expect(wrapper.text()).toContain("More than one activity is");
+
+    await wrapper.find("#add-activity").trigger("click");
+
+    expect(wrapper.find("#activity-premium").text()).toContain("remove all but one to search");
   });
 
   test("asks an anonymous visitor to sign in in place of the rows, keeping a loaded cell", () => {
@@ -232,6 +300,22 @@ describe("Advanced Search by user", () => {
     expect(wrapper.find("#add-activity").exists()).toBe(false);
     expect(wrapper.find("#lists-whose").exists()).toBe(false);
     expect(wrapper.find("#user").exists()).toBe(true);
+    expect(wrapper.find(".fixed-clause").text()).toBe("Including songs user1 edited");
+    expect(wrapper.find("#fixed-note").text()).toContain("Sign in to change these");
+    expect(wrapper.find("#fixed-note").text()).not.toContain('say "I"');
+    expect(wrapper.find("#activity-premium").exists()).toBe(false);
     expect(lastFilter(replaceSpy).user).toBe("+user1|a");
+  });
+
+  test("lets an anonymous visitor remove a clause they can't see in rows", async () => {
+    context.current = new MenuContext();
+    openWith("+dwgray|d:SLS;+me|a");
+    const wrapper = loadTestPage(App);
+
+    expect(wrapper.find("#fixed-note").text()).toContain('The ones that say "I" need you to sign in');
+
+    await wrapper.findAll(".fixed-remove")[0]!.trigger("click");
+
+    expect(lastFilter(replaceSpy).user).toBe("+me|a");
   });
 });

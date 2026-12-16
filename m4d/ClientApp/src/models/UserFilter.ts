@@ -82,20 +82,26 @@ export class UserFilter {
     );
   }
 
+  /** The clauses as one phrase, as describe() words them for a filter with more to say */
+  public get description(): string {
+    return this.describe();
+  }
+
   /**
    * The clauses as one phrase: "excluding songs in my favorites, including songs user1 voted for
    * Salsa and that user2 tagged Holiday". A run of include clauses is joined with "and" (a song
-   * has to match every one), a run of exclude clauses with "or" (matching any drops it). Mirrors
-   * UserFilter.Description on the server; user-filter-descriptions.json holds the cases both
-   * sides test.
+   * has to match every one), a run of exclude clauses with "or" (matching any drops it). trivial
+   * is for a filter with nothing else to say, which reads "All songs in my favorites" rather than
+   * "All songs including songs in my favorites". Mirrors UserFilter.Description on the server;
+   * user-filter-descriptions.json holds the cases both sides test.
    */
-  public get description(): string {
+  public describe(trivial = false): string {
     return this.clauses
       .filter((c) => !c.isEmpty && c.query !== "null")
       .map((c, i, all) => {
         const lead = c.include ? "including songs " : "excluding songs ";
         if (i === 0) {
-          return lead + c.phrase;
+          return (trivial ? (c.include ? "" : "except those ") : lead) + c.phrase;
         }
         if (all[i - 1]!.include !== c.include) {
           return `, ${lead}${c.phrase}`;

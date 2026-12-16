@@ -142,12 +142,15 @@ every cell is (`-` becomes `\-`).
   clause; `UserQuery` / `userQuery` the first, for callers that only make sense for one user.
 - **Who can use what.** A search that needs the in-memory predicate requires sign-in; more than one
   activity clause requires premium. See [song-search-service](song-search-service.md#search--entry-point).
-- **Descriptions.** `UserFilter.Description` (server) and `description` (client) are separate
+- **Descriptions.** `UserFilter.Description` (server) and `describe` (client) are separate
   implementations that read the same: "excluding songs in my favorites, including songs user1 voted
   for Salsa and that user2 tagged Holiday". A run of include clauses is joined with "and" and a run
-  of exclude clauses with "or"; `me` reads as "I" and "my". The server's `trivial` form, for a
-  filter with nothing else to describe, drops the first lead ("All songs in charlie's favorites",
-  "All songs except those charlie edited"). Both test suites read the cases in
+  of exclude clauses with "or"; `me` reads as "I" and "my", other users go by their display name
+  ("Anonymous" for an anonymized name, "Spotify" or "Tempo Bot" for a service or bot), and a dance
+  id the site doesn't know is left out. `r` reads "user3 took the tag Rock off", so a clause can
+  follow it. The `trivial` form, for a filter with nothing else to describe (both sides decide that
+  the same way), drops the first lead ("All songs in charlie's favorites", "All songs except those
+  charlie edited"). Both test suites read the cases, trivial ones included, in
   `m4d/ClientApp/src/models/__tests__/user-filter-descriptions.json`.
 
 Two designs were set aside: a new filter cell for activity clauses (it needs a new prefix or shifts
@@ -342,22 +345,38 @@ Notable details for anyone adding a new advanced-search field:
     `-me|l;-me|h` ("something new"), favorites alone `+me|l`, blocked alone `+me|h`, neither and
     blocked `-me|l`. Favorites and blocked without neither can't be written (clauses are ANDed),
     and nor can nothing: the form shows a note and the filter keeps the last choice that can be.
-    A loaded cell that keeps nothing (`+me|l;+me|h`) reads as the default.
   - **User activity**, rows that read as a sentence, `[Include songs | Exclude songs] [I | User]
     [name] [voted for | voted against | tagged | removed tag | edited]`, with a `DanceSelector`
     (dances and groups) for a vote and a `TagCategorySelector` (one tag) for a tag. "Add user
     activity" adds up to four rows; the first one added starts with the dances already chosen in the
     form (the common case is "songs I voted for" those dances), later ones start empty; a user
-    without premium sees a "Premium content" note once they have one, and the server enforces the
-    limit. The remove button sits in the row's top-right corner so it stays put when the row wraps.
-    Anonymous visitors get a sign-in link in place of the rows (a loaded cell is kept). A legacy
-    vote clause with no argument loads as a row with the filter's dances filled in.
-  An incomplete row (no user, or a tag row without a tag) writes nothing.
+    without premium sees a "Premium content" note once they have one, which turns into "remove all
+    but one to search, or upgrade" past one (the server enforces the limit). The remove button sits
+    in the row's top-right corner so it stays put when the row wraps. Anonymous visitors get a
+    sign-in link in place of the rows. A legacy vote clause with no argument loads as a row with the
+    filter's dances filled in. An incomplete row (no user, a vote row without a dance, a tag row
+    without a tag) writes nothing and says what it's missing: a vote clause with no dances would be
+    the legacy form, which takes the filter's dances, not "any dance".
+  - **Read-only clauses ("Also in this search").** A cell loaded from a link can hold clauses the
+    form can't edit. `loadUserCell` puts them in a list under the rows, each as a sentence
+    ("Including songs dwgray voted for Salsa") with a remove button. They're written back
+    unchanged, so opening a link and searching never changes what it searches for. They are: list
+    clauses for a second user (`-charlie|h` next to `+me|l`); a list set that keeps nothing
+    (`+me|l;+me|h`, which leaves the checkboxes on everything); a legacy vote clause with no dances
+    in the filter to fill in; and, for a signed-out visitor, every activity clause. A note says
+    to sign in to change them, and that a clause on "I" needs sign-in to run. Clauses past the
+    limits, or unusable (`UserFilter.ignored`), aren't kept, since the server ignores them: a
+    warning above the section says how many were removed. See
+    [bot-and-abuse-defense](../security/bot-and-abuse-defense.md#limitations) for what a signed-out
+    visitor (or a bot) can run from such a link.
   - **Whose:** a signed-in user never types `me`. The lists have a "My lists / Another user's
     lists" dropdown, and each row has "I / User". The name box shows only for another
     user, and the labels follow the choice ("in my favorites", "in charlie's favorites"). Which
     one is shown is read from the user name (`me`, in any case, is me), and switching the lists
-    back from me restores the name typed before. Anonymous visitors get just the name box.
+    back from me restores the name typed before. Anonymous visitors get just the name box. An
+    anonymized name (a filter shown to someone other than its owner) shows as "Anonymous" in a
+    box that can't be edited, and the labels say "in Anonymous's favorites". Choosing "I" or "My
+    lists" replaces it.
 - The `showDiagnostics` query param (`?showDiagnostics=1`) reveals a raw dump of every ref plus
   `songFilter` and `songFilter.query`, useful for debugging a filter that isn't matching what the
   form shows.
@@ -623,3 +642,6 @@ Results render through a **separate** model and Vue page, not `song-index`:
   (PR C of the user activity search work), and Advanced Search's By User section split into lists
   and activity rows, with matching server and client descriptions (PR D). Replaced the plan
   `plans/user-activity-search.md`.
+- 2026-12-16: the form keeps clauses it can't edit as read-only "Also in this search" items; vote
+  rows need a dance; the client and server descriptions now match on user names, unknown dances
+  and the trivial form, and `r` reads "took the tag ... off" (code review of PR D).

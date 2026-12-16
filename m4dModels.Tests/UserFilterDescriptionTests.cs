@@ -1,4 +1,4 @@
-using Microsoft.VisualStudio.TestTools.UnitTesting;
+﻿using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Newtonsoft.Json.Linq;
 
@@ -40,10 +40,11 @@ public class UserFilterDescriptionTests
         foreach (var c in cases)
         {
             var cell = (string)c["cell"]!;
+            var trivial = (bool?)c["trivial"] ?? false;
             var expected = (string)c["description"]!;
             // The server's description leads with a space, to follow the rest of the filter's
-            var actual = UserFilter.Parse(cell).Description();
-            Assert.AreEqual(expected, actual.TrimStart(), $"cell: {cell}");
+            var actual = UserFilter.Parse(cell).Description(trivial);
+            Assert.AreEqual(expected, actual.TrimStart(), $"cell: {cell}, trivial: {trivial}");
         }
     }
 }

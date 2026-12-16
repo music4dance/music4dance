@@ -270,10 +270,15 @@ export class SongFilter {
           `${this.describePart(this.tagQuery.description)}` +
           `${this.describePart(this.describeTempo)}` +
           `${this.describePart(this.describeLength)}` +
-          `${this.describePart(this.userFilter.description)}` +
+          `${this.describePart(this.userFilter.describe(this.trivialUser))}` +
           `${this.describePart(this.describeComments)}` +
           `${this.describePart(this.describeSort)}.` +
           this.describeScopeDance;
+  }
+
+  /** Nothing but dances and the user cell to describe, as SongFilter.Description reads it */
+  private get trivialUser(): boolean {
+    return this.isEmptyExcept(["action", "dances", "sortOrder", "user", "version"]);
   }
 
   public extractDefault(user?: string): SongFilter {

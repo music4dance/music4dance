@@ -123,6 +123,29 @@ public class UserQuery
     public bool IsAnonymous =>
         !string.IsNullOrEmpty(UserName) && UserName.Length == 36 && UserName.Contains('-');
 
+    private static readonly Dictionary<string, string> SystemUserNames = new()
+    {
+        ["batch"] = "Anonymous Import",
+        ["batch-s"] = "Spotify",
+        ["batch-a"] = "Amazon Music",
+        ["batch-i"] = "iTunes",
+        ["batch-x"] = "Xbox Music",
+        ["batch-e"] = "EchoNest",
+        ["tempo-bot"] = "Tempo Bot",
+        ["artist-bot"] = "Artist Bot",
+    };
+
+    /// <summary>
+    /// The user as a description names them: "Anonymous" for an anonymized name, a service or
+    /// bot by its name ("Spotify", "Tempo Bot"), anyone else as written. Mirrors
+    /// <c>displayName</c> in UserQuery.ts.
+    /// </summary>
+    public string DisplayName =>
+        UserName == "*unavailable*" ? "UNAVAILABLE"
+        : IsAnonymous ? "Anonymous"
+        : UserName != null && SystemUserNames.TryGetValue(UserName, out var name) ? name
+        : UserName;
+
     public string ActionDescription
     {
         get
@@ -287,8 +310,9 @@ public class UserQuery
 
     /// <summary>
     /// What the clause says about a song, to follow "songs": "in my favorites", "user1 voted for
-    /// Salsa". Mirrors <c>phrase</c> in UserQuery.ts; user-filter-descriptions.json holds the
-    /// cases both sides test.
+    /// Salsa". Users are named by <see cref="DisplayName"/> and dance ids the site doesn't know
+    /// are left out. Mirrors <c>phrase</c> in UserQuery.ts; user-filter-descriptions.json holds
+    /// the cases both sides test.
     /// </summary>
     public string Phrase
     {
@@ -299,8 +323,8 @@ public class UserQuery
                 return string.Empty;
             }
 
-            var user = IsIdentity ? "I" : UserName;
-            var my = IsIdentity ? "my" : $"{UserName}'s";
+            var user = IsIdentity ? "I" : DisplayName;
+            var my = IsIdentity ? "my" : $"{DisplayName}'s";
 
             var dances = ArgumentDances;
             var danceNames = dances.Count == 0
@@ -314,7 +338,7 @@ public class UserQuery
                 'd' => $"{user} voted for{danceNames}",
                 'x' => $"{user} voted against{danceNames}",
                 't' => $"{user} tagged {TagLabel}",
-                'r' => $"{user} removed the tag {TagLabel} from",
+                'r' => $"{user} took the tag {TagLabel} off",
                 _ => $"{user} edited",
             };
         }

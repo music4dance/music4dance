@@ -267,6 +267,7 @@ exports[`AdvancedSearch.vue > renders the advanced search page 1`] = `
           </fieldset>
           <fieldset id="user-group" class="mb-3 b-form-group">
             <legend id="BootstrapVueNext__ID__v-89___BV_label____" tabindex="-1" class="form-label bv-no-focus-ring col-form-label pt-0">By User:</legend>
+            <!--v-if-->
             <div style="border: 1px solid rgb(206, 212, 218); border-radius: 0.25rem;" class="p-3">
               <fieldset id="lists-group" class="mb-4 b-form-group"><label id="BootstrapVueNext__ID__v-94___BV_label____" for="user" class="form-label d-block">Include songs that are:</label>
                 <div class="d-flex flex-wrap gap-2">
@@ -288,6 +289,7 @@ exports[`AdvancedSearch.vue > renders the advanced search page 1`] = `
                 <!---->
                 <!----><small id="BootstrapVueNext__ID__v-106___BV_description____" class="text-body-secondary form-text"></small>
               </fieldset>
+              <!--v-if-->
             </div>
             <!---->
             <!---->

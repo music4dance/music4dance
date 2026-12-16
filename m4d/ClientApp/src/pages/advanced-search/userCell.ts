@@ -45,12 +45,6 @@ const actionParts: Record<ActivityAction, string> = { d: "D", x: "X", t: "G", r:
 const actionFromModifier = (modifier: string): ActivityAction =>
   (["d", "x", "t", "r"].includes(modifier) ? modifier : "a") as ActivityAction;
 
-const splitDances = (argument?: string): string[] =>
-  (argument ?? "")
-    .split(",")
-    .map((id) => id.trim().toUpperCase())
-    .filter((id) => !!id);
-
 let nextKey = 0;
 
 export function newRow(user: string, init?: Partial<Omit<ActivityRow, "key">>): ActivityRow {
@@ -82,59 +76,126 @@ export function listsExpressible(lists: UserLists): boolean {
 
 /**
  * The list clauses of a cell, read for the first list clause's user. Each clause narrows the
- * three kinds: `+l` keeps only favorites, `-l` drops them, and likewise `h` for blocked. A cell
- * that narrows to nothing (`+l;+h`) reads as the site default. With no list clauses at all, a
- * signed-in user (defaultUser) gets the site default, hiding their blocked list, and only when
- * the cell is otherwise empty too: a cell with activity clauses and no `-me|h` said "show my
- * blocked list" before this form split it up.
+ * three kinds: `+l` keeps only favorites, `-l` drops them, and likewise `h` for blocked. With no
+ * list clauses at all, a signed-in user (defaultUser) gets the site default, hiding their blocked
+ * list, and only when the cell is otherwise empty too: a cell with activity clauses and no
+ * `-me|h` said "show my blocked list" before this form split it up. `fixed` holds the list
+ * clauses the checkboxes can't show: another user's, and a set that keeps nothing (`+l;+h`),
+ * which leaves the checkboxes on everything.
  */
-export function listsFromFilter(filter: UserFilter, defaultUser?: string): UserLists {
+function readLists(
+  filter: UserFilter,
+  defaultUser?: string,
+): { lists: UserLists; fixed: UserQuery[] } {
   const lists = filter.clauses.filter((c) => c.isList);
   const user = lists[0]?.userName || defaultUser || "";
   const all = { favorites: true, unmarked: true, blocked: true };
   const siteDefault = { favorites: true, unmarked: true, blocked: false };
   if (lists.length === 0) {
-    return { user, ...(filter.isEmpty && !!defaultUser ? siteDefault : all) };
+    return { lists: { user, ...(filter.isEmpty && !!defaultUser ? siteDefault : all) }, fixed: [] };
   }
-  const kept = lists
-    .filter((c) => c.userName === user)
-    .reduce((k, c) => {
-      const only = c.like
-        ? { favorites: true, unmarked: false, blocked: false }
-        : { favorites: false, unmarked: false, blocked: true };
-      return c.include
-        ? {
-            favorites: k.favorites && only.favorites,
-            unmarked: false,
-            blocked: k.blocked && only.blocked,
-          }
-        : {
-            favorites: k.favorites && !only.favorites,
-            unmarked: k.unmarked,
-            blocked: k.blocked && !only.blocked,
-          };
-    }, all);
-  return { user, ...(listsKey(kept) ? kept : siteDefault) };
+  const own = lists.filter((c) => c.userName === user);
+  const others = lists.filter((c) => c.userName !== user);
+  const kept = own.reduce((k, c) => {
+    const only = c.like
+      ? { favorites: true, unmarked: false, blocked: false }
+      : { favorites: false, unmarked: false, blocked: true };
+    return c.include
+      ? {
+          favorites: k.favorites && only.favorites,
+          unmarked: false,
+          blocked: k.blocked && only.blocked,
+        }
+      : {
+          favorites: k.favorites && !only.favorites,
+          unmarked: k.unmarked,
+          blocked: k.blocked && !only.blocked,
+        };
+  }, all);
+  return listsExpressible({ user, ...kept })
+    ? { lists: { user, ...kept }, fixed: others }
+    : { lists: { user, ...all }, fixed: [...own, ...others] };
+}
+
+/** The list clauses of a cell as the checkboxes show them (see readLists) */
+export function listsFromFilter(filter: UserFilter, defaultUser?: string): UserLists {
+  return readLists(filter, defaultUser).lists;
 }
 
 /**
  * The activity clauses of a cell as rows. A vote clause with no argument (the legacy form, which
- * takes the filter's dances) gets the filter's dances filled in.
+ * takes the filter's dances) gets the filter's dances filled in; with no dances in the filter it
+ * can't be a row, since a row needs a dance, and is left out.
  */
 export function rowsFromFilter(filter: UserFilter, filterDances: string[]): ActivityRow[] {
   return filter.clauses
-    .filter((c) => !c.isList && !c.isEmpty && c.query !== "null")
+    .filter(
+      (c) => !c.isList && !c.isEmpty && c.query !== "null" && !legacyVoteAlone(c, filterDances),
+    )
     .map((c) => {
       const action = actionFromModifier(c.modifier);
       const voted = action === "d" || action === "x";
       const tagged = action === "t" || action === "r";
+      const argumentDances = c.argumentDanceIds;
       return newRow(c.userName, {
         include: c.include,
         action,
-        dances: voted ? (c.argument ? splitDances(c.argument) : [...filterDances]) : [],
+        dances: voted ? (argumentDances.length ? argumentDances : [...filterDances]) : [],
         tag: tagged ? c.argument : undefined,
       });
     });
+}
+
+const legacyVoteAlone = (clause: UserQuery, filterDances: string[]): boolean =>
+  (clause.modifier === "d" || clause.modifier === "x") &&
+  clause.argumentDanceIds.length === 0 &&
+  filterDances.length === 0;
+
+/** A user cell as the form holds it. See loadUserCell. */
+export interface LoadedUserCell {
+  lists: UserLists;
+  rows: ActivityRow[];
+  /** Clauses the form shows read-only, each with a remove button, and writes back unchanged */
+  fixed: UserQuery[];
+  /** Clauses past the limits or unusable, which the server ignores: dropped, with a note */
+  dropped: UserQuery[];
+}
+
+/**
+ * Splits a cell into what the form can edit and what it can only show. Read-only: list clauses
+ * the checkboxes can't show (readLists), a legacy vote clause with no dances to fill in, and
+ * every activity clause for someone who can't edit rows (signed out). Nothing loaded is changed
+ * unless the user changes it.
+ */
+export function loadUserCell(
+  filter: UserFilter,
+  options: { defaultUser?: string; filterDances: string[]; canEditRows: boolean },
+): LoadedUserCell {
+  const { lists, fixed } = readLists(filter, options.defaultUser);
+  const activities = filter.clauses.filter((c) => !c.isList && c.query !== "null");
+  const editable = options.canEditRows
+    ? activities.filter((c) => !legacyVoteAlone(c, options.filterDances))
+    : [];
+  return {
+    lists,
+    rows: options.canEditRows ? rowsFromFilter(filter, options.filterDances) : [],
+    fixed: [...fixed, ...activities.filter((c) => !editable.includes(c))],
+    dropped: filter.ignored,
+  };
+}
+
+/** What's missing from a row before it can be searched, or undefined when nothing is */
+export function rowProblem(row: ActivityRow): string | undefined {
+  if (!row.user.trim()) {
+    return "Enter a user name";
+  }
+  if ((row.action === "d" || row.action === "x") && row.dances.length === 0) {
+    return "Choose at least one dance";
+  }
+  if ((row.action === "t" || row.action === "r") && !UserFilter.validTag(row.tag)) {
+    return "Choose a tag";
+  }
+  return undefined;
 }
 
 /** The list clauses, or none when there's no user or the kinds kept can't be written */
@@ -144,27 +205,31 @@ function listClauses(lists: UserLists): UserQuery[] {
   return user && parts ? parts.map((p) => UserQuery.fromParts(p, user)) : [];
 }
 
-/** A row's clause, or undefined when the row isn't complete enough to mean anything */
+/**
+ * A row's clause, or undefined when the row isn't complete enough to mean anything (rowProblem).
+ * A vote row needs a dance: with none, its clause would be the legacy form, which takes the
+ * filter's dances, not "any dance" as the empty row looks.
+ */
 export function rowClause(row: ActivityRow): UserQuery | undefined {
-  const user = row.user.trim();
-  if (!user) {
-    return undefined;
-  }
-  const tagged = row.action === "t" || row.action === "r";
-  if (tagged && !UserFilter.validTag(row.tag)) {
+  if (rowProblem(row)) {
     return undefined;
   }
   const voted = row.action === "d" || row.action === "x";
-  const argument = voted ? row.dances.join(",") : tagged ? row.tag : undefined;
+  const tagged = row.action === "t" || row.action === "r";
+  const argument = voted ? UserQuery.danceArgument(row.dances) : tagged ? row.tag : undefined;
   return UserQuery.fromParts(
     `${row.include ? "I" : "X"}${actionParts[row.action]}`,
-    user,
+    row.user.trim(),
     argument,
   );
 }
 
-/** The user cell the lists and rows write */
-export function buildUserCell(lists: UserLists, rows: ActivityRow[]): string {
+/** The user cell the lists, the read-only clauses and the rows write */
+export function buildUserCell(
+  lists: UserLists,
+  rows: ActivityRow[],
+  fixed: UserQuery[] = [],
+): string {
   const activities = rows.map(rowClause).filter((c): c is UserQuery => !!c);
-  return UserFilter.fromClauses([...listClauses(lists), ...activities]).query;
+  return UserFilter.fromClauses([...listClauses(lists), ...fixed, ...activities]).query;
 }

@@ -72,9 +72,12 @@ describe("UserFilter", () => {
     expect(new UserFilter("-me|h;-me|l").isDefault("dwgray")).toBe(false);
   });
 
-  test.each(cases.cases)("describes $cell", ({ cell, description }) => {
-    expect(new UserFilter(cell).description).toEqual(description);
-  });
+  test.each(cases.cases as { cell: string; trivial?: boolean; description: string }[])(
+    "describes $cell (trivial: $trivial)",
+    ({ cell, trivial, description }) => {
+      expect(new UserFilter(cell).describe(trivial ?? false)).toEqual(description);
+    },
+  );
 
   test("reads the legacy modifiers as before", () => {
     expect(new UserQuery("+dwgray|d").parts).toEqual("ID");
