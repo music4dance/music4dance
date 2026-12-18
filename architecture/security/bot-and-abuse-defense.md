@@ -426,7 +426,29 @@ Procedures that use this page: [runbooks/respond-to-attack](../runbooks/respond-
 
 ## History
 
-- 2026-12-17: A scraper on residential and mobile proxies (about 87,500 IPs in 18 hours, most sending one or two requests) tripled origin traffic, rotating 10 exact mobile user-agent strings in near-equal shares and running the page JavaScript. Per-IP limits and `CrawlerThrottle` can't see it. A Cloudflare custom rule now sends a **Managed Challenge** to those 10 strings (`http.user_agent in {"Mozilla/5.0 (Linux; Android 15; SM-S938B) …" …}`; the full list is in the [read-production-logs](../runbooks/read-production-logs.md#known-signatures) row and in the Cloudflare dashboard). Real visitors with those strings had been under 30 requests an hour. The traffic digest now names the exact strings behind a distributed-agent flag and drafts the rule expression, and an early warning every 4 hours mails it the same day (see [daily-traffic-digest-mac-mini](../runbooks/daily-traffic-digest-mac-mini.md)).
+- 2026-12-18: The 12-17 scraper dropped its 10 mobile strings within hours of the challenge and came back on one desktop string (`Chrome/133.0.6943.141` on Windows; 17,730 requests from 10,705 IPs in 11 hours, 94% of them the `/identity/account/login?returnUrl=…` links). The free plan allows 5 custom rules, so the user-agent challenge rules are now one rule, **Managed Challenge**, first in the order. This is the recorded copy of its expression: add a new string to the `in { }` list here and in the dashboard together. The three rules it replaced (the 10 mobile strings, `Chrome/48.0.2564.116`, and `Chrome/153.0.0.0` with no cookie on `/song`) stay in place for a few days; once they log no events, delete them.
+
+  ```text
+  (http.user_agent contains "Chrome/153.0.0.0"
+   and http.cookie eq ""
+   and starts_with(lower(http.request.uri.path), "/song"))
+  or (http.user_agent contains "Chrome/48.0.2564.116")
+  or (http.user_agent in {
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.6943.141 Safari/537.36"
+    "Mozilla/5.0 (Linux; Android 15; SM-S938B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Mobile Safari/537.36"
+    "Mozilla/5.0 (Linux; Android 15; CPH2653) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Mobile Safari/537.36"
+    "Mozilla/5.0 (Linux; Android 14; 23127PN0CC) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Mobile Safari/537.36"
+    "Mozilla/5.0 (Linux; Android 14; Pixel 8 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Mobile Safari/537.36"
+    "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Mobile Safari/537.36"
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/149.0.0.0 Mobile/15E148 Safari/604.1"
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/148.0.0.0 Mobile/15E148 Safari/604.1"
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/151.0.0.0 Mobile/15E148 Safari/604.1"
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/147.0.0.0 Mobile/15E148 Safari/604.1"
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/150.0.0.0 Mobile/15E148 Safari/604.1"
+  })
+  ```
+
+- 2026-12-17: A scraper on residential and mobile proxies (about 87,500 IPs in 18 hours, most sending one or two requests) tripled origin traffic, rotating 10 exact mobile user-agent strings in near-equal shares and running the page JavaScript. Per-IP limits and `CrawlerThrottle` can't see it. A Cloudflare custom rule now sends a **Managed Challenge** to those 10 strings (`http.user_agent in {"Mozilla/5.0 (Linux; Android 15; SM-S938B) …" …}`; the full list is in the 2026-12-18 entry above). Real visitors with those strings had been under 30 requests an hour. The traffic digest now names the exact strings behind a distributed-agent flag and drafts the rule expression, and an early warning every 4 hours mails it the same day (see [daily-traffic-digest-mac-mini](../runbooks/daily-traffic-digest-mac-mini.md)).
 - 2016: The `SpiderManager` search-result stub was introduced (`7e8bdc20`). The
   `CustomSearchController` call site was added in September 2024 (`07ba2607`).
 - 2026-03-05: A distributed attack from 10+ IPs probed login and register (open-redirect probing,

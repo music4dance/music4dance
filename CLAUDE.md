@@ -37,7 +37,9 @@ Signed-off-by: David W. Gray <dwgray67@hotmail.com>
 ```
 
 This repo's history (and its DCO check) requires it on every commit — a commit missing it will
-fail that check. This is a separate trailer from, and doesn't replace, the
+fail that check. Add it with `git commit -s` (or `--amend -s`), which takes the name and address
+from git config, rather than typing the trailer into the message: a Claude Code privacy plugin
+refuses any command that contains the account's email address. This is a separate trailer from, and doesn't replace, the
 `Co-Authored-By` line (and any other attribution trailer) that the session's own attribution
 instructions specify, copied verbatim rather than with a hardcoded model name; a commit made from
 this account should carry both. If you notice a pushed commit is missing the sign-off, amend it
