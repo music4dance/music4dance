@@ -67,7 +67,8 @@ SelfCrawler, which writes to the live index):
 
 The 06:00 job has already written `local/logs/reports/traffic-<day>.md` and `.json` for the
 previous day, and `digest-<day>.txt` (the email). Read the digest first: its flags and notes
-are where to start. Don't rebuild the previous day's report unless it's missing. For today so
+are where to start. `digest-rolling.txt` is the latest early warning (the last 24 hours, from
+the job's 10:00/14:00/18:00/22:00 runs) and shows anything that started since the digest. Don't rebuild the previous day's report unless it's missing. For today so
 far, write the summary to the scratchpad, not `reports/` (the job rebuilds partial days):
 
 ```bash

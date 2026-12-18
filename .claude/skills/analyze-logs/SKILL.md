@@ -103,7 +103,14 @@ category, and normalized message, adds the exception type and the first
 `m4d`/`m4dModels`/`DanceLib` stack frame, and counts each group with its first and
 last time seen. It then searches the container logs for the runbook's key strings
 and, from `local/logs/requests/`, lists the **5xx responses in the same window** by
-status and path, with their client count, top client IPs and top user agent. Add
+status and path, with their client count, top client IPs and top user agent. Last
+comes a **Traffic shift** section, against the 7 days before `--since`: hours with
+over twice the usual requests, and exact user-agent strings from 500+ IPs and over
+3x their usual IPs, with a note when they come in near-equal shares (a scraper's
+rotation list) and a Cloudflare rule expression for them. A scraper on residential
+proxies causes no warnings or 5xx, so this is the only place this pass sees it;
+report it even when the app log is quiet (see the 2026-12-17 row in the runbook),
+and hand the deeper look to the `analyze-traffic` skill. Add
 `--examples` to print one entry's continuation lines per signature. If a signature
 still splits into many near-duplicates, add a normalizer to `NORMALIZERS` rather
 than working around it by hand.
@@ -161,6 +168,8 @@ In this order:
 
 1. The time window you triaged, the totals (Error and Warning counts, and 5xx
    responses from the request log), and which sources you fetched or reused.
+   If the Traffic shift section found busy hours or shifted user agents, say so here,
+   with the rule expression.
 2. The fixes you made, with file:line and test results.
 3. The larger issues, ranked by user impact, each with its evidence and the
    recommended action, including any commands for the user to run.

@@ -2,13 +2,21 @@
 
 **Type:** Runbook
 **Status:** Current (set up 2026-12-05 on the Mac mini; the launchd agent is installed once the steps below are done)
-**Last verified:** 2026-12-07
+**Last verified:** 2026-12-17
 **Code:** `.claude/skills/analyze-traffic/daily_traffic_job.py`, `.claude/skills/analyze-traffic/traffic_digest.py`, `.claude/skills/analyze-traffic/traffic_mail.py`, `.claude/skills/analyze-traffic/mac-mini/install.sh`
 
 Every morning at about 06:00 the Mac mini downloads the last day of production request logs
 (and the app log's warnings and errors, for the morning triage below), summarizes the previous UTC day, compares it with the 14 days before, and emails the admins.
 The email is `[m4d traffic] INCIDENT` when something is new or abnormal, and a plain
-`[m4d traffic] daily` on Mondays otherwise. Design and thresholds: [site-monitoring-and-alerting § 3](../plans/site-monitoring-and-alerting.md#3-daily-traffic-digest-on-the-mac-mini-phase-2).
+`[m4d traffic] daily` on Mondays otherwise.
+
+The same job also runs at 10:00, 14:00, 18:00 and 22:00 as an **early warning**: it checks the
+last 24 hours against the same baseline and mails `[m4d traffic] EARLY WARNING` only for a flag
+it hasn't mailed in the last 24 hours. The daily digest alone reported the 2026-12-17 scraper
+about 23 hours after it started; the early warning would have mailed within about 4.
+A distributed-agent flag lists the exact user-agent strings behind the family, notes when they
+come in near-equal shares (a scraper's rotation list), and gives the Cloudflare rule expression
+for them. Design and thresholds: [site-monitoring-and-alerting § 3](../plans/site-monitoring-and-alerting.md#3-daily-traffic-digest-on-the-mac-mini-phase-2).
 
 ## What's on the machine
 
@@ -18,6 +26,9 @@ The email is `[m4d traffic] INCIDENT` when something is new or abnormal, and a p
 | `local/logs/reports/traffic-<date>.md` | The full daily report (the analyzer's Markdown) |
 | `local/logs/reports/traffic-<date>.json` | The counts the digest compares (no IPs, no query strings) |
 | `local/logs/reports/digest-<date>.txt` | The email as it was built, whether or not it was sent |
+| `local/logs/reports/daily-job-<date>.done` | Written when the daily digest for that UTC day was sent; later runs that day are early warnings |
+| `local/logs/reports/traffic-rolling.md`, `traffic-rolling.json`, `digest-rolling.txt` | The early warning's last-24-hours report, counts and email, rewritten each run |
+| `local/logs/reports/early-warning-sent.json` | Which early-warning flags were mailed when, so each is mailed at most once a day |
 | `~/Library/Logs/m4d-traffic/job.log` | The job's output (launchd writes here; launchd can't write to the DATA volume) |
 | `~/Library/Application Support/m4d-traffic/traffic-digest.json` | Sender and recipients (outside the repo; see setup step 3) |
 | `local/traffic-venv/` | Python venv with `azure-communication-email` (created by `install.sh`) |
@@ -114,7 +125,12 @@ Work through these in order. Steps 1 to 3 need the owner; the rest is scripted.
   (drop `--no-send` to send). Add `--skip-fetch` to use the logs already on disk.
 - A day's summary written less than two hours after that UTC day ended (a run during the day,
   or the first install run) may cover only part of it, so the job rebuilds it on its next run
-  rather than reuse it.
+  rather than reuse it. Summaries from before 2026-12-17 have no exact user-agent list, so the
+  job rebuilds those too, once.
+- Run the early warning by hand: `python -I .claude/skills/analyze-traffic/daily_traffic_job.py --early --no-send`.
+  A failed early-warning run is only logged in `job.log`; the next daily run mails failures.
+- **After pulling the 2026-12-17 change (early warning), run `install.sh` once** so launchd picks
+  up the new schedule. Until then the job still runs only at 06:00.
 
 The Mac mini must be awake at 06:00 to send on time. launchd runs a missed job when the Mac
 wakes, so a sleeping machine delays the email rather than skipping it.
@@ -152,7 +168,9 @@ So a Claude Code session on the Mac mini can triage them without signing in to A
   starting point, and the first weeks of digests are how they get tuned. Each flag's suggested
   next step is written beside it in `check()`, so change the two together.
 - To remove the schedule: `.claude/skills/analyze-traffic/mac-mini/install.sh --uninstall`.
-- To change the time: edit the `StartCalendarInterval` in the template and run `install.sh` again.
+- To change the times: edit the `StartCalendarInterval` in the template and run `install.sh` again.
+  The first run at least 12 hours after a UTC day ends sends that day's digest (`DAILY_AFTER` in
+  `daily_traffic_job.py`); every other run is an early warning.
 - Known gap: the job uses the analyzer's default `IsSpider` lists and throttle settings from
   `m4d/appsettings.json`. If production's App Configuration overrides them, the replay in
   the report will be slightly off. Compare with step 3 of the

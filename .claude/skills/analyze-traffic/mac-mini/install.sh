@@ -37,7 +37,7 @@ plutil -lint "$PLIST" >/dev/null
 
 launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
 launchctl bootstrap "$DOMAIN" "$PLIST"
-echo "Loaded $LABEL: runs daily at 06:00 local time. Log: $HOME/Library/Logs/m4d-traffic/job.log"
+echo "Loaded $LABEL: the daily digest at 06:00 local time, early warnings at 10:00, 14:00, 18:00 and 22:00. Log: $HOME/Library/Logs/m4d-traffic/job.log"
 
 if [[ "${1:-}" == "--run-now" ]]; then
   launchctl kickstart -k "$DOMAIN/$LABEL"

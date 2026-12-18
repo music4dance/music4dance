@@ -15,15 +15,18 @@
     <!-- The job uses paths relative to the repo (local/, m4d/appsettings.json). -->
     <key>WorkingDirectory</key>
     <string>__REPO__</string>
-    <!-- launchd runs this at 06:00 local time, or as soon as the Mac wakes if it was asleep
-         then. Unlike cron, it doesn't skip a run when the machine was off. -->
+    <!-- launchd runs this at each time below, or as soon as the Mac wakes if it was asleep
+         then (missed runs are combined into one). Unlike cron, it doesn't skip a run when the
+         machine was off. The job picks its mode: the 06:00 run sends the daily digest, the
+         others are the early warning (the last 24 hours, mailed only for new flags). -->
     <key>StartCalendarInterval</key>
-    <dict>
-        <key>Hour</key>
-        <integer>6</integer>
-        <key>Minute</key>
-        <integer>0</integer>
-    </dict>
+    <array>
+        <dict><key>Hour</key><integer>6</integer><key>Minute</key><integer>0</integer></dict>
+        <dict><key>Hour</key><integer>10</integer><key>Minute</key><integer>0</integer></dict>
+        <dict><key>Hour</key><integer>14</integer><key>Minute</key><integer>0</integer></dict>
+        <dict><key>Hour</key><integer>18</integer><key>Minute</key><integer>0</integer></dict>
+        <dict><key>Hour</key><integer>22</integer><key>Minute</key><integer>0</integer></dict>
+    </array>
     <key>EnvironmentVariables</key>
     <dict>
         <key>PATH</key>

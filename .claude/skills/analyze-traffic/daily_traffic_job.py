@@ -1,7 +1,20 @@
 #!/usr/bin/env python3
-"""The daily traffic digest, run by launchd on the Mac mini (about 06:00 local time).
+"""The daily traffic digest and the early warning, run by launchd on the Mac mini (06:00, 10:00,
+14:00, 18:00 and 22:00 local time).
 
     python -I .claude/skills/analyze-traffic/daily_traffic_job.py [--day YYYY-MM-DD] [--no-send]
+    python -I .claude/skills/analyze-traffic/daily_traffic_job.py --early [--no-send]
+
+Each run picks its mode: the first run at least 12 hours after the previous UTC day ended (the
+06:00 run, or the next one if the Mac slept through it) does the daily steps below and records
+them as done (daily-job-<date>.done); the other runs do the early warning instead. --day forces the daily steps, --early the early warning.
+
+Early warning: fetch the request log (incremental), summarize the last 24 hours into
+traffic-rolling.md and traffic-rolling.json, and run traffic_digest.py --rolling, which mails
+`[m4d traffic] EARLY WARNING` only for flags not mailed in the last 24 hours. That cuts the time
+from a scraper starting to an email from up to ~30 hours to about 4. A failed early-warning run
+is logged but not mailed (the next daily run mails failures), so a broken job can't mail every
+4 hours.
 
 Steps (see architecture/plans/site-monitoring-and-alerting.md, section 3):
 
@@ -20,6 +33,7 @@ job can't go quiet. A missing digest by 07:00 means the Mac mini or the job is d
 """
 
 import argparse
+import json
 import subprocess
 import sys
 import traceback
@@ -32,6 +46,9 @@ REPORTS = REPO / "local/logs/reports"
 PY = sys.executable
 BASELINE_HOURS = 16 * 24
 COMPLETE_AFTER = timedelta(hours=2)  # how long after a UTC day ends its request log is complete
+DAILY_AFTER = timedelta(hours=12)    # the daily digest for a UTC day waits this long past its end, so
+                                     # the 18:00 and 22:00 Pacific runs (02:00 and 06:00 UTC) stay
+                                     # early warnings and the digest still goes out at about 06:00
 
 
 def run(*cmd, cwd=REPO, capture=False):
@@ -75,6 +92,18 @@ def fetch_app_log():
 
 
 def needs_summary(day):
+    """True when the day has no summary, has one written before its logs could be complete, or
+    has one from before the summary listed exact user-agent strings (rebuilt so the digest has a
+    baseline for them)."""
+    if _needs_summary(day):
+        return True
+    try:
+        return "user_agents" not in json.loads((REPORTS / f"traffic-{day}.json").read_text(encoding="utf-8"))
+    except ValueError:
+        return True
+
+
+def _needs_summary(day):
     """True when the day has no summary, or has one written before its logs could be complete.
 
     The app request log reaches blob storage up to about an hour late, so a summary written
@@ -91,17 +120,44 @@ def needs_summary(day):
 
 def summarize(day):
     """Write traffic-<day>.md and traffic-<day>.json for one UTC day from the app request log."""
-    REPORTS.mkdir(parents=True, exist_ok=True)
     nxt = day + timedelta(days=1)
-    md = REPORTS / f"traffic-{day}.md"
+    summarize_window(f"{day}T00:00", f"{nxt}T00:00", f"traffic-{day}")
+
+
+def summarize_window(since, until, name):
+    """Write <name>.md and <name>.json under the reports folder for [since, until) UTC."""
+    REPORTS.mkdir(parents=True, exist_ok=True)
     result = subprocess.run(
         [PY, "-I", SKILL / "analyze_http_logs.py", "local/logs/requests",
-         "--since", f"{day}T00:00", "--until", f"{nxt}T00:00",
-         "--json", REPORTS / f"traffic-{day}.json"],
+         "--since", since, "--until", until, "--json", REPORTS / f"{name}.json"],
         cwd=REPO, capture_output=True, text=True)
     if result.returncode != 0:
-        raise RuntimeError(f"analyze_http_logs.py failed for {day}: {(result.stderr or result.stdout)[-1500:]}")
-    md.write_text(result.stdout, encoding="utf-8")
+        raise RuntimeError(f"analyze_http_logs.py failed for {name}: {(result.stderr or result.stdout)[-1500:]}")
+    (REPORTS / f"{name}.md").write_text(result.stdout, encoding="utf-8")
+
+
+def daily_done(day):
+    """The daily steps ran for this day: the marker, or (for days the job ran before the marker
+    existed) a digest written once the day's logs were complete."""
+    if (REPORTS / f"daily-job-{day}.done").exists():
+        return True
+    digest = REPORTS / f"digest-{day}.txt"
+    day_end = datetime(day.year, day.month, day.day, tzinfo=timezone.utc) + timedelta(days=1)
+    return (digest.exists()
+            and datetime.fromtimestamp(digest.stat().st_mtime, timezone.utc) >= day_end + COMPLETE_AFTER)
+
+
+def early_warning(send):
+    """Summarize the last 24 hours and mail any flag not mailed in the last 24 hours."""
+    print(update_checkout(), flush=True)
+    run(PY, "-I", SKILL / "../analyze-logs/fetch_logs.py", "requests", "--hours", "26")
+    now = datetime.now(timezone.utc).replace(second=0, microsecond=0)
+    fmt = "%Y-%m-%dT%H:%M"
+    summarize_window((now - timedelta(hours=24)).strftime(fmt), now.strftime(fmt), "traffic-rolling")
+    args = [PY, "-I", SKILL / "traffic_digest.py", "--rolling"]
+    if send:
+        args.append("--send")
+    run(*args)
 
 
 def main():
@@ -109,10 +165,18 @@ def main():
     ap.add_argument("--day", help="UTC day to report (default: yesterday UTC)")
     ap.add_argument("--no-send", action="store_true", help="build the digest but don't send it")
     ap.add_argument("--skip-fetch", action="store_true", help="use the logs already on disk")
+    ap.add_argument("--early", action="store_true", help="run the early warning (the last 24 hours)")
     args = ap.parse_args()
 
     now = datetime.now(timezone.utc)
     day = datetime.fromisoformat(args.day).date() if args.day else now.date() - timedelta(days=1)
+    day_end = datetime(day.year, day.month, day.day, tzinfo=timezone.utc) + timedelta(days=1)
+    if args.early or (not args.day and (daily_done(day) or now < day_end + DAILY_AFTER)):
+        try:
+            early_warning(not args.no_send)
+        except Exception:  # logged only: the next daily run mails failures
+            print("Early warning failed:\n" + traceback.format_exc(), file=sys.stderr, flush=True)
+        return
     notes = []
 
     notes.append(update_checkout())
@@ -143,6 +207,8 @@ def main():
             send_args.append("--plain-daily")
     print("\n".join(notes), flush=True)
     run(*send_args)
+    if not args.no_send:
+        (REPORTS / f"daily-job-{day}.done").write_text(now.isoformat() + "\n", encoding="utf-8")
 
 
 def fail(error):

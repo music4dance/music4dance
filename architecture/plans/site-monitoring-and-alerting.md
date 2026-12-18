@@ -171,6 +171,11 @@ not just blob reads, and the daily job should get the least access it can.
   mini under `local/`, as the logging doc requires.
 - **Volume:** to keep noise down once things settle, send the plain daily email only on
   Mondays (a weekly summary), and send `INCIDENT` emails every day.
+- **Early warning (added 2026-12-17):** the same checks on the last 24 hours, at 10:00, 14:00,
+  18:00 and 22:00, mailed as `[m4d traffic] EARLY WARNING` only for flags not mailed in the last
+  24 hours. A stopgap for the in-app detector below: the 2026-12-17 scraper reached the morning
+  digest about 23 hours after it started. A distributed-agent flag also lists the family's exact
+  user-agent strings and the Cloudflare rule expression for them (see the runbook).
 
 ### Access and secrets on the Mac mini
 
@@ -233,6 +238,11 @@ the cooldowns, the emails and the admin panel.
 - **Multiple instances:** each instance sees only its own requests. At one instance that's
   everything. If the plan scales out, a wave split across instances may fall below the
   thresholds. Note it, and lower the thresholds then if needed.
+- **Count per family as well as per exact string.** The 2026-12-17 scraper rotated 10 exact
+  mobile strings over ~87,500 IPs in 18 hours: about 80 IPs per string in 10 minutes, well under
+  the 500 above, but ~800 for the `Chrome mobile` family. Judge the distributed-agent signal on
+  the family, and name the exact strings (and whether their shares are near-equal) in the email,
+  as the digest does (`ua_rotation.py`).
 - **Watch only:** the detector doesn't block or throttle anything. Acting on a wave (for
   example, telling Cloudflare to challenge that user agent) is a separate decision. See
   [cloudflare-migration](cloudflare-migration.md) and

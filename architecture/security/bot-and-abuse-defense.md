@@ -2,7 +2,7 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-12-03
+**Last verified:** 2026-12-17
 **Code:** `m4d/Middleware/RateLimitingMiddleware.cs`, `m4d/Middleware/Http4xxTrackingMiddleware.cs`,
 `m4d/Middleware/CrawlerThrottleMiddleware.cs`, `m4d/Middleware/CloudflareClientIpMiddleware.cs`,
 `m4d/Security/` (`AuthenticationTracker`, `RateLimitingTracker`, `Http4xxTracker`, `CrawlerThrottle`, `CloudflareClientIp`),
@@ -426,6 +426,7 @@ Procedures that use this page: [runbooks/respond-to-attack](../runbooks/respond-
 
 ## History
 
+- 2026-12-17: A scraper on residential and mobile proxies (about 87,500 IPs in 18 hours, most sending one or two requests) tripled origin traffic, rotating 10 exact mobile user-agent strings in near-equal shares and running the page JavaScript. Per-IP limits and `CrawlerThrottle` can't see it. A Cloudflare custom rule now sends a **Managed Challenge** to those 10 strings (`http.user_agent in {"Mozilla/5.0 (Linux; Android 15; SM-S938B) …" …}`; the full list is in the [read-production-logs](../runbooks/read-production-logs.md#known-signatures) row and in the Cloudflare dashboard). Real visitors with those strings had been under 30 requests an hour. The traffic digest now names the exact strings behind a distributed-agent flag and drafts the rule expression, and an early warning every 4 hours mails it the same day (see [daily-traffic-digest-mac-mini](../runbooks/daily-traffic-digest-mac-mini.md)).
 - 2016: The `SpiderManager` search-result stub was introduced (`7e8bdc20`). The
   `CustomSearchController` call site was added in September 2024 (`07ba2607`).
 - 2026-03-05: A distributed attack from 10+ IPs probed login and register (open-redirect probing,
