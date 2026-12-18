@@ -109,7 +109,9 @@ python -I .claude/skills/analyze-traffic/analyze_http_logs.py local/logs/request
 ```
 
 Add `--json local/logs/reports/traffic-<date>.json` to also write the counts the daily digest
-compares (`traffic_digest.py`; see the runbook in `architecture/runbooks/daily-traffic-digest-mac-mini.md`).
+compares (`traffic_digest.py`; see the runbook in `architecture/runbooks/daily-traffic-digest-mac-mini.md`),
+including the exact user-agent strings seen from 100+ IPs. When one family's IPs jump, the
+digest uses those to name the strings behind it and draft a Cloudflare rule (`ua_rotation.py`).
 Pass `local/logs/http` instead for the platform log (one source per run). Pass
 `--since`/`--until` to pick the window, since the folders keep everything downloaded
 earlier. Runs in seconds for a day (~200k requests). The

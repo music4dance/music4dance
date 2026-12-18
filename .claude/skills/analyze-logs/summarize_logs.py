@@ -13,14 +13,26 @@ The folder keeps every download fetch_logs.py has merged into it, so pass --sinc
 
 When the app request log is on disk (--requests, default local/logs/requests), it also
 lists the 5xx responses in the same window by status and path, with the visitor IPs
-and user agents behind them, to match against the signatures.
+and user agents behind them, to match against the signatures. And it compares the window's
+traffic with the 7 days before it: hours with more than twice the usual requests, and exact
+user-agent strings from many more IPs than usual (a scraper on residential proxies rotating a
+list of agents, which causes no warnings or 5xx at all), with a Cloudflare rule for them.
 """
 
 import argparse
 import re
 import sys
 from collections import Counter, defaultdict
+from datetime import datetime, timedelta
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "analyze-traffic"))
+import ua_rotation  # noqa: E402  (shared with the daily traffic digest)
+
+TRAFFIC_BASELINE_DAYS = 7
+HOUR_RATIO = 2.0        # an hour with more than this multiple of the baseline's median hour
+UA_SHIFT_IPS = 500      # an exact user agent from at least this many IPs in the window ...
+UA_SHIFT_RATIO = 3.0    # ... and more than this multiple of its usual IPs for a window that long
 
 ENTRY = re.compile(
     r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\.\d+ [+-]\d{2}:\d{2} \[(\w+)\] ([^:]+): (.*)$"
@@ -160,6 +172,75 @@ def request_errors(req_dir, since, until, top):
         print(f"      {len(g['ips'])} client(s): {ips}; top agent (x{n}): {agent}")
 
 
+def read_requests(files, since, until):
+    """(timestamp 'YYYY-MM-DD HH:MM:SS', client IP, user agent) for each request in the window."""
+    for p in files:
+        names = []
+        with p.open(encoding="utf-8", errors="replace") as f:
+            for line in f:
+                if line.startswith("#Fields:"):
+                    names = line[len("#Fields:"):].split()
+                    continue
+                if line.startswith("#") or not names:
+                    continue
+                row = dict(zip(names, line.rstrip("\n").split(" ")))
+                ts = f"{row.get('date', '')} {row.get('time', '')}"
+                if in_window(ts, since, until):
+                    yield ts, row.get("cs(X-M4d-Log-Client)", "-"), row.get("cs(User-Agent)", "-").replace("+", " ")
+
+
+def traffic_shift(req_dir, since, until):
+    """Hours busier than usual and exact user agents from far more IPs than usual, against the
+    TRAFFIC_BASELINE_DAYS before the window. Needs --since; the window ends at --until or the
+    last request on disk."""
+    print("=" * 70)
+    if not since:
+        print("Traffic shift: skipped (needs --since)")
+        return
+    start = datetime.fromisoformat(since)
+    base_since = (start - timedelta(days=TRAFFIC_BASELINE_DAYS)).strftime("%Y-%m-%d %H:%M:%S")
+    files = [p for p in sorted(Path(req_dir).glob("requests-*.txt")) if day_in_window(p.name, base_since, until)]
+    hours, base_hours = Counter(), Counter()
+    ua_ips, base_ips = defaultdict(set), defaultdict(set)
+    ua_requests = Counter()
+    last = None
+    for ts, ip, ua in read_requests(files, base_since, until):
+        if ts < since:
+            base_hours[ts[:13]] += 1
+            base_ips[ua].add(ip)
+        else:
+            hours[ts[:13]] += 1
+            ua_ips[ua].add(ip)
+            ua_requests[ua] += 1
+            last = max(last or ts, ts)
+    if not hours or not base_hours:
+        print("Traffic shift: not enough of the app request log on disk for the window and the "
+              f"{TRAFFIC_BASELINE_DAYS} days before it")
+        return
+    base_span = len(base_hours)  # hours with data, so a gap in the baseline doesn't dilute it
+    span = max(1.0, (datetime.fromisoformat(last) - start).total_seconds() / 3600)
+    usual_hour = sorted(base_hours.values())[len(base_hours) // 2]
+    busy = sorted(h for h, n in hours.items() if n > HOUR_RATIO * usual_hour)
+    print(f"Traffic shift against the {TRAFFIC_BASELINE_DAYS} days before the window "
+          f"({base_span} hours of baseline): median hour {usual_hour:,} requests; window median "
+          f"{sorted(hours.values())[len(hours) // 2]:,}, busiest {max(hours.values()):,} at {max(hours, key=hours.get)}:00")
+    if busy:
+        print(f"  {len(busy)} hour(s) over {HOUR_RATIO:g}x the usual hour: {busy[0]}:00 .. {busy[-1]}:00")
+    shifted = []
+    for ua, ips in ua_ips.items():
+        usual = len(base_ips.get(ua, ())) * span / base_span
+        if len(ips) >= UA_SHIFT_IPS and len(ips) > UA_SHIFT_RATIO * usual:
+            shifted.append({"ua": ua, "ips": len(ips), "requests": ua_requests[ua], "usual": usual})
+    shifted.sort(key=lambda u: -u["ips"])
+    if not shifted:
+        print("  No exact user agent from many more IPs than usual.")
+        return
+    print(f"  {len(shifted)} exact user agent(s) from {UA_SHIFT_IPS}+ IPs and over {UA_SHIFT_RATIO:g}x their usual "
+          "IPs for a window this long (a residential-proxy scraper; per-IP limits can't see it):")
+    for line in ua_rotation.describe(shifted[:20], "usual"):
+        print(line)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("root", help="the merged App Service log folder, e.g. local/logs/msc4dnc")
@@ -233,6 +314,7 @@ def main():
 
     if args.requests and Path(args.requests).is_dir():
         request_errors(args.requests, since, until, args.top)
+        traffic_shift(args.requests, since, until)
 
 
 if __name__ == "__main__":

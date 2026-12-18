@@ -392,9 +392,14 @@ def percentile(values, p):
     return ordered[min(len(ordered) - 1, int(round(p * (len(ordered) - 1))))]
 
 
+UA_LIST_MIN_IPS = 100  # exact user-agent strings listed in the --json summary: from this many IPs ...
+UA_LIST_MAX = 100      # ... the most-IPs first, at most this many
+
+
 def daily_summary(rows, kinds, groups, source):
     """The numbers the daily digest compares (analyze-traffic's --json). Counts and user
-    agents only: no IPs, paths with query strings, or referrers."""
+    agents only (families, and the exact strings seen from UA_LIST_MIN_IPS or more IPs):
+    no IPs, paths with query strings, or referrers."""
     day = rows[0][T][:10]
     pages = [r for r, k in zip(rows, kinds) if k == "page"]
     g_req, g_page, g_ms, g_ips = Counter(), Counter(), Counter(), defaultdict(set)
@@ -430,6 +435,23 @@ def daily_summary(rows, kinds, groups, source):
     human_pages = sum(1 for r, k, (fam, g) in zip(rows, kinds, groups)
                       if g == "human" and k == "page" and r[METHOD] == "GET")
 
+    # Exact user-agent strings from many IPs: what a Cloudflare rule has to match when one
+    # family's IP count jumps (a scraper rotating a short list of strings, ua_rotation.py).
+    exact = defaultdict(lambda: {"requests": 0, "ips": set(), "cookieless": 0, "groups": Counter()})
+    for r, (fam, g) in zip(rows, groups):
+        e = exact[r[UA]]
+        e["agent"] = fam
+        e["requests"] += 1
+        e["ips"].add(r[IP])
+        e["cookieless"] += not (r[JSCOOKIE] or r[AUTH])
+        e["groups"][g] += 1
+    user_agents = sorted(
+        [{"ua": ua, "agent": e["agent"], "group": e["groups"].most_common(1)[0][0],
+          "requests": e["requests"], "ips": len(e["ips"]),
+          "cookieless_pct": round(100 * e["cookieless"] / e["requests"], 1)}
+         for ua, e in exact.items() if ua and len(e["ips"]) >= UA_LIST_MIN_IPS],
+        key=lambda u: -u["ips"])[:UA_LIST_MAX]
+
     return {
         "date": day,
         "source": source,
@@ -449,6 +471,7 @@ def daily_summary(rows, kinds, groups, source):
               "cookieless_pct": round(100 * a["cookieless"] / a["requests"], 1)}
              for (fam, g), a in agents.items()],
             key=lambda a: -a["server_ms"]),
+        "user_agents": user_agents,
     }
 
 
