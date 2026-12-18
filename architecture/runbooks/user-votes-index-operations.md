@@ -1,8 +1,8 @@
 # UserVotes Index Operations
 
 **Type:** Runbook
-**Status:** Current. The field is in code; the production rollout (steps 1 to 5 below) hasn't been run.
-**Last verified:** 2026-12-15
+**Status:** Current. Rolled out: `UserVotesFilter` is on in Staging and Production since 2026-12-16.
+**Last verified:** 2026-12-16
 **Code:** `m4dModels/SongIndex.cs` (`BuildIndexFields`, `DocumentFromSong`, `GetCapabilitiesAsync`),
 `m4dModels/IndexCapabilities.cs`, `m4dModels/UserFilter.cs` (`GetODataFilter`),
 `m4d/Utilities/FeatureFlags.cs` (`UserVotesFilter`), `m4d/Controllers/DMController.cs`
@@ -54,17 +54,27 @@ The steps and the trap are the ones for `Artists`, in
    step 3 again.
 5. **Turn on the read switch**, feature flag `UserVotesFilter`. Vote clauses then become exact
    OData, with no in-memory pass, and anonymous visitors can run them (a search that needs the
-   in-memory predicate requires sign-in).
+   in-memory predicate requires sign-in). In App Configuration, label the flag with the
+   environment name exactly as `/Admin/Diagnostics` shows it under Features (labels are
+   case-sensitive). No sentinel bump is needed: flags refresh on their own 5-minute interval,
+   independent of `Configuration:Sentinel`, and the new value shows on the second page load
+   after the interval. The Features list on `/Admin/Diagnostics` shows when it has taken effect.
+   See [configuration-and-feature-flags](../infrastructure/configuration-and-feature-flags.md).
 
 ## Rolling back
 
-Turn `UserVotesFilter` off. Vote clauses go back to the in-memory path at once; the field can stay
-in the index.
+Turn `UserVotesFilter` off. Vote clauses go back to the in-memory path within the same 5-minute
+flag refresh; the field can stay in the index.
 
 ## Local data
 
-Reloading the local index from an `index-*.txt` export taken before the backfill leaves the field
-empty, so after the `reload-local-data` skill, run step 3 until the exports carry it.
+`UserVotes` is computed from each song's history when its document is written, so any
+`index-*.txt` export fills it, even one taken before the backfill. **Load Index** with reset (the
+default, and what the `reload-local-data` skill uses) recreates the index with the field and
+clears the schema cache, so every document it uploads carries `UserVotes`. The
+`UserVotesFilter` flag plays no part: it only decides whether searches read the field. A load
+without reset merges into the existing index, so it writes the field only if that index already
+has it (step 1).
 
 ## Related
 

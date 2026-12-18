@@ -2,7 +2,7 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-10-14
+**Last verified:** 2026-12-16
 **Code:** `m4d/Configuration/M4dApplicationExtensions.cs`, `m4d/Program.cs`,
 `m4d/Utilities/FeatureFlags.cs`, `m4d/appsettings.json`, `m4d/appsettings.Development.json`,
 `m4d.Sandbox/appsettings.json`, `m4d/Properties/launchSettings.json`
@@ -30,11 +30,16 @@ App Service app settings arrive as environment variables. The pipeline sets
 `AZURE_SQL_CONNECTIONSTRING` (see [hosting-and-identity](hosting-and-identity.md#deployment)).
 Nested keys use `__` in environment variables (`FeatureManagement__SongPropertyCompression`).
 
-**When a change takes effect.** App Configuration refreshes everything when
-`Configuration:Sentinel` changes, and feature flags on their own 5-minute interval. That only
-helps code that re-reads `IConfiguration` or `IFeatureManager` per request. Many keys below are
-read once, at service registration or in a constructor of a singleton, and need an app restart.
-The **Read** column says which.
+**When a change takes effect.** App Configuration refreshes key-values when
+`Configuration:Sentinel` changes, and feature flags on their own 5-minute interval. The two are
+independent: a feature flag change needs no sentinel bump, and a sentinel bump doesn't make flags
+reload any sooner. Neither refresh runs in the background. The first request after an interval
+expires starts the refresh without waiting for it, so the new value shows on the request after
+that, on each instance separately. Expect a flag change to show up within about 5 minutes, after
+loading a page twice, and possibly a few minutes after a sentinel change made at the same time.
+That only helps code that re-reads `IConfiguration` or `IFeatureManager` per request. Many keys
+below are read once, at service registration or in a constructor of a singleton, and need an app
+restart. The **Read** column says which.
 
 ## Feature flags
 
@@ -56,6 +61,7 @@ every flag the feature manager knows and its current value.
 | `PublicApi` | Registers the OpenIddict public-API foundation | `PublicApiServiceCollectionExtensions.AddPublicApiFoundation` | `false` | `false` | `false` |
 | `SongPropertyCompression` | Whether song property logs are written compressed to Azure Search (reads handle both) | `AddM4dApplication` sets `m4dModels.SongPropertyCompression.Enabled` | `true` | `true` | `true` |
 | `UsageLogging` | Server-side page-view logging, when client-side logging is off | `DMController` | (unset: off) | `true` | (unset) |
+| `UserVotesFilter` | Vote clauses in the user filter run as OData on the `UserVotes` index field instead of in memory. On in Staging and Production since 2026-12-16; see [runbooks/user-votes-index-operations](../runbooks/user-votes-index-operations.md) | `DMController.ReadCapabilities` | `false` | `true` | (unset) |
 
 Two flags are **not** evaluated through `IFeatureManager`. `PublicApi` and
 `SongPropertyCompression` are read as plain configuration values
@@ -235,6 +241,8 @@ splitter analyses. These only affect opt-in analysis tests.
 - 2026-10-14: AutoMapper license key expiry emailed from 30 days ahead (`LicenseKeyCredential`).
 - 2026-11-18: `EdgeCache` section (Cloudflare edge cache for anonymous pages).
 - 2026-11-19: `AssetArchive` section: recent builds' bundles kept for HTML cached before a deploy.
+- 2026-12-16: `UserVotesFilter` flag, on in Staging and Production. Clarified that flag refresh
+  is independent of the sentinel.
 
 ## Related
 
