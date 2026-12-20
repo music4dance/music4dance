@@ -17,7 +17,7 @@ namespace m4d.Controllers;
 /// <summary>
 /// Partner API keys for the standalone partner API (m4d-api): partner developers generate and
 /// revoke their own client's keys, and admins manage clients, their limits and who can issue keys.
-/// See architecture/plans/partner-api-standalone-host.md.
+/// See architecture/infrastructure/partner-api.md.
 /// </summary>
 [Authorize]
 public class PartnerKeysController(

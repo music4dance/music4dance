@@ -40,6 +40,10 @@ public partial class SongResolver
 {
     public const int MaxTextLength = 300;
     public const int MaxCandidates = 3;
+
+    // The title/artist query matches any of the words, so it asks for more hits than it returns
+    // and keeps the first MaxCandidates that aren't unrelated (MatchEvidence.Unrelated)
+    public const int TitleSearchSize = 10;
     private const string SongUrlBase = "https://www.music4dance.net/song/details?id=";
     private static readonly string[] Meters = ["4/4", "3/4", "2/4"];
 
@@ -131,7 +135,7 @@ public partial class SongResolver
 
         if (!string.IsNullOrWhiteSpace(request.Title) && !string.IsNullOrWhiteSpace(request.Artist))
         {
-            var options = new SearchOptions { Filter = IndexFields.ConfirmedOnly, Size = MaxCandidates };
+            var options = new SearchOptions { Filter = IndexFields.ConfirmedOnly, Size = TitleSearchSize };
             foreach (var field in IndexFields.Searched)
             {
                 options.SearchFields.Add(field);
@@ -139,9 +143,15 @@ public partial class SongResolver
             var docs = await Query(
                 $"{StripOperators(request.Title)} {StripOperators(request.Artist)}", options, "titleArtist",
                 queries, cancellationToken);
-            if (docs.Count > 0)
+            // Best first, as Search ranked them; songs that only share a word with the request
+            // aren't candidates, so a track with none left is a miss
+            var candidates = docs
+                .Select(d => ToCandidate(d, request, null))
+                .Where(c => !MatchEvidence.Unrelated(c.Evidence))
+                .Take(MaxCandidates)
+                .ToArray();
+            if (candidates.Length > 0)
             {
-                var candidates = docs.Select(d => ToCandidate(d, request, null)).ToArray();
                 return new ResolveResult("fuzzy", "titleArtist", candidates, queries);
             }
         }

@@ -38,6 +38,18 @@ public static partial class MatchEvidence
     }
 
     /// <summary>
+    /// A title/artist hit that isn't the requested song at all, only one that shares a word with
+    /// it: a title that doesn't match ("Spanish Rice" for "Rice Rice Baby"), or one that matches
+    /// only in part by an unrelated artist ("Ice" by Pablo Nouvelle for "Ice Ice Baby" by Vanilla
+    /// Ice). The resolver leaves these out rather than return them as low-confidence candidates,
+    /// so a track the catalog doesn't have comes back as none instead of fuzzy. An exact title by
+    /// a different artist (a cover) and a partial title by the same artist (a live version or a
+    /// remaster) stay, as low or medium.
+    /// </summary>
+    public static bool Unrelated(Evidence evidence) =>
+        evidence.TitleMatch == "none" || (evidence.TitleMatch == "partial" && evidence.ArtistMatch == "none");
+
+    /// <summary>
     /// exact (ignoring case and surrounding space), normalized (same letters and digits once
     /// accents and punctuation are dropped), partial (one contains the other), or none.
     /// </summary>

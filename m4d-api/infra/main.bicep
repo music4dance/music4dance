@@ -1,5 +1,5 @@
 // Infrastructure for one m4d-api environment (test or prod), deployed into its own resource
-// group by deploy.ps1. See architecture/plans/partner-api-standalone-host.md.
+// group by deploy.ps1. See architecture/infrastructure/partner-api.md.
 //
 // Not covered here: the Search Index Data Reader role on the index behind the alias. Search
 // indexes aren't ARM resources, so Bicep can't scope a role assignment to one; deploy.ps1 does it.

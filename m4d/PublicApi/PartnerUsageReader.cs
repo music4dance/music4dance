@@ -6,8 +6,8 @@ using m4dApi;
 namespace m4d.PublicApi;
 
 /// <summary>
-/// One client's counts for one UTC day, as m4d-api's usage table holds them. See the Metering
-/// section of architecture/plans/partner-api-standalone-host.md.
+/// One client's counts for one UTC day, as m4d-api's usage table holds them. See the Limits and usage
+/// section of architecture/infrastructure/partner-api.md.
 /// </summary>
 public record PartnerUsageDay(
     DateOnly Day,

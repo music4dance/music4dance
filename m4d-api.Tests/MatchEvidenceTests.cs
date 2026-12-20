@@ -18,6 +18,22 @@ public class MatchEvidenceTests
     }
 
     [TestMethod]
+    [DataRow("Rice Rice Baby", "Mark Jonathan Davis", "Spanish Rice", "Randy Carlos", true)]
+    [DataRow("Ice Ice Baby", "Vanilla Ice", "Ice", "Pablo Nouvelle", true)]
+    [DataRow("Ice Ice Baby", "Vanilla Ice", "Hooked", "Vanilla Ice", true)]
+    [DataRow("Moon River", "Andy Williams", "Moon River", "Lisa Ono", false)]
+    [DataRow("Uptown Funk (feat. Bruno Mars)", "Mark Ronson", "Uptown Funk", "Mark Ronson", false)]
+    [DataRow("Uptown Funk", "Mark Ronson", "Uptown Funk", "Mark Ronson & Bruno Mars", false)]
+    [DataRow("Wake Me Up Before You Go Go", "Wham!", "Wake Me Up Before You Go-Go", "Wham!", false)]
+    public void Unrelated_DropsHitsThatOnlyShareAWord(
+        string title, string artist, string foundTitle, string foundArtist, bool expected)
+    {
+        var evidence = MatchEvidence.Build(title, artist, null, foundTitle, foundArtist, null);
+
+        Assert.AreEqual(expected, MatchEvidence.Unrelated(evidence));
+    }
+
+    [TestMethod]
     [DataRow("Blue Bayou", "Linda Ronstadt", 231, 233, "high")]
     [DataRow("Blue Bayou", "Linda Ronstadt", null, 233, "high")]
     [DataRow("Blue Bayou", "Linda Ronstadt", 231, null, "high")]

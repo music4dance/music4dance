@@ -65,7 +65,7 @@ this. The concepts (`CodeVersion` / `ConfigVersion`, `SongIndexNext`, naming) ar
    serving `songs-prod-N`. The script grants the function's identity Search Index Data Reader on
    the new index, waits for the role to propagate, then repoints the alias and checks
    `https://api.music4dance.net/v1/health`. In the other order the API returns 503 until the
-   role arrives. See [partner-api-standalone-host](../plans/partner-api-standalone-host.md)
+   role arrives. See [partner-api](../infrastructure/partner-api.md)
    § Index coupling.
 5. **Make it permanent:** fold the `SongIndexNext` / `SongFilterNext` differences into the base
    classes, bump `CodeVersion` to N+1, and set `SEARCHINDEXVERSION` = N+1 in `azure-pipelines.yml`.

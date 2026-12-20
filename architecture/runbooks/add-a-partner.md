@@ -12,8 +12,8 @@ and an API key. It also covers rotating and revoking a partner's keys, and the o
 each web app needs before its pages can issue keys.
 
 For why it works this way (key format, the partner-keys vault, limits), see
-[partner-api-standalone-host](../plans/partner-api-standalone-host.md) § Authentication and
-§ Metering.
+[partner-api](../infrastructure/partner-api.md) § Authentication and
+§ Limits and usage.
 
 | Environment | Web app (issues keys) | API | Partner-keys vault | Key prefix |
 | --- | --- | --- | --- | --- |
@@ -173,5 +173,5 @@ Keys issued this way don't appear on the web app's pages, which list only what's
 
 ## Related
 
-- [partner-api-standalone-host](../plans/partner-api-standalone-host.md): the design, limits and failure modes
+- [partner-api](../infrastructure/partner-api.md): the design, limits and failure modes
 - [deploy](deploy.md): deploying the web app

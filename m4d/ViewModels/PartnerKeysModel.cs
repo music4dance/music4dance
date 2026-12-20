@@ -1,5 +1,7 @@
 using m4d.PublicApi;
 
+using m4dApi;
+
 namespace m4d.ViewModels;
 
 public class PartnerKeysModel
@@ -40,6 +42,17 @@ public class PartnerUnmatchedModel
     public PartnerDrainResult Drained { get; init; }
     public string Message { get; init; }
     public string Error { get; init; }
+
+    /// <summary>
+    /// How a candidate compares with the track the partner looked up, graded by the API's own
+    /// rules (m4d-api/MatchEvidence.cs). It's the evidence the partner got back with a fuzzy
+    /// result, unless the song has been edited since.
+    /// </summary>
+    public static Evidence EvidenceFor(PartnerUnmatchedTrack track, Song song) =>
+        MatchEvidence.Build(track.Title, track.Artist, track.DurationSeconds, song.Title, song.Artist, song.Length);
+
+    // The resolver no longer returns these (MatchEvidence.Unrelated); older rows still list them
+    public static bool IsUnrelated(Evidence evidence) => MatchEvidence.Unrelated(evidence);
 }
 
 public class IssuedKeyModel

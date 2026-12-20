@@ -263,4 +263,4 @@ change, but no page sets it yet. Until then "claimed" is as far as the record go
   the payment success page.
 - [account-management](account-management.md): user deletion and merge.
 - [admin-pages](admin-pages.md): admin navigation.
-- [partner-api-standalone-host](../plans/partner-api-standalone-host.md): DanzQ and `PartnerClient`.
+- [partner-api](../infrastructure/partner-api.md): DanzQ and `PartnerClient`.

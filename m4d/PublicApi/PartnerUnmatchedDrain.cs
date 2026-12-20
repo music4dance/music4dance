@@ -21,7 +21,7 @@ public record PartnerDrainResult(int Messages, int Tracks, int Pairs, int Droppe
 /// point at different songs) becomes shared-id candidate pairs, so the shared-id review page
 /// merges or separates them; fuzzy and missed tracks become rows in PartnerUnmatchedTracks, one
 /// per track with its request count. See the Reviewing unmatched ids section of
-/// architecture/plans/partner-api-standalone-host.md.
+/// architecture/infrastructure/partner-api.md.
 /// </summary>
 /// <remarks>
 /// A message is deleted only after its rows are saved. If the delete itself fails, the rows stay

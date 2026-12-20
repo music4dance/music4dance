@@ -10,7 +10,7 @@ namespace m4dApi;
 /// The partner API key format and the Key Vault layout, shared by the function (which validates
 /// keys) and the web app (which issues them). The web app links this file rather than referencing
 /// the function project, so it must stay dependency-free. See the Authentication section of
-/// architecture/plans/partner-api-standalone-host.md.
+/// architecture/infrastructure/partner-api.md.
 /// </summary>
 /// <remarks>
 /// A key reads <c>m4d_live_7KQ2M9XA4PZT_hR3v…</c>: a prefix naming the environment, a 12

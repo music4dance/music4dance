@@ -3,7 +3,7 @@
     Issues, lists or revokes partner API keys by hand, straight in the partner-keys vault.
 
 .DESCRIPTION
-    The manual fallback from architecture/plans/partner-api-standalone-host.md: the web app's
+    The manual fallback from architecture/infrastructure/partner-api.md: the web app's
     Partner API keys page is the normal way to issue keys, and this does the same vault writes
     for when that page isn't available. You need Key Vault Secrets Officer on the vault (deploy.ps1
     grants it to the person deploying the test environment).

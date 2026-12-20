@@ -32,7 +32,7 @@ public enum PartnerUnmatchedStatus
 /// Status is a concurrency token: the drain and the admin actions both write it, from different
 /// contexts, so neither can overwrite the other's change unseen. Ambiguous results go to
 /// SharedIdCandidates instead. See the Reviewing unmatched ids section of
-/// architecture/plans/partner-api-standalone-host.md.
+/// architecture/infrastructure/partner-api.md.
 /// </summary>
 public class PartnerUnmatchedTrack
 {

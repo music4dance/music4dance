@@ -309,7 +309,7 @@ and whether a buyer's bonus month applies to a buyer who isn't subscribed (stage
 - [users-admin/offers-and-codes](../users-admin/offers-and-codes.md): stage 1 as built.
 - [payments-and-premium](../users-admin/payments-and-premium.md): purchases, tiers, the
   `premium` role and expiry, which gifts and offer codes build on.
-- [partner-api-standalone-host](partner-api-standalone-host.md): the DanzQ partner relationship
+- [partner-api](../infrastructure/partner-api.md): the DanzQ partner relationship
   and `PartnerClient`.
 - [account-management](../users-admin/account-management.md): user deletion and merge, which
   must carry claims.
