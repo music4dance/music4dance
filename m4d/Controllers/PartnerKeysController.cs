@@ -427,6 +427,87 @@ public class PartnerKeysController(
     }
 
     //
+    // POST: /PartnerKeys/AttachSameSongs
+    // Attach ids for every pending track, most requested first, whose candidates include exactly
+    // one song with the same title and artist and a length within MatchEvidence.LengthTolerance
+    // (MatchEvidence.SameSong). The ISRC doesn't count against a match: a remaster or a regional
+    // release dances the same. A track with two such songs is a duplicate on our side and is left
+    // for a person, as is one whose ids find no track on the services.
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    [Authorize(Roles = AdminRole)]
+    public async Task<ActionResult> AttachSameSongs(string show = null)
+    {
+        var pending = (await Database.Context.PartnerUnmatchedTracks
+                .Where(t => t.Status == PartnerUnmatchedStatus.Pending)
+                .OrderByDescending(t => t.Requests).ThenByDescending(t => t.LastSeen)
+                .ToListAsync())
+            .Where(t => t.HasTrackId && t.Candidates.Count > 0)
+            .Take(AttachSameSongsLimit)
+            .ToList();
+        if (pending.Count == 0)
+        {
+            return UnmatchedBack(show, "No pending tracks have candidates to attach.");
+        }
+
+        IReadOnlyDictionary<Guid, Song> songs;
+        try
+        {
+            songs = await Database.SongIndex.FindCurrentSongs(pending.SelectMany(t => t.Candidates));
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Couldn't load candidate songs to attach same-song matches");
+            return UnmatchedBack(show, error: "Search is unavailable, so nothing was attached.");
+        }
+
+        int attached = 0, noTrack = 0, skipped = 0;
+        foreach (var track in pending)
+        {
+            var song = PartnerUnmatchedModel.SameSongCandidate(track, songs);
+            if (song == null)
+            {
+                continue;
+            }
+
+            var tracks = await ServiceTracks(track);
+            if (tracks.Count == 0)
+            {
+                noTrack++;
+                continue;
+            }
+
+            await MusicServiceManager.AttachTracksToSong(Database, song, tracks);
+            Resolve(track, PartnerUnmatchedStatus.Attached, song.SongId);
+            try
+            {
+                _ = await Database.Context.SaveChangesAsync();
+                attached++;
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                // Another admin or the drain changed the row since it was read; the ids are
+                // attached either way, and the row shows again on the next pass if it's still open
+                Database.Context.Entry(track).State = EntityState.Detached;
+                skipped++;
+            }
+        }
+
+        logger.LogInformation("{User} attached {Attached} same-song partner tracks ({NoTrack} found no service track, {Skipped} changed meanwhile)",
+            UserName, attached, noTrack, skipped);
+        var notes = new[]
+            {
+                noTrack > 0 ? $"{noTrack} whose ids found no track on the services" : null,
+                skipped > 0 ? $"{skipped} changed by someone else meanwhile" : null,
+            }
+            .Where(n => n != null)
+            .ToArray();
+        return UnmatchedBack(show,
+            $"Attached ids for {attached} same-song match(es)." +
+            (notes.Length > 0 ? $" Skipped {string.Join(" and ", notes)}." : string.Empty));
+    }
+
+    //
     // POST: /PartnerKeys/MarkUnmatchedAdded
     // After the song was added on the Add Song page (/Song/Augment?id=…, where the dances are
     // chosen), finds it by the partner's ids and records it. The Apple Music and Spotify ids name
@@ -563,6 +644,9 @@ public class PartnerKeysController(
 
     // The page drains a few batches; the background drain catches up on anything larger
     private const int UnmatchedPageBatches = 5;
+
+    // Each attach looks up one or two tracks on the services; keep one click under a minute or so
+    private const int AttachSameSongsLimit = 100;
     private const int UnmatchedPageSize = 100;
 
     private async Task<List<ServiceTrack>> ServiceTracks(PartnerUnmatchedTrack track)

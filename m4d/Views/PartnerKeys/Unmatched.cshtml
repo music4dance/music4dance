@@ -33,9 +33,12 @@
 <p>
     Each candidate shows the evidence the API sent back with it: how its title and artist compare
     with the lookup's, the length difference when the partner sent a length, and the resulting
-    confidence. A <strong>high</strong> candidate on a pending track is usually the right
-    recording under other ids. With no length difference shown, the partner sent no length, so
-    compare the lengths yourself before attaching.
+    confidence. Length is shown but doesn't lower the confidence: a remaster, a live take or an
+    extended mix at the same tempo is the same song for dancing. A <strong>high</strong> candidate
+    (title and artist both match) is marked <strong>same song</strong>, and
+    <strong>Attach all same-song matches</strong> attaches the partner's ids for every pending
+    track with exactly one such candidate. A track with two is a duplicate on our side, and is
+    left for you.
 </p>
 <p>
     Lookups whose ids pointed at <em>different</em> songs (<strong>ambiguous</strong>) go to
@@ -76,6 +79,17 @@
            href="@Url.Action("Unmatched", "PartnerKeys", new { show = PartnerUnmatchedModel.All })">All</a>
     </li>
 </ul>
+
+@if (Model.Show != PartnerUnmatchedModel.Found && Model.SameSongCount > 0)
+{
+    @using (Html.BeginForm("AttachSameSongs", "PartnerKeys", FormMethod.Post, new { @class = "mb-3" }))
+    {
+        @Html.AntiForgeryToken()
+        <input type="hidden" name="show" value="@Model.Show" />
+        <button type="submit" class="btn btn-primary">Attach all same-song matches</button>
+        <span class="text-muted small ms-2">@Model.SameSongCount pending on this page</span>
+    }
+}
 
 <div class="table-responsive">
     <table class="table table-sm align-top">
@@ -132,6 +146,7 @@
                                 {
                                     var evidence = PartnerUnmatchedModel.EvidenceFor(track, song);
                                     var unrelated = PartnerUnmatchedModel.IsUnrelated(evidence);
+                                    var sameSong = PartnerUnmatchedModel.IsSameSong(evidence);
                                     <span class="badge @ConfidenceClass(evidence.Confidence)">@evidence.Confidence</span>
                                     <a href="/song/details?id=@song.SongId" target="_blank" rel="noopener">@song.Title</a>
                                     <span>by @song.Artist</span>
@@ -141,6 +156,10 @@
                                         @if (evidence.LengthDeltaSeconds is { } delta)
                                         {
                                             <text> · ±@(delta) s</text>
+                                        }
+                                        @if (sameSong)
+                                        {
+                                            <text> · <strong>same song</strong></text>
                                         }
                                         @if (unrelated)
                                         {

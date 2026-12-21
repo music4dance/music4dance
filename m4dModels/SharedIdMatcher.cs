@@ -11,7 +11,8 @@ public static class SharedIdMatcher
     /// <summary>
     /// Songs whose lengths are further apart than this, in seconds, are almost certainly
     /// different recordings (a live take, an extended mix), so they aren't merged without review.
-    /// The add-time match uses the same pairwise rule (LengthsAgree, LengthsApart).
+    /// The add-time match uses the same pairwise rule (LengthsAgree, LengthsApart). The partner
+    /// API keeps a copy, MatchEvidence.LengthTolerance in m4d-api: change the two together.
     /// </summary>
     public const int LengthTolerance = 15;
 

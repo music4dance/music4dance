@@ -158,18 +158,21 @@ third-party app decides whether to show a result, ask "Is this the song?", or sa
 apostrophes and punctuation are dropped, along with the joining words "and", "feat", "ft" and
 "featuring", so "Don't" matches "Dont" and "Simon & Garfunkel" matches "Simon and Garfunkel"), `partial` (one contains the other) or `none`.
 
-- `low`: a `partial` or `none` title, a `none` artist, or a length off by more than 15 seconds
-  (`ConflictingLengthDelta`), whatever the text says. A title that only contains the other ("Blue
-  Bayou" against "Blue Bayou (Live)") is usually a different version.
-- `high`: an `exact` or `normalized` title and artist, and a length within 5 seconds
-  (`SupportingLengthDelta`) or no length to compare.
-- `medium`: anything else, such as a `partial` artist (`feat.` credits).
+- `low`: a `partial` or `none` title, or a `none` artist. A title that only contains the other
+  ("Blue Bayou" against "Blue Bayou (Live)") may be a version at another tempo, and the text
+  alone can't tell.
+- `high`: an `exact` or `normalized` title and artist, and a length within 15 seconds
+  (`MatchEvidence.LengthTolerance`) or no length to compare (`MatchEvidence.SameSong`).
+- `medium`: anything else, such as a `partial` artist (`feat.` credits), or the same title and
+  artist more than 15 seconds apart.
 
-**Length is the strongest tie-breaker.** The same title and artist on a different recording
-(live, extended mix, radio edit, re-recording) usually differs in length, and often in tempo,
-which is exactly what matters for dancing. Without the partner's `durationSeconds` there's
-nothing to compare, and an exact title and artist come back `high` whatever the length. The
-thresholds are starting values (see [Open questions](#open-questions)).
+**Length grades the match with the same 15-second tolerance as the shared-id review**
+(`SharedIdMatcher.LengthTolerance`; `m4d-api` keeps a copy, since it doesn't reference
+`m4dModels`, so change the two together). For music4dance two recordings are the same song when they dance the same: a
+remaster or a regional release is within a few seconds and counts as the same song. A live take
+or an extended mix further apart may still dance the same, but the length can't say so, so it's
+`medium` rather than `high` and isn't attached without a person. Tempo is the real test; see
+[Open questions](#open-questions).
 
 The confidence levels are guidance and part of the contract only as "high means more likely than
 medium." The `evidence` fields and each candidate's `lengthSeconds` are stable, so the partner can
@@ -562,11 +565,17 @@ songs, and the page shows a count of pending partner pairs on `/SharedIds`.
 Each candidate shows its **evidence**: a confidence badge, how its title and artist compare with
 the lookup's, and the length difference when the partner sent a length. It's computed on the page
 with the API's own `MatchEvidence` against the song as it is now, so it's the evidence the
-partner got back unless the song has been edited since. Candidates the resolver now leaves out
-as unrelated (listed on rows from before 2026-12-20) are marked as such.
+partner got back unless the song has been edited since. A candidate that now grades as
+unrelated (a song retitled since the lookup) is marked as such.
 
 Actions, each returning to the view it was taken from:
 
+- **Attach all same-song matches** (`AttachSameSongs`), above the table when the page has any:
+  for up to 100 pending tracks, most requested first, whose candidates include exactly one song
+  that is the same song (`MatchEvidence.SameSong`: title and artist `exact` or `normalized`,
+  and a length within 15 seconds or none to compare, whatever the ISRC), attaches the partner's ids to it as **attach ids** does. A track
+  with two such songs is a duplicate on our side and is left for a person, as is one whose ids
+  find no track on the services. Such candidates are marked **same song** on the page.
 - **attach ids** on a candidate, or **Attach** to any song id: looks up the partner's Apple Music
   and Spotify ids as service tracks and calls `MusicServiceManager.AttachTracksToSong`, which adds
   their ISRCs and runs the `SharedIdLog.CheckIds` guard, so an id another song holds becomes a
@@ -830,14 +839,18 @@ for both the partner and the website, but that's a business decision, not a prer
 1. **Duration.** The first partner (`danzq`) started sending `durationSeconds` after 2026-12-20,
    so length is now evidence on their lookups. Whether they'd rather also compare each
    candidate's `lengthSeconds` with their own tolerance is still open.
-2. **Fuzzy thresholds.** The ±5 s / ±15 s length bands and the text-match rules are starting
-   values. Tune them against real recognitions once durations arrive.
-3. **Accepted-candidate feedback.** Would the partner report which fuzzy candidate a user accepted?
+2. **Fuzzy thresholds.** The ±15 s length tolerance and the text-match rules are starting
+   values. Tune them against real recognitions now that durations arrive.
+3. **Tempo as evidence.** If the partner can send the track's tempo, a candidate within a few
+   percent of ours could count as the same song even with a `partial` title, a different artist
+   or a length outside the tolerance (live versions, covers, extended mixes). A grouping of
+   recordings under one composition is a larger option.
+4. **Accepted-candidate feedback.** Would the partner report which fuzzy candidate a user accepted?
    That's the best signal for attaching ids to songs, but it's a write path, however narrow, and
    needs the same care as the voting API.
-4. **Starting limits.** The spike showed 20 req/s is absorbed easily on a normal day, but a strict
+5. **Starting limits.** The spike showed 20 req/s is absorbed easily on a normal day, but a strict
    20% carve-out of one replica argues for ~5 req/s. The client secret can set either per partner.
-5. **Startup warming.** Fetching a token and running one Search query at startup would cut about
+6. **Startup warming.** Fetching a token and running one Search query at startup would cut about
    0.5 s from a cold start. It depends on how the partner app handles a 2.5 s first lookup.
 
 ## Future improvements
@@ -1008,7 +1021,8 @@ minute.
 - 2026-12-20: unrelated title hits left out of fuzzy results; candidate evidence on the review
   page; this doc moved from `plans/partner-api-standalone-host.md` and rewritten as a reference.
 - 2026-12-21: per-client lookups (`PartnerUnmatchedClients`) and the partner's read-only lookups
-  page.
+  page; the length bands (5 s high, over 15 s low) replaced by one 15-second tolerance between
+  `high` and `medium`; **Attach all same-song matches** on the review page.
 
 ## Related
 

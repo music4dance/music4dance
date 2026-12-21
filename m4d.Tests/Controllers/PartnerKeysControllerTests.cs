@@ -387,7 +387,8 @@ public class PartnerKeysControllerTests
     // The review page grades candidates with the API's own rules, against the lookup's text
     [TestMethod]
     [DataRow("Ice Ice Baby", "Vanilla Ice", 271, "high", false)]
-    [DataRow("Ice Ice Baby", "Vanilla Ice", 300, "low", false)]
+    [DataRow("Ice Ice Baby", "Vanilla Ice", 285, "high", false)]
+    [DataRow("Ice Ice Baby", "Vanilla Ice", 400, "medium", false)]
     [DataRow("Ice Ice Baby (Live)", "Vanilla Ice", null, "low", false)]
     [DataRow("Spanish Rice", "Mariachi Band", null, "low", true)]
     public void EvidenceFor_GradesACandidateAgainstTheLookup(
@@ -400,5 +401,64 @@ public class PartnerKeysControllerTests
 
         Assert.AreEqual(confidence, evidence.Confidence);
         Assert.AreEqual(unrelated, m4d.ViewModels.PartnerUnmatchedModel.IsUnrelated(evidence));
+    }
+
+    // Attach all same-song matches: exactly one candidate with the same title and artist, within
+    // the length tolerance
+    [TestMethod]
+    public void SameSongCandidate_TakesTheOneSongWithTheSameTitleArtistAndLength()
+    {
+        Guid a = Guid.NewGuid(), b = Guid.NewGuid(), c = Guid.NewGuid(), d = Guid.NewGuid();
+        var songs = new Dictionary<Guid, Song>
+        {
+            [a] = new() { SongId = a, Title = "Ice Ice Baby (Live)", Artist = "Vanilla Ice", Length = 270 },
+            [b] = new() { SongId = b, Title = "Ice Ice Baby", Artist = "Vanilla Ice", Length = 284 },
+            [c] = new() { SongId = c, Title = "Ice Ice Baby", Artist = "Glee Cast", Length = 270 },
+            [d] = new() { SongId = d, Title = "Ice Ice Baby", Artist = "Vanilla Ice", Length = 400 },
+        };
+        var track = new PartnerUnmatchedTrack
+        {
+            Title = "Ice Ice Baby", Artist = "Vanilla Ice", DurationSeconds = 270, CandidateSongIds = $"{a},{b},{c},{d}",
+        };
+
+        Assert.AreEqual(b, m4d.ViewModels.PartnerUnmatchedModel.SameSongCandidate(track, songs)?.SongId);
+    }
+
+    [TestMethod]
+    public void SameSongCandidate_LeavesTwoSameSongsForAPerson()
+    {
+        Guid a = Guid.NewGuid(), b = Guid.NewGuid();
+        var songs = new Dictionary<Guid, Song>
+        {
+            [a] = new() { SongId = a, Title = "Ice Ice Baby", Artist = "Vanilla Ice" },
+            [b] = new() { SongId = b, Title = "ice ice baby", Artist = "Vanilla Ice" },
+        };
+        var track = new PartnerUnmatchedTrack { Title = "Ice Ice Baby", Artist = "Vanilla Ice", CandidateSongIds = $"{a},{b}" };
+
+        Assert.IsNull(m4d.ViewModels.PartnerUnmatchedModel.SameSongCandidate(track, songs));
+    }
+
+    [TestMethod]
+    public void SameSongCandidate_CountsTwoIdsOfOneSongOnce()
+    {
+        // The second id was merged into the first since the lookup; FindCurrentSongs maps both to it
+        Guid a = Guid.NewGuid(), merged = Guid.NewGuid();
+        var song = new Song { SongId = a, Title = "Ice Ice Baby", Artist = "Vanilla Ice" };
+        var songs = new Dictionary<Guid, Song> { [a] = song, [merged] = song };
+        var track = new PartnerUnmatchedTrack { Title = "Ice Ice Baby", Artist = "Vanilla Ice", CandidateSongIds = $"{a},{merged}" };
+
+        Assert.AreEqual(a, m4d.ViewModels.PartnerUnmatchedModel.SameSongCandidate(track, songs)?.SongId);
+    }
+
+    [TestMethod]
+    public async Task AttachSameSongs_NothingPending_SaysSo()
+    {
+        var setup = await Create();
+        SignIn(setup.Controller, DanceMusicCoreService.SiteAdminRole);
+        _ = await AddTrack(setup.Context, PartnerUnmatchedStatus.Found);
+
+        var result = await setup.Controller.AttachSameSongs();
+
+        StringAssert.Contains(RouteValue(result, "message"), "No pending tracks");
     }
 }

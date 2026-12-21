@@ -53,6 +53,29 @@ public class PartnerUnmatchedModel
 
     // The resolver no longer returns these (MatchEvidence.Unrelated); older rows still list them
     public static bool IsUnrelated(Evidence evidence) => MatchEvidence.Unrelated(evidence);
+
+    public static bool IsSameSong(Evidence evidence) => MatchEvidence.SameSong(evidence);
+
+    /// <summary>
+    /// The one song among the track's candidates whose title and artist both match
+    /// and whose length is within the tolerance (MatchEvidence.SameSong); null when there's none, or more than one
+    /// (a duplicate on our side, which needs a person). The candidates are looked up in
+    /// <paramref name="songs"/>, which follows merges, so two ids of one song count once.
+    /// </summary>
+    public static Song SameSongCandidate(PartnerUnmatchedTrack track, IReadOnlyDictionary<Guid, Song> songs)
+    {
+        var same = track.Candidates
+            .Select(c => songs.TryGetValue(c, out var song) ? song : null)
+            .Where(song => song != null && MatchEvidence.SameSong(EvidenceFor(track, song)))
+            .GroupBy(song => song.SongId).Select(g => g.First())
+            .Take(2)
+            .ToList();
+        return same.Count == 1 ? same[0] : null;
+    }
+
+    /// <summary>Pending rows with an id to attach and one same-song candidate.</summary>
+    public int SameSongCount => Tracks.Count(t =>
+        t.Status == PartnerUnmatchedStatus.Pending && t.HasTrackId && SameSongCandidate(t, Songs) != null);
 }
 
 /// <summary>
