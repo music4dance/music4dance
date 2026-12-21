@@ -11,7 +11,7 @@ public record IssuedKey(string Key, string KeyId, string ClientId, string Manual
 /// Issues and revokes partner API keys and keeps client limits in step with the partner-keys
 /// vault. SQL holds metadata only (who, when, label); the key's hash goes only to the vault and
 /// the key only to the person who generated it. See the Authentication section of
-/// architecture/plans/partner-api-standalone-host.md.
+/// architecture/infrastructure/partner-api.md.
 /// </summary>
 public class PartnerKeyService(DanceMusicContext context, IPartnerKeyVault vault, IConfiguration configuration)
 {

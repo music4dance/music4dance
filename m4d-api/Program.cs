@@ -37,7 +37,7 @@ builder.Logging.Services.Configure<LoggerFilterOptions>(options =>
 });
 
 // SEARCH_INDEX is an index alias (songs-api-test / songs-api-prod), so an index version cutover
-// is an alias repoint, not a redeploy. See architecture/plans/partner-api-standalone-host.md.
+// is an alias repoint, not a redeploy. See architecture/infrastructure/partner-api.md.
 var configuration = builder.Configuration;
 var endpoint = new Uri(configuration.GetValue<string>("SEARCH_ENDPOINT"));
 var indexName = configuration.GetValue<string>("SEARCH_INDEX");

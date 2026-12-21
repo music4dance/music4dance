@@ -50,7 +50,7 @@ A second pipeline file, `azure-pipelines-api.yml`, set up like `azure-pipelines.
 - **Service connection:** the existing `m4d-release`.
 - **Separate from the web app pipeline.** Being able to deploy the API without touching the web
   app (and the other way round) is a goal of the standalone host (see
-  [partner-api-standalone-host § Operations](partner-api-standalone-host.md#operations)). A
+  [partner-api § Operations](../infrastructure/partner-api.md#operations)). A
   combined "deploy both" option can come later if changes that need both turn out to be common:
   the shared key format (`PartnerKeyFormat.cs`) or index field changes.
 
@@ -71,7 +71,7 @@ A second pipeline file, `azure-pipelines-api.yml`, set up like `azure-pipelines.
 - [ci-cd-and-release](../infrastructure/ci-cd-and-release.md): the second pipeline, and the API's
   place in "From PR to production."
 - [runbooks/deploy](../runbooks/deploy.md): the API release steps.
-- [partner-api-standalone-host § Operations](partner-api-standalone-host.md#operations): the
+- [partner-api § Operations](../infrastructure/partner-api.md#operations): the
   Deployment bullet, or the reference doc it becomes.
 - [search-index-breaking-migration](../runbooks/search-index-breaking-migration.md) stays
   pointed at `deploy.ps1`, since the index role grant is part of the infrastructure job.
@@ -88,6 +88,6 @@ A second pipeline file, `azure-pipelines-api.yml`, set up like `azure-pipelines.
 
 ## Related
 
-- [partner-api-standalone-host](partner-api-standalone-host.md)
+- [partner-api](../infrastructure/partner-api.md)
 - [ci-cd-and-release](../infrastructure/ci-cd-and-release.md)
 - [runbooks/deploy](../runbooks/deploy.md)

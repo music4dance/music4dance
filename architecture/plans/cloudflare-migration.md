@@ -135,7 +135,7 @@ anyone could create an app with that name and claim the target. App Service has 
 `asuid` TXT records for verification for years, so nothing depends on `awverify`.
 
 **`api` stays DNS only** when the
-[partner API](partner-api-standalone-host.md#operations) gets its custom domain:
+[partner API](../infrastructure/partner-api.md#operations) gets its custom domain:
 
 - Its Flex site-scoped managed certificate can only be issued and renewed while the name
   resolves to the function, the same problem Phase 5 solves for `www`.

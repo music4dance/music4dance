@@ -8,7 +8,7 @@ namespace m4d.PublicApi;
 /// <summary>
 /// Writes to the partner-keys vault that m4d-api reads: key hashes (key-{keyId}) and client limits
 /// (client-{clientId}). The web app's managed identity has Key Vault Secrets Officer on that vault
-/// only. See architecture/plans/partner-api-standalone-host.md.
+/// only. See architecture/infrastructure/partner-api.md.
 /// </summary>
 public interface IPartnerKeyVault
 {

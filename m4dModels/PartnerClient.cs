@@ -4,7 +4,7 @@ namespace m4dModels;
 /// A partner that calls the standalone partner API (m4d-api) with its own API keys. The id is
 /// also the client's name in the partner-keys vault (secret client-{Id}) and in the API's usage
 /// table, so it can't change. The limits are copied to the vault, where the API reads them; null
-/// means the API's default. See architecture/plans/partner-api-standalone-host.md.
+/// means the API's default. See architecture/infrastructure/partner-api.md.
 /// </summary>
 public class PartnerClient
 {

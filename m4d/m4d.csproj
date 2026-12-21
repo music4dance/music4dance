@@ -139,5 +139,7 @@
     <Compile Include="..\m4d-api\PartnerUsage.cs" Link="PublicApi\PartnerUsage.cs" />
     <!-- The unmatched-queue message, so the drain reads what the API writes -->
     <Compile Include="..\m4d-api\UnmatchedTracks.cs" Link="PublicApi\UnmatchedTracks.cs" />
+    <!-- The resolver's match evidence, so the review page grades candidates the way the API does -->
+    <Compile Include="..\m4d-api\MatchEvidence.cs" Link="PublicApi\MatchEvidence.cs" />
   </ItemGroup>
 </Project>

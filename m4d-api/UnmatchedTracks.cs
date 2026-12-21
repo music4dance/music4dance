@@ -13,7 +13,7 @@ public record UnmatchedCandidate(string SongId, string[] MatchedBy);
 /// queue and the web app reads it back. <see cref="Count"/> is how many lookups of the track an
 /// instance saw since its last flush, so a popular miss is one message per flush, not one per
 /// call. Linked into the web app, so both sides share one shape. See the Reviewing unmatched ids
-/// section of architecture/plans/partner-api-standalone-host.md.
+/// section of architecture/infrastructure/partner-api.md.
 /// </summary>
 public record UnmatchedMessage(
     string ClientId,

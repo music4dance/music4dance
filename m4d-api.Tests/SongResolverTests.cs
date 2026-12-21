@@ -177,13 +177,50 @@ public class SongResolverTests
         Assert.AreEqual("Blue Bayou Linda Ronstadt  feat. Roy Orbison ", text);
         CollectionAssert.AreEqual(IndexFields.Searched, options.SearchFields.ToArray());
         Assert.AreEqual(IndexFields.ConfirmedOnly, options.Filter);
-        Assert.AreEqual(SongResolver.MaxCandidates, options.Size);
+        Assert.AreEqual(SongResolver.TitleSearchSize, options.Size);
 
         Assert.AreEqual("fuzzy", result.Match);
         Assert.AreEqual("titleArtist", result.Method);
         CollectionAssert.AreEqual(new[] { "a", "b" }, result.Candidates.Select(c => c.SongId).ToArray());
         Assert.AreEqual(new Evidence("exact", "partial", 2, "medium"), result.Candidates[0].Evidence);
         Assert.AreEqual("low", result.Candidates[1].Evidence.Confidence);
+    }
+
+    [TestMethod]
+    public async Task Resolve_LeavesOutTitleHitsThatOnlyShareAWord()
+    {
+        var search = new FakeSearch().Returns(
+            Song("spanish-rice", title: "Spanish Rice", artist: "Randy Carlos"),
+            Song("ice", title: "Ice", artist: "Pablo Nouvelle"),
+            Song("cover", title: "Ice Ice Baby", artist: "Someone Else"),
+            Song("hooked", title: "Hooked", artist: "Vanilla Ice"),
+            Song("live", title: "Ice Ice Baby (Live)", artist: "Vanilla Ice"),
+            Song("original", title: "Ice Ice Baby", artist: "Vanilla Ice"),
+            Song("remix", title: "Ice Ice Baby (Remix)", artist: "Vanilla Ice"));
+
+        var result = await search.Resolver.Resolve(
+            Request(title: "Ice Ice Baby", artist: "Vanilla Ice"), CancellationToken.None);
+
+        // Search's order is kept, and only the first MaxCandidates related hits are returned
+        Assert.AreEqual("fuzzy", result.Match);
+        CollectionAssert.AreEqual(
+            new[] { "cover", "live", "original" }, result.Candidates.Select(c => c.SongId).ToArray());
+    }
+
+    [TestMethod]
+    public async Task Resolve_ReturnsNoneWhenEveryTitleHitIsUnrelated()
+    {
+        var search = new FakeSearch().Returns().Returns(
+            Song("walking", title: "Walking on Sunshine", artist: "Katrina & The Waves"),
+            Song("waves", title: "waves", artist: "Miguel"));
+
+        var result = await search.Resolver.Resolve(
+            Request(isrc: Isrc, title: "Love Shine a Light", artist: "Katrina and the Waves"), CancellationToken.None);
+
+        Assert.AreEqual("none", result.Match);
+        Assert.IsNull(result.Method);
+        Assert.IsEmpty(result.Candidates);
+        Assert.HasCount(2, result.Queries);
     }
 
     [TestMethod]

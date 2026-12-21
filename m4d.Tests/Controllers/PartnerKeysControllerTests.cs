@@ -300,4 +300,22 @@ public class PartnerKeysControllerTests
 
         Assert.IsInstanceOfType<NotFoundResult>(await setup.Controller.DismissUnmatched(999));
     }
+
+    // The review page grades candidates with the API's own rules, against the lookup's text
+    [TestMethod]
+    [DataRow("Ice Ice Baby", "Vanilla Ice", 271, "high", false)]
+    [DataRow("Ice Ice Baby", "Vanilla Ice", 300, "low", false)]
+    [DataRow("Ice Ice Baby (Live)", "Vanilla Ice", null, "low", false)]
+    [DataRow("Spanish Rice", "Mariachi Band", null, "low", true)]
+    public void EvidenceFor_GradesACandidateAgainstTheLookup(
+        string title, string artist, int? length, string confidence, bool unrelated)
+    {
+        var track = new PartnerUnmatchedTrack { Title = "Ice Ice Baby", Artist = "Vanilla Ice", DurationSeconds = 270 };
+        var song = new Song { Title = title, Artist = artist, Length = length };
+
+        var evidence = m4d.ViewModels.PartnerUnmatchedModel.EvidenceFor(track, song);
+
+        Assert.AreEqual(confidence, evidence.Confidence);
+        Assert.AreEqual(unrelated, m4d.ViewModels.PartnerUnmatchedModel.IsUnrelated(evidence));
+    }
 }

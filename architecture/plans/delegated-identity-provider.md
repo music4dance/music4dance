@@ -9,7 +9,7 @@
 flow itself: registration, email confirmation, password reset, lockout, TOTP 2FA, and the
 login-page bot defenses. The [public API plan](public-api-authorization.md#identity-provider-strategy)
 deferred the question of handing that to a hosted service. With the
-[partner API](partner-api-standalone-host.md) shipped and the per-user OAuth work no longer
+[partner API](../infrastructure/partner-api.md) shipped and the per-user OAuth work no longer
 urgent, this plan takes it up: what we can delegate, what has to stay, what it costs in money
 and effort, how sign-in changes for users, and how it fits with letting third-party apps act for
 a user.
@@ -589,7 +589,7 @@ Checked 2026-12-11.
 ## Related
 
 - [public-api-authorization](public-api-authorization.md): the OpenIddict design this plan sits behind, and its earlier identity-provider survey
-- [partner-api-standalone-host](partner-api-standalone-host.md): the partner API, unaffected
+- [partner-api](../infrastructure/partner-api.md): the partner API, unaffected
 - [account-management](../users-admin/account-management.md): usernames, roles, deletion and merge, which all stay
 - [bot-and-abuse-defense](../security/bot-and-abuse-defense.md): the identity-endpoint layer most of which retires
 - [music-service-api-calls](../music-services/music-service-api-calls.md): Spotify user tokens, which Phase 0 moves out of the cookie

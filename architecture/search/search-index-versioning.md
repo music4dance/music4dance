@@ -51,7 +51,7 @@ by their base name (`SongIndexProd`, `SongIndexTest`, …) and version suffix.
 The partner API (`m4d-api`) doesn't read these settings. It queries the Search **aliases**
 `songs-api-prod` and `songs-api-test`, which point at `songs-prod-N` and `songs-test-N`, so a
 cutover needs one more step: repointing them with `m4d-api/infra/repoint-alias.ps1` (runbook step
-4). See [partner-api-standalone-host](../plans/partner-api-standalone-host.md) § Index coupling.
+4). See [partner-api](../infrastructure/partner-api.md) § Index coupling.
 
 ### `SongFilter` Versioning
 

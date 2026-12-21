@@ -6,6 +6,13 @@
     ViewBag.BreadCrumbs = BreadCrumbItem.BuildAdminTrail(ViewBag.Title, AdminSection.PartnerApi);
 
     string Length(int? seconds) => seconds is { } s ? $"{s / 60}:{s % 60:00}" : "–";
+
+    string ConfidenceClass(string confidence) => confidence switch
+    {
+        "high" => "bg-success",
+        "medium" => "bg-warning text-dark",
+        _ => "bg-secondary",
+    };
 }
 
 <h1>@ViewBag.Title</h1>
@@ -22,6 +29,13 @@
     most requested ones found the right song, and mark each <strong>match checked</strong>; if a
     later lookup finds nothing, it's pending again. <strong>Dismiss</strong> is final: use it for
     a track that isn't a song we want.
+</p>
+<p>
+    Each candidate shows the evidence the API sent back with it: how its title and artist compare
+    with the lookup's, the length difference when the partner sent a length, and the resulting
+    confidence. A <strong>high</strong> candidate on a pending track is usually the right
+    recording under other ids. With no length difference shown, the partner sent no length, so
+    compare the lengths yourself before attaching.
 </p>
 <p>
     Lookups whose ids pointed at <em>different</em> songs (<strong>ambiguous</strong>) go to
@@ -116,9 +130,23 @@
                             <div class="mb-1">
                                 @if (Model.Songs.TryGetValue(candidate, out var song))
                                 {
+                                    var evidence = PartnerUnmatchedModel.EvidenceFor(track, song);
+                                    var unrelated = PartnerUnmatchedModel.IsUnrelated(evidence);
+                                    <span class="badge @ConfidenceClass(evidence.Confidence)">@evidence.Confidence</span>
                                     <a href="/song/details?id=@song.SongId" target="_blank" rel="noopener">@song.Title</a>
                                     <span>by @song.Artist</span>
                                     <span class="text-muted">(@Length(song.Length))</span>
+                                    <div class="text-muted">
+                                        title @evidence.TitleMatch · artist @evidence.ArtistMatch
+                                        @if (evidence.LengthDeltaSeconds is { } delta)
+                                        {
+                                            <text> · ±@(delta) s</text>
+                                        }
+                                        @if (unrelated)
+                                        {
+                                            <text> · <em>unrelated: no longer returned</em></text>
+                                        }
+                                    </div>
                                     @if (track.IsOpen && track.HasTrackId)
                                     {
                                         @using (Html.BeginForm("AttachUnmatched", "PartnerKeys", FormMethod.Post, new { style = "display:inline" }))
