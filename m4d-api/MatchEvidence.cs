@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text;
-using System.Text.RegularExpressions;
 
 namespace m4dApi;
 
@@ -10,7 +9,7 @@ public record Evidence(string TitleMatch, string ArtistMatch, int? LengthDeltaSe
 /// Compares a recognized title and artist with a title/artist search hit. Pure strings in,
 /// evidence out, so the rules can be tuned (or moved) without touching the search code.
 /// </summary>
-public static partial class MatchEvidence
+public static class MatchEvidence
 {
     // Starting thresholds from the plan; tune against real recognitions
     public const int SupportingLengthDelta = 5;
@@ -21,7 +20,7 @@ public static partial class MatchEvidence
         string title, string artist, int? lengthSeconds)
     {
         var titleMatch = TextMatch(requestedTitle, title);
-        var artistMatch = TextMatch(requestedArtist, artist);
+        var artistMatch = ArtistMatch(requestedArtist, artist);
         int? delta = requestedSeconds.HasValue && lengthSeconds.HasValue
             ? Math.Abs(requestedSeconds.Value - lengthSeconds.Value)
             : null;
@@ -44,14 +43,17 @@ public static partial class MatchEvidence
     /// Ice). The resolver leaves these out rather than return them as low-confidence candidates,
     /// so a track the catalog doesn't have comes back as none instead of fuzzy. An exact title by
     /// a different artist (a cover) and a partial title by the same artist (a live version or a
-    /// remaster) stay, as low or medium.
+    /// remaster) stay, as low or medium. Matching errs on the liberal side: an artist that shares
+    /// a name with the requested one ("Bruno Mars &amp; Mark Ronson" for "Mark Ronson, Bruno Mars")
+    /// counts as partial, not none, so a remaster by a differently credited act is kept.
     /// </summary>
     public static bool Unrelated(Evidence evidence) =>
         evidence.TitleMatch == "none" || (evidence.TitleMatch == "partial" && evidence.ArtistMatch == "none");
 
     /// <summary>
     /// exact (ignoring case and surrounding space), normalized (same letters and digits once
-    /// accents and punctuation are dropped), partial (one contains the other), or none.
+    /// accents, apostrophes, punctuation and joining words such as "and" and "feat." are
+    /// dropped), partial (one contains the other), or none.
     /// </summary>
     public static string TextMatch(string requested, string found)
     {
@@ -68,16 +70,47 @@ public static partial class MatchEvidence
         return a == b ? "normalized" : a.Contains(b) || b.Contains(a) ? "partial" : "none";
     }
 
+    /// <summary>
+    /// TextMatch, except that two artists that would be none but share a name ("Simon &amp;
+    /// Garfunkel" and "Paul Simon", "Bruno Mars &amp; Mark Ronson" and "Mark Ronson, Bruno Mars")
+    /// are partial. Filler words ("the", "band", "orchestra") don't count as a shared name.
+    /// </summary>
+    public static string ArtistMatch(string requested, string found)
+    {
+        var match = TextMatch(requested, found);
+        if (match != "none")
+        {
+            return match;
+        }
+        var requestedWords = Words(requested);
+        return Words(found).Any(requestedWords.Contains) ? "partial" : "none";
+    }
+
+    private static HashSet<string> Words(string s) =>
+        [.. Normalize(s).Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(w => !ArtistFiller.Contains(w))];
+
+    private static readonly HashSet<string> ArtistFiller =
+    [
+        "the", "a", "an", "of", "his", "her", "their", "band", "orchestra", "dj", "mc", "lil",
+        "el", "la", "las", "le", "les", "los", "de", "y"
+    ];
+
+    // Joining words that catalogs spell differently ("&" or "and", "feat." or a comma) and that
+    // carry no meaning for a match; dropped from both sides
+    private static readonly HashSet<string> Connectors = ["and", "feat", "ft", "featuring"];
+
     private static string Normalize(string s)
     {
         var decomposed = (s ?? string.Empty).Normalize(NormalizationForm.FormD);
         var kept = decomposed
             .Where(c => CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark)
+            // An apostrophe joins rather than splits, so "Don't" matches "Dont"
+            .Where(c => c is not ('\'' or '\u2019' or '\u2018' or '\u02BC' or '`'))
             .Select(c => char.IsLetterOrDigit(c) ? char.ToLowerInvariant(c) : ' ')
             .ToArray();
-        return Whitespace().Replace(new string(kept), " ").Trim();
+        var words = new string(kept)
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Where(w => !Connectors.Contains(w));
+        return string.Join(' ', words);
     }
-
-    [GeneratedRegex("\\s+")]
-    private static partial Regex Whitespace();
 }

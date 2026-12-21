@@ -147,12 +147,16 @@ third-party app decides whether to show a result, ask "Is this the song?", or sa
   that doesn't match at all, or one that matches only in part by an artist that doesn't match at
   all. When none are left, the result is `none`. An exact title by another artist (a cover) and
   a partial title by the same artist (a live version, a remaster, a `feat.` credit) stay, as
-  `low` or `medium`.
+  `low` or `medium`. Matching errs toward keeping a hit: an artist pair that shares a name
+  ("Simon & Garfunkel" and "Paul Simon", "Bruno Mars & Mark Ronson" and "Mark Ronson, Bruno
+  Mars") is `partial`, not `none` (`MatchEvidence.ArtistMatch`; filler words such as "the",
+  "band" and "orchestra" don't count).
 - **None** has no candidates.
 
 **Confidence** (`m4d-api/MatchEvidence.cs`). Title and artist are each compared as `exact`
-(ignoring case and surrounding space), `normalized` (the same letters and digits once accents and
-punctuation are dropped), `partial` (one contains the other) or `none`.
+(ignoring case and surrounding space), `normalized` (the same letters and digits once accents,
+apostrophes and punctuation are dropped, along with the joining words "and", "feat", "ft" and
+"featuring", so "Don't" matches "Dont" and "Simon & Garfunkel" matches "Simon and Garfunkel"), `partial` (one contains the other) or `none`.
 
 - `low`: a `partial` or `none` title, a `none` artist, or a length off by more than 15 seconds
   (`ConflictingLengthDelta`), whatever the text says. A title that only contains the other ("Blue
@@ -816,8 +820,6 @@ for both the partner and the website, but that's a business decision, not a prer
   latest lookup's. We've asked the first partner whether they want it.
 - **Title-only `none` rows** sit in `Pending` with only Dismiss. They'd fit better beside `Found`,
   as demand.
-- **Artist normalization:** "&" and "and" don't normalize to the same text, so "Katrina & the
-  Waves" against "Katrina and the Waves" is `none`.
 - **A `Partner API` source filter on `/SharedIds`.** The unmatched page shows the pending count
   instead.
 
