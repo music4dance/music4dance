@@ -105,7 +105,7 @@ procedural, to become a runbook.
 | [ci-cd-and-release](infrastructure/ci-cd-and-release.md) | Ref | GitHub workflows (CI-SERVER `-warnaserror`, CI-CLIENT lint/type-check/tests, DCO, nightly E2E), `main` ruleset, Dependabot, the Azure DevOps deploy pipeline, PR-to-production flow |
 | [configuration-and-feature-flags](infrastructure/configuration-and-feature-flags.md) | Ref | Every configuration key and feature flag: where it's read, its source (appsettings, App Configuration / Key Vault, env vars, user secrets) and default |
 | [data-layer](infrastructure/data-layer.md) | Ref | SQL vs search index, `DanceMusicContext` and Identity, the `DanceMusicService` façade, EF migrations (tooling, startup apply), admin backup/restore |
-| [partner-api](infrastructure/partner-api.md) | Ref | The partner API (`m4d-api`, Azure Functions over the search index, independent of the web app): the resolve contract and match evidence, API keys and the partner-keys vault, limits and the usage table and page, the unmatched queue and its review page, capacity, operations, and why it isn't in the web app |
+| [partner-api](infrastructure/partner-api.md) | Ref | The partner API (`m4d-api`, Azure Functions over the search index, independent of the web app): the resolve contract and match evidence, API keys and the partner-keys vault, limits and the usage table and page, the unmatched queue, its review page and the partner's read-only lookups page, capacity, operations, and why it isn't in the web app |
 
 ## Observability
 

@@ -226,7 +226,8 @@ public class PartnerUnmatchedDrain(
     private async Task<int> RecordTrack(UnmatchedMessage message)
     {
         var key = message.Key;
-        var row = await Context.PartnerUnmatchedTracks.FirstOrDefaultAsync(t => t.TrackKey == key);
+        var row = await Context.PartnerUnmatchedTracks.Include(t => t.Clients)
+            .FirstOrDefaultAsync(t => t.TrackKey == key);
         if (row == null)
         {
             row = new PartnerUnmatchedTrack
@@ -240,11 +241,14 @@ public class PartnerUnmatchedDrain(
         }
 
         // Resolved rows keep counting, as demand, but keep their status
-        row.Requests += Math.Max(message.Count, 1);
+        var count = Math.Max(message.Count, 1);
+        row.Requests += count;
         if (message.FirstSeen < row.FirstSeen)
         {
             row.FirstSeen = message.FirstSeen;
         }
+
+        RecordClient(row, message, count);
 
         // The latest lookup's details win; ids and names only fill in what's missing
         row.Isrc ??= Cut(message.Isrc, 12);
@@ -278,6 +282,39 @@ public class PartnerUnmatchedDrain(
         }
 
         return 1;
+    }
+
+    // The client's own lookups of the track, for its read-only lookups page
+    private static void RecordClient(PartnerUnmatchedTrack row, UnmatchedMessage message, int count)
+    {
+        var clientId = Cut(message.ClientId, 40);
+        if (clientId == null)
+        {
+            return;
+        }
+
+        var link = row.Clients.FirstOrDefault(c => c.ClientId == clientId);
+        if (link == null)
+        {
+            link = new PartnerUnmatchedClient
+            {
+                ClientId = clientId,
+                FirstSeen = message.FirstSeen,
+                LastSeen = message.LastSeen,
+            };
+            row.Clients.Add(link);
+        }
+
+        link.Requests += count;
+        if (message.FirstSeen < link.FirstSeen)
+        {
+            link.FirstSeen = message.FirstSeen;
+        }
+
+        if (message.LastSeen > link.LastSeen)
+        {
+            link.LastSeen = message.LastSeen;
+        }
     }
 
     private static string Detail(UnmatchedMessage message)

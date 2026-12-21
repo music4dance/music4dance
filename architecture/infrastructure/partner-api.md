@@ -2,8 +2,8 @@
 
 **Type:** Reference
 **Status:** Current. Live on test and production; the first partner (`danzq`) is on the test API, and its production key is the last step of [add-a-partner](../runbooks/add-a-partner.md). Longer-period usage is proposed in [partner-api-usage-history](../plans/partner-api-usage-history.md).
-**Last verified:** 2026-12-20
-**Code:** `m4d-api/` (Azure Functions project: `/v1/health`, and `/v1/songs/resolve` behind partner API keys, a per-client rate limit, a daily cap and a soft daily limit that only warns, with lookups that don't match exactly sent to the unmatched queue), with infrastructure, alerts, the deploy script and the alias repoint script in `m4d-api/infra/` and unit tests in `m4d-api.Tests/`. The web app's side (key pages, usage page, unmatched-queue drain and review page) is under `m4d/PublicApi/` and `m4d/Controllers/PartnerKeysController.cs`. Reads the index built by `m4dModels/SongIndex.cs`, guarded by `m4dModels.Tests/PartnerApiIndexContractTests.cs`.
+**Last verified:** 2026-12-21
+**Code:** `m4d-api/` (Azure Functions project: `/v1/health`, and `/v1/songs/resolve` behind partner API keys, a per-client rate limit, a daily cap and a soft daily limit that only warns, with lookups that don't match exactly sent to the unmatched queue), with infrastructure, alerts, the deploy script and the alias repoint script in `m4d-api/infra/` and unit tests in `m4d-api.Tests/`. The web app's side (key pages, usage page, unmatched-queue drain, review page and the partner's read-only lookups page) is under `m4d/PublicApi/` and `m4d/Controllers/PartnerKeysController.cs`. Reads the index built by `m4dModels/SongIndex.cs`, guarded by `m4dModels.Tests/PartnerApiIndexContractTests.cs`.
 
 The partner API lets a third-party app's backend look up a recognized track and get back its
 dances and tempo. The first partner is an app that sells its own subscription; its backend calls
@@ -544,8 +544,12 @@ a web app with `PartnerApi:UnmatchedQueueUri` set, and the review page drains up
   contexts. When an admin resolved the row after the drain read it, the drain's save fails; it
   reads the row again and retries once, so the admin's status stands.
 - `ClientId` is the latest lookup's client only, and `Requests` adds up every client's lookups.
-  With one partner that's exact; with more, a per-client view would need a link table (see
-  [Future improvements](#future-improvements)).
+  Each client's own lookups go in `PartnerUnmatchedClients` (keyed on the track and client, with
+  that client's `Requests` and first and last seen), saved with the track, for the
+  [partner's lookups page](#the-partners-lookups-page). A race between two drains adding the same
+  link fails the save like the `TrackKey` race does, as an outage, so the message is retried. The
+  migration that added it (`PartnerUnmatchedClients`, 2026-12-21) deleted the existing rows
+  rather than backfill them, while the API was only on test.
 
 ### The review page
 
@@ -586,6 +590,32 @@ Actions, each returning to the view it was taken from:
 endpoint as `unmatchedQueueUri`; set it as `PartnerApi:UnmatchedQueueUri`
 (`https://m4dapitest.queue.core.windows.net/`, `https://m4dapiprod.queue.core.windows.net/`) and
 restart. Steps are in [add-a-partner](../runbooks/add-a-partner.md) § 0.
+
+### The partner's lookups page
+
+`/PartnerKeys/Lookups?clientId=…` (**Unmatched lookups** on `/PartnerKeys`, **Lookups** on
+`/PartnerKeys/Clients`) is a read-only view of one client's rows, for that client's developers
+and admins, with the same `CanManage` check as the usage page. It lists the tracks the client
+looked up that came back `fuzzy` or `none`, most looked up by that client first, 100 at a time,
+with the client's own count and dates, the latest result, and what was done about each, in the
+partner's terms:
+
+| Status | Shown as |
+| --- | --- |
+| `Pending` | In review |
+| `Found` | Found by title (send an Apple Music or Spotify id for an exact match) |
+| `Checked` | Match confirmed |
+| `Attached` | Fixed: lookups with their ids now match exactly |
+| `Added` | Added: likewise |
+| `Dismissed` | Not added |
+
+**Open** (`Pending` and `Found`, the default), **Resolved** and **All** filter it. The counts
+and dates are the client's own; the latest result, candidates and ids are the track's, from its
+latest lookup by any client, which is the most useful view and nothing a partner needs kept from
+another. Candidates show their evidence, computed on the page as on the review page. The song column links the song a lookup finds now: the
+one the ids went to, or for `Found` the title match. It doesn't show who resolved a row or other
+clients' lookups, and it doesn't drain the queue, so it runs up to about 20 minutes behind.
+`ambiguous` lookups aren't listed.
 
 ---
 
@@ -797,9 +827,9 @@ for both the partner and the website, but that's a business decision, not a prer
 
 ## Open questions
 
-1. **Duration.** As of 2026-12-20 the first partner (`danzq`) sends no `durationSeconds` on any
-   lookup in the unmatched queue, so length can't be used as evidence. We've asked for it, and
-   asked whether they'd rather compare each candidate's `lengthSeconds` with their own tolerance.
+1. **Duration.** The first partner (`danzq`) started sending `durationSeconds` after 2026-12-20,
+   so length is now evidence on their lookups. Whether they'd rather also compare each
+   candidate's `lengthSeconds` with their own tolerance is still open.
 2. **Fuzzy thresholds.** The ±5 s / ±15 s length bands and the text-match rules are starting
    values. Tune them against real recognitions once durations arrive.
 3. **Accepted-candidate feedback.** Would the partner report which fuzzy candidate a user accepted?
@@ -814,10 +844,6 @@ for both the partner and the website, but that's a business decision, not a prer
 
 - **Longer-period usage:** a range selector with a monthly rollup, and CSV download, first; see
   [partner-api-usage-history](../plans/partner-api-usage-history.md).
-- **A read-only review page for partners:** their own lookups from the unmatched table, with what
-  was done about each, on `/PartnerKeys`. It needs a per-client link table (`TrackId`, `ClientId`,
-  `Requests`, first and last seen) updated by the drain, since a row's `ClientId` is only its
-  latest lookup's. We've asked the first partner whether they want it.
 - **Title-only `none` rows** sit in `Pending` with only Dismiss. They'd fit better beside `Found`,
   as demand.
 - **A `Partner API` source filter on `/SharedIds`.** The unmatched page shows the pending count
@@ -981,6 +1007,8 @@ minute.
 - #475 (2026-12-06): the `Found` status for fuzzy rows with nothing to attach.
 - 2026-12-20: unrelated title hits left out of fuzzy results; candidate evidence on the review
   page; this doc moved from `plans/partner-api-standalone-host.md` and rewritten as a reference.
+- 2026-12-21: per-client lookups (`PartnerUnmatchedClients`) and the partner's read-only lookups
+  page.
 
 ## Related
 

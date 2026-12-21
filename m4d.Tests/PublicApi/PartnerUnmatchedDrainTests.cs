@@ -135,6 +135,28 @@ public class PartnerUnmatchedDrainTests
     }
 
     [TestMethod]
+    public async Task Drain_CountsEachClientsLookupsOfATrackSeparately()
+    {
+        var queue = new FakeQueue()
+            .Add(Message("none", count: 3))
+            .Add(Message("none", count: 2, seen: Seen.AddHours(2)) with { ClientId = "other" })
+            .Add(Message("none", count: 4, seen: Seen.AddHours(1)));
+
+        _ = await Drain().Drain(queue, 5, CancellationToken.None);
+
+        var row = await _dms.Context.PartnerUnmatchedTracks.Include(t => t.Clients).SingleAsync();
+        Assert.AreEqual(9, row.Requests);
+        Assert.AreEqual("other", row.ClientId);
+        var acme = row.Clients.Single(c => c.ClientId == "acme");
+        Assert.AreEqual(7, acme.Requests);
+        Assert.AreEqual(Seen, acme.FirstSeen);
+        Assert.AreEqual(Seen.AddHours(1), acme.LastSeen);
+        var other = row.Clients.Single(c => c.ClientId == "other");
+        Assert.AreEqual(2, other.Requests);
+        Assert.AreEqual(Seen.AddHours(2), other.FirstSeen);
+    }
+
+    [TestMethod]
     public async Task Drain_KeepsCountingADismissedTrackWithoutReopeningIt()
     {
         _ = await Drain().Drain(new FakeQueue().Add(Message("none")), 1, CancellationToken.None);

@@ -167,6 +167,13 @@ public class DanceMusicContext(DbContextOptions<DanceMusicContext> options) : Id
         _ = builder.Entity<PartnerUnmatchedTrack>().Ignore(t => t.IsOpen);
         _ = builder.Entity<PartnerUnmatchedTrack>().Ignore(t => t.Candidates);
 
+        _ = builder.Entity<PartnerUnmatchedClient>().ToTable("PartnerUnmatchedClients");
+        _ = builder.Entity<PartnerUnmatchedClient>().HasKey(c => new { c.TrackId, c.ClientId });
+        _ = builder.Entity<PartnerUnmatchedClient>().HasIndex(c => c.ClientId);
+        _ = builder.Entity<PartnerUnmatchedClient>().Property(c => c.ClientId).HasMaxLength(40);
+        _ = builder.Entity<PartnerUnmatchedClient>().HasOne(c => c.Track).WithMany(t => t.Clients)
+            .HasForeignKey(c => c.TrackId).OnDelete(DeleteBehavior.Cascade);
+
         // Offers: partner codes and perks for subscribers (architecture/users-admin/offers-and-codes.md)
         _ = builder.Entity<Offer>().ToTable("Offers");
         _ = builder.Entity<Offer>().Property(o => o.Id).HasMaxLength(64);
@@ -292,6 +299,7 @@ public class DanceMusicContext(DbContextOptions<DanceMusicContext> options) : Id
     public DbSet<PartnerDeveloper> PartnerDevelopers { get; set; }
     public DbSet<PartnerApiKey> PartnerApiKeys { get; set; }
     public DbSet<PartnerUnmatchedTrack> PartnerUnmatchedTracks { get; set; }
+    public DbSet<PartnerUnmatchedClient> PartnerUnmatchedClients { get; set; }
 
     public DbSet<Offer> Offers { get; set; }
     public DbSet<OfferCode> OfferCodes { get; set; }

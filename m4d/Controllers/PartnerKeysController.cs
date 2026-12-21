@@ -3,6 +3,8 @@ using m4d.Services;
 using m4d.Services.ServiceHealth;
 using m4d.ViewModels;
 
+using System.Linq.Expressions;
+
 using m4dApi;
 
 using Microsoft.AspNetCore.Authorization;
@@ -154,6 +156,75 @@ public class PartnerKeysController(
             Error = error
         });
     }
+
+    //
+    // GET: /PartnerKeys/Lookups?clientId=acme&show=open|resolved|all
+    // Read only, for an admin or the client's own developers: the client's lookups that came back
+    // fuzzy or not at all, with what music4dance did about each, most requested by the client
+    // first. Doesn't drain the queue (the background drain runs every 15 minutes), and shows the
+    // client's own counts, not other clients' lookups of the same track.
+    [Authorize(Roles = DeveloperOrAdmin)]
+    public async Task<ActionResult> Lookups(string clientId, string show = null)
+    {
+        if (!await CanManage(clientId))
+        {
+            return Forbid();
+        }
+
+        var client = await keys.Client(clientId);
+        if (client == null)
+        {
+            return NotFound();
+        }
+
+        var view = show is PartnerLookupsModel.Resolved or PartnerLookupsModel.All ? show : PartnerLookupsModel.Open;
+        var links = Database.Context.PartnerUnmatchedClients.AsNoTracking().Where(c => c.ClientId == clientId);
+        var filtered = view switch
+        {
+            PartnerLookupsModel.All => links,
+            PartnerLookupsModel.Resolved => links.Where(ResolvedLookup),
+            _ => links.Where(OpenLookup),
+        };
+        var shown = await filtered
+            .Include(c => c.Track)
+            .OrderByDescending(c => c.Requests).ThenByDescending(c => c.LastSeen)
+            .Take(UnmatchedPageSize)
+            .ToListAsync();
+
+        // The candidates the latest lookup got back, and the song each lookup now finds (the one
+        // the ids went to, or the title-and-artist match): two Search queries for the whole page
+        string error = null;
+        IReadOnlyDictionary<Guid, Song> songs = new Dictionary<Guid, Song>();
+        try
+        {
+            songs = await Database.SongIndex.FindCurrentSongs(shown.SelectMany(c =>
+                c.Track.Candidates.Append(PartnerLookupsModel.SongFor(c.Track) ?? Guid.Empty)));
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Couldn't load songs for the partner lookups page of {Client}", clientId);
+            error = "Songs can't be shown just now. Try again in a few minutes.";
+        }
+
+        return View(new PartnerLookupsModel
+        {
+            Client = client,
+            Lookups = shown,
+            Songs = songs,
+            OpenCount = await links.CountAsync(OpenLookup),
+            TotalCount = await links.CountAsync(),
+            Show = view,
+            IsAdmin = User.IsInRole(AdminRole),
+            Error = error
+        });
+    }
+
+    // PartnerUnmatchedTrack.IsOpen, as queries
+    private static readonly Expression<Func<PartnerUnmatchedClient, bool>> OpenLookup = c =>
+        c.Track.Status == PartnerUnmatchedStatus.Pending || c.Track.Status == PartnerUnmatchedStatus.Found;
+
+    private static readonly Expression<Func<PartnerUnmatchedClient, bool>> ResolvedLookup = c =>
+        c.Track.Status != PartnerUnmatchedStatus.Pending && c.Track.Status != PartnerUnmatchedStatus.Found;
 
     //
     // POST: /PartnerKeys/SaveClient

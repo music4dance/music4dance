@@ -17,7 +17,7 @@ namespace m4dModels.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.15")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -869,6 +869,31 @@ namespace m4dModels.Migrations
                     b.ToTable("PartnerDevelopers", (string)null);
                 });
 
+            modelBuilder.Entity("m4dModels.PartnerUnmatchedClient", b =>
+                {
+                    b.Property<int>("TrackId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ClientId")
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<DateTimeOffset>("FirstSeen")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("LastSeen")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("Requests")
+                        .HasColumnType("int");
+
+                    b.HasKey("TrackId", "ClientId");
+
+                    b.HasIndex("ClientId");
+
+                    b.ToTable("PartnerUnmatchedClients", (string)null);
+                });
+
             modelBuilder.Entity("m4dModels.PartnerUnmatchedTrack", b =>
                 {
                     b.Property<int>("Id")
@@ -1360,6 +1385,17 @@ namespace m4dModels.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("m4dModels.PartnerUnmatchedClient", b =>
+                {
+                    b.HasOne("m4dModels.PartnerUnmatchedTrack", "Track")
+                        .WithMany("Clients")
+                        .HasForeignKey("TrackId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Track");
+                });
+
             modelBuilder.Entity("m4dModels.Search", b =>
                 {
                     b.HasOne("m4dModels.ApplicationUser", "ApplicationUser")
@@ -1419,6 +1455,11 @@ namespace m4dModels.Migrations
                     b.Navigation("Developers");
 
                     b.Navigation("Keys");
+                });
+
+            modelBuilder.Entity("m4dModels.PartnerUnmatchedTrack", b =>
+                {
+                    b.Navigation("Clients");
                 });
 #pragma warning restore 612, 618
         }
