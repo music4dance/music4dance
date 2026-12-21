@@ -11,10 +11,6 @@ public record Evidence(string TitleMatch, string ArtistMatch, int? LengthDeltaSe
 /// </summary>
 public static class MatchEvidence
 {
-    // Starting thresholds from the plan; tune against real recognitions
-    public const int SupportingLengthDelta = 5;
-    public const int ConflictingLengthDelta = 15;
-
     public static Evidence Build(
         string requestedTitle, string requestedArtist, int? requestedSeconds,
         string title, string artist, int? lengthSeconds)
@@ -25,16 +21,26 @@ public static class MatchEvidence
             ? Math.Abs(requestedSeconds.Value - lengthSeconds.Value)
             : null;
 
-        // A partial title is usually a different version ("Blue Bayou" vs "Blue Bayou (Remix)"),
-        // and a large length difference usually a different recording, whatever the text says
-        var conflicting = titleMatch is "partial" or "none" || artistMatch == "none" || delta > ConflictingLengthDelta;
-        var strongText = titleMatch is "exact" or "normalized" && artistMatch is "exact" or "normalized";
-        var confidence = conflicting
+        // Length is reported but doesn't grade the match: for dancing, a live take, an extended
+        // mix or a remaster at the same tempo is the same song, however long it runs. A partial
+        // title ("Blue Bayou" vs "Blue Bayou (Remix)") or an unrelated artist is still low, since
+        // the text alone can't tell a same-tempo version from a different arrangement
+        var confidence = titleMatch is "partial" or "none" || artistMatch == "none"
             ? "low"
-            : strongText && (delta == null || delta <= SupportingLengthDelta) ? "high" : "medium";
+            : SameSong(titleMatch, artistMatch) ? "high" : "medium";
 
         return new Evidence(titleMatch, artistMatch, delta, confidence);
     }
+
+    /// <summary>
+    /// The same song for music4dance's purposes: a title and an artist that are each exact or
+    /// normalized, whatever the lengths or ISRCs. The review page attaches these without a
+    /// per-row check.
+    /// </summary>
+    public static bool SameSong(Evidence evidence) => SameSong(evidence.TitleMatch, evidence.ArtistMatch);
+
+    private static bool SameSong(string titleMatch, string artistMatch) =>
+        titleMatch is "exact" or "normalized" && artistMatch is "exact" or "normalized";
 
     /// <summary>
     /// A title/artist hit that isn't the requested song at all, only one that shares a word with

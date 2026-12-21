@@ -158,18 +158,18 @@ third-party app decides whether to show a result, ask "Is this the song?", or sa
 apostrophes and punctuation are dropped, along with the joining words "and", "feat", "ft" and
 "featuring", so "Don't" matches "Dont" and "Simon & Garfunkel" matches "Simon and Garfunkel"), `partial` (one contains the other) or `none`.
 
-- `low`: a `partial` or `none` title, a `none` artist, or a length off by more than 15 seconds
-  (`ConflictingLengthDelta`), whatever the text says. A title that only contains the other ("Blue
-  Bayou" against "Blue Bayou (Live)") is usually a different version.
-- `high`: an `exact` or `normalized` title and artist, and a length within 5 seconds
-  (`SupportingLengthDelta`) or no length to compare.
+- `low`: a `partial` or `none` title, or a `none` artist. A title that only contains the other
+  ("Blue Bayou" against "Blue Bayou (Live)") may be a version at another tempo, and the text
+  alone can't tell.
+- `high`: an `exact` or `normalized` title and artist (`MatchEvidence.SameSong`), whatever the
+  length.
 - `medium`: anything else, such as a `partial` artist (`feat.` credits).
 
-**Length is the strongest tie-breaker.** The same title and artist on a different recording
-(live, extended mix, radio edit, re-recording) usually differs in length, and often in tempo,
-which is exactly what matters for dancing. Without the partner's `durationSeconds` there's
-nothing to compare, and an exact title and artist come back `high` whatever the length. The
-thresholds are starting values (see [Open questions](#open-questions)).
+**Length doesn't grade the match** (since 2026-12-20). For music4dance two recordings are the
+same song when they dance the same: a remaster, a regional release, a live take or an extended
+mix at the same tempo carries the same dance data, however long it runs. So
+`lengthDeltaSeconds` is reported, as information, but never lowers the confidence. Tempo is the
+real test, and the text can't measure it; see [Open questions](#open-questions).
 
 The confidence levels are guidance and part of the contract only as "high means more likely than
 medium." The `evidence` fields and each candidate's `lengthSeconds` are stable, so the partner can
@@ -563,6 +563,12 @@ as unrelated (listed on rows from before 2026-12-20) are marked as such.
 
 Actions, each returning to the view it was taken from:
 
+- **Attach all same-song matches** (`AttachSameSongs`), above the table when the page has any:
+  for up to 100 pending tracks, most requested first, whose candidates include exactly one song
+  that is the same song (`MatchEvidence.SameSong`: title and artist `exact` or `normalized`,
+  whatever the length or ISRC), attaches the partner's ids to it as **attach ids** does. A track
+  with two such songs is a duplicate on our side and is left for a person, as is one whose ids
+  find no track on the services. Such candidates are marked **same song** on the page.
 - **attach ids** on a candidate, or **Attach** to any song id: looks up the partner's Apple Music
   and Spotify ids as service tracks and calls `MusicServiceManager.AttachTracksToSong`, which adds
   their ISRCs and runs the `SharedIdLog.CheckIds` guard, so an id another song holds becomes a
@@ -800,8 +806,10 @@ for both the partner and the website, but that's a business decision, not a prer
 1. **Duration.** As of 2026-12-20 the first partner (`danzq`) sends no `durationSeconds` on any
    lookup in the unmatched queue, so length can't be used as evidence. We've asked for it, and
    asked whether they'd rather compare each candidate's `lengthSeconds` with their own tolerance.
-2. **Fuzzy thresholds.** The ±5 s / ±15 s length bands and the text-match rules are starting
-   values. Tune them against real recognitions once durations arrive.
+2. **Tempo as evidence.** Length no longer grades a match, since a same-tempo version is the same
+   song for dancing. If the partner can send the track's tempo, a candidate within a few percent
+   of ours could count as the same song even with a `partial` title or a different artist (live
+   versions, covers). A grouping of recordings under one composition is a larger option.
 3. **Accepted-candidate feedback.** Would the partner report which fuzzy candidate a user accepted?
    That's the best signal for attaching ids to songs, but it's a write path, however narrow, and
    needs the same care as the voting API.
