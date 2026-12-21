@@ -115,6 +115,8 @@ through a channel you'd trust with a password, never plain email.
 - Their usage page: **Usage, last 30 days** on `/PartnerKeys`, where their developers see their
   own client's daily counts. An admin sees every client's from **Usage** on
   `/PartnerKeys/Clients`.
+- Their lookups page: **Unmatched lookups** on `/PartnerKeys`, a read-only list of their lookups
+  that didn't match exactly and what was done about each.
 
 ## Verification
 

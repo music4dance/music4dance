@@ -2,8 +2,8 @@
 
 **Type:** Reference
 **Status:** Current. Live on test and production; the first partner (`danzq`) is on the test API, and its production key is the last step of [add-a-partner](../runbooks/add-a-partner.md). Longer-period usage is proposed in [partner-api-usage-history](../plans/partner-api-usage-history.md).
-**Last verified:** 2026-12-20
-**Code:** `m4d-api/` (Azure Functions project: `/v1/health`, and `/v1/songs/resolve` behind partner API keys, a per-client rate limit, a daily cap and a soft daily limit that only warns, with lookups that don't match exactly sent to the unmatched queue), with infrastructure, alerts, the deploy script and the alias repoint script in `m4d-api/infra/` and unit tests in `m4d-api.Tests/`. The web app's side (key pages, usage page, unmatched-queue drain and review page) is under `m4d/PublicApi/` and `m4d/Controllers/PartnerKeysController.cs`. Reads the index built by `m4dModels/SongIndex.cs`, guarded by `m4dModels.Tests/PartnerApiIndexContractTests.cs`.
+**Last verified:** 2026-12-21
+**Code:** `m4d-api/` (Azure Functions project: `/v1/health`, and `/v1/songs/resolve` behind partner API keys, a per-client rate limit, a daily cap and a soft daily limit that only warns, with lookups that don't match exactly sent to the unmatched queue), with infrastructure, alerts, the deploy script and the alias repoint script in `m4d-api/infra/` and unit tests in `m4d-api.Tests/`. The web app's side (key pages, usage page, unmatched-queue drain, review page and the partner's read-only lookups page) is under `m4d/PublicApi/` and `m4d/Controllers/PartnerKeysController.cs`. Reads the index built by `m4dModels/SongIndex.cs`, guarded by `m4dModels.Tests/PartnerApiIndexContractTests.cs`.
 
 The partner API lets a third-party app's backend look up a recognized track and get back its
 dances and tempo. The first partner is an app that sells its own subscription; its backend calls
@@ -158,18 +158,21 @@ third-party app decides whether to show a result, ask "Is this the song?", or sa
 apostrophes and punctuation are dropped, along with the joining words "and", "feat", "ft" and
 "featuring", so "Don't" matches "Dont" and "Simon & Garfunkel" matches "Simon and Garfunkel"), `partial` (one contains the other) or `none`.
 
-- `low`: a `partial` or `none` title, a `none` artist, or a length off by more than 15 seconds
-  (`ConflictingLengthDelta`), whatever the text says. A title that only contains the other ("Blue
-  Bayou" against "Blue Bayou (Live)") is usually a different version.
-- `high`: an `exact` or `normalized` title and artist, and a length within 5 seconds
-  (`SupportingLengthDelta`) or no length to compare.
-- `medium`: anything else, such as a `partial` artist (`feat.` credits).
+- `low`: a `partial` or `none` title, or a `none` artist. A title that only contains the other
+  ("Blue Bayou" against "Blue Bayou (Live)") may be a version at another tempo, and the text
+  alone can't tell.
+- `high`: an `exact` or `normalized` title and artist, and a length within 15 seconds
+  (`MatchEvidence.LengthTolerance`) or no length to compare (`MatchEvidence.SameSong`).
+- `medium`: anything else, such as a `partial` artist (`feat.` credits), or the same title and
+  artist more than 15 seconds apart.
 
-**Length is the strongest tie-breaker.** The same title and artist on a different recording
-(live, extended mix, radio edit, re-recording) usually differs in length, and often in tempo,
-which is exactly what matters for dancing. Without the partner's `durationSeconds` there's
-nothing to compare, and an exact title and artist come back `high` whatever the length. The
-thresholds are starting values (see [Open questions](#open-questions)).
+**Length grades the match with the same 15-second tolerance as the shared-id review**
+(`SharedIdMatcher.LengthTolerance`; `m4d-api` keeps a copy, since it doesn't reference
+`m4dModels`, so change the two together). For music4dance two recordings are the same song when they dance the same: a
+remaster or a regional release is within a few seconds and counts as the same song. A live take
+or an extended mix further apart may still dance the same, but the length can't say so, so it's
+`medium` rather than `high` and isn't attached without a person. Tempo is the real test; see
+[Open questions](#open-questions).
 
 The confidence levels are guidance and part of the contract only as "high means more likely than
 medium." The `evidence` fields and each candidate's `lengthSeconds` are stable, so the partner can
@@ -544,8 +547,12 @@ a web app with `PartnerApi:UnmatchedQueueUri` set, and the review page drains up
   contexts. When an admin resolved the row after the drain read it, the drain's save fails; it
   reads the row again and retries once, so the admin's status stands.
 - `ClientId` is the latest lookup's client only, and `Requests` adds up every client's lookups.
-  With one partner that's exact; with more, a per-client view would need a link table (see
-  [Future improvements](#future-improvements)).
+  Each client's own lookups go in `PartnerUnmatchedClients` (keyed on the track and client, with
+  that client's `Requests` and first and last seen), saved with the track, for the
+  [partner's lookups page](#the-partners-lookups-page). A race between two drains adding the same
+  link fails the save like the `TrackKey` race does, as an outage, so the message is retried. The
+  migration that added it (`PartnerUnmatchedClients`, 2026-12-21) deleted the existing rows
+  rather than backfill them, while the API was only on test.
 
 ### The review page
 
@@ -558,11 +565,17 @@ songs, and the page shows a count of pending partner pairs on `/SharedIds`.
 Each candidate shows its **evidence**: a confidence badge, how its title and artist compare with
 the lookup's, and the length difference when the partner sent a length. It's computed on the page
 with the API's own `MatchEvidence` against the song as it is now, so it's the evidence the
-partner got back unless the song has been edited since. Candidates the resolver now leaves out
-as unrelated (listed on rows from before 2026-12-20) are marked as such.
+partner got back unless the song has been edited since. A candidate that now grades as
+unrelated (a song retitled since the lookup) is marked as such.
 
 Actions, each returning to the view it was taken from:
 
+- **Attach all same-song matches** (`AttachSameSongs`), above the table when the page has any:
+  for up to 100 pending tracks, most requested first, whose candidates include exactly one song
+  that is the same song (`MatchEvidence.SameSong`: title and artist `exact` or `normalized`,
+  and a length within 15 seconds or none to compare, whatever the ISRC), attaches the partner's ids to it as **attach ids** does. A track
+  with two such songs is a duplicate on our side and is left for a person, as is one whose ids
+  find no track on the services. Such candidates are marked **same song** on the page.
 - **attach ids** on a candidate, or **Attach** to any song id: looks up the partner's Apple Music
   and Spotify ids as service tracks and calls `MusicServiceManager.AttachTracksToSong`, which adds
   their ISRCs and runs the `SharedIdLog.CheckIds` guard, so an id another song holds becomes a
@@ -586,6 +599,32 @@ Actions, each returning to the view it was taken from:
 endpoint as `unmatchedQueueUri`; set it as `PartnerApi:UnmatchedQueueUri`
 (`https://m4dapitest.queue.core.windows.net/`, `https://m4dapiprod.queue.core.windows.net/`) and
 restart. Steps are in [add-a-partner](../runbooks/add-a-partner.md) § 0.
+
+### The partner's lookups page
+
+`/PartnerKeys/Lookups?clientId=…` (**Unmatched lookups** on `/PartnerKeys`, **Lookups** on
+`/PartnerKeys/Clients`) is a read-only view of one client's rows, for that client's developers
+and admins, with the same `CanManage` check as the usage page. It lists the tracks the client
+looked up that came back `fuzzy` or `none`, most looked up by that client first, 100 at a time,
+with the client's own count and dates, the latest result, and what was done about each, in the
+partner's terms:
+
+| Status | Shown as |
+| --- | --- |
+| `Pending` | In review |
+| `Found` | Found by title (send an Apple Music or Spotify id for an exact match) |
+| `Checked` | Match confirmed |
+| `Attached` | Fixed: lookups with their ids now match exactly |
+| `Added` | Added: likewise |
+| `Dismissed` | Not added |
+
+**Open** (`Pending` and `Found`, the default), **Resolved** and **All** filter it. The counts
+and dates are the client's own; the latest result, candidates and ids are the track's, from its
+latest lookup by any client, which is the most useful view and nothing a partner needs kept from
+another. Candidates show their evidence, computed on the page as on the review page. The song column links the song a lookup finds now: the
+one the ids went to, or for `Found` the title match. It doesn't show who resolved a row or other
+clients' lookups, and it doesn't drain the queue, so it runs up to about 20 minutes behind.
+`ambiguous` lookups aren't listed.
 
 ---
 
@@ -797,27 +836,27 @@ for both the partner and the website, but that's a business decision, not a prer
 
 ## Open questions
 
-1. **Duration.** As of 2026-12-20 the first partner (`danzq`) sends no `durationSeconds` on any
-   lookup in the unmatched queue, so length can't be used as evidence. We've asked for it, and
-   asked whether they'd rather compare each candidate's `lengthSeconds` with their own tolerance.
-2. **Fuzzy thresholds.** The ±5 s / ±15 s length bands and the text-match rules are starting
-   values. Tune them against real recognitions once durations arrive.
-3. **Accepted-candidate feedback.** Would the partner report which fuzzy candidate a user accepted?
+1. **Duration.** The first partner (`danzq`) started sending `durationSeconds` after 2026-12-20,
+   so length is now evidence on their lookups. Whether they'd rather also compare each
+   candidate's `lengthSeconds` with their own tolerance is still open.
+2. **Fuzzy thresholds.** The ±15 s length tolerance and the text-match rules are starting
+   values. Tune them against real recognitions now that durations arrive.
+3. **Tempo as evidence.** If the partner can send the track's tempo, a candidate within a few
+   percent of ours could count as the same song even with a `partial` title, a different artist
+   or a length outside the tolerance (live versions, covers, extended mixes). A grouping of
+   recordings under one composition is a larger option.
+4. **Accepted-candidate feedback.** Would the partner report which fuzzy candidate a user accepted?
    That's the best signal for attaching ids to songs, but it's a write path, however narrow, and
    needs the same care as the voting API.
-4. **Starting limits.** The spike showed 20 req/s is absorbed easily on a normal day, but a strict
+5. **Starting limits.** The spike showed 20 req/s is absorbed easily on a normal day, but a strict
    20% carve-out of one replica argues for ~5 req/s. The client secret can set either per partner.
-5. **Startup warming.** Fetching a token and running one Search query at startup would cut about
+6. **Startup warming.** Fetching a token and running one Search query at startup would cut about
    0.5 s from a cold start. It depends on how the partner app handles a 2.5 s first lookup.
 
 ## Future improvements
 
 - **Longer-period usage:** a range selector with a monthly rollup, and CSV download, first; see
   [partner-api-usage-history](../plans/partner-api-usage-history.md).
-- **A read-only review page for partners:** their own lookups from the unmatched table, with what
-  was done about each, on `/PartnerKeys`. It needs a per-client link table (`TrackId`, `ClientId`,
-  `Requests`, first and last seen) updated by the drain, since a row's `ClientId` is only its
-  latest lookup's. We've asked the first partner whether they want it.
 - **Title-only `none` rows** sit in `Pending` with only Dismiss. They'd fit better beside `Found`,
   as demand.
 - **A `Partner API` source filter on `/SharedIds`.** The unmatched page shows the pending count
@@ -981,6 +1020,9 @@ minute.
 - #475 (2026-12-06): the `Found` status for fuzzy rows with nothing to attach.
 - 2026-12-20: unrelated title hits left out of fuzzy results; candidate evidence on the review
   page; this doc moved from `plans/partner-api-standalone-host.md` and rewritten as a reference.
+- 2026-12-21: per-client lookups (`PartnerUnmatchedClients`) and the partner's read-only lookups
+  page; the length bands (5 s high, over 15 s low) replaced by one 15-second tolerance between
+  `high` and `medium`; **Attach all same-song matches** on the review page.
 
 ## Related
 

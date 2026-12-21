@@ -52,8 +52,10 @@ public class PartnerUnmatchedTrack
     public string Match { get; set; }
     public string CandidateSongIds { get; set; }
 
-    // The client of the latest lookup
+    // The client of the latest lookup; Clients has each client's own lookups
     public string ClientId { get; set; }
+
+    public List<PartnerUnmatchedClient> Clients { get; set; } = [];
 
     public int Requests { get; set; }
     public DateTimeOffset FirstSeen { get; set; }
@@ -80,4 +82,21 @@ public class PartnerUnmatchedTrack
             .Split(',', StringSplitOptions.RemoveEmptyEntries)
             .Select(s => Guid.TryParse(s, out var id) ? id : Guid.Empty)
             .Where(id => id != Guid.Empty)];
+}
+
+/// <summary>
+/// One client's lookups of a <see cref="PartnerUnmatchedTrack"/>: the track's Requests and dates
+/// add up every client's, so this is what a partner's read-only lookups page
+/// (/PartnerKeys/Lookups) lists and counts. Written by the drain alongside the track.
+/// </summary>
+public class PartnerUnmatchedClient
+{
+    public int TrackId { get; set; }
+    public PartnerUnmatchedTrack Track { get; set; }
+
+    public string ClientId { get; set; }
+
+    public int Requests { get; set; }
+    public DateTimeOffset FirstSeen { get; set; }
+    public DateTimeOffset LastSeen { get; set; }
 }

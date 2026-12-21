@@ -1,0 +1,197 @@
+@using m4d.ViewModels
+@model PartnerLookupsModel
+
+@{
+    ViewBag.Title = $"Partner API Lookups: {Model.Client.Name}";
+    ViewBag.BreadCrumbs = Model.IsAdmin
+        ? BreadCrumbItem.BuildAdminTrail(ViewBag.Title, AdminSection.PartnerApi)
+        : BreadCrumbItem.BuildInfoTrail(ViewBag.Title);
+    var client = Model.Client;
+
+    string Length(int? seconds) => seconds is { } s ? $"{s / 60}:{s % 60:00}" : "–";
+
+    string Result(string match) => match switch
+    {
+        "fuzzy" => "fuzzy (title and artist only)",
+        "none" => "none",
+        _ => match ?? "–",
+    };
+
+    string ConfidenceClass(string confidence) => confidence switch
+    {
+        "high" => "bg-success",
+        "medium" => "bg-warning text-dark",
+        _ => "bg-secondary",
+    };
+}
+
+<h1>@ViewBag.Title</h1>
+
+<p>
+    Tracks <strong>@client.Name</strong> (<code>@client.Id</code>) looked up through the partner API
+    that didn't match exactly, most looked up first, with what music4dance did about each. When a
+    track is <strong>fixed</strong> or <strong>added</strong>, your next lookup with the same ids
+    gets an <code>exact</code> match.
+</p>
+<p class="form-text">
+    The lookups count and dates are yours alone. New lookups show up here within about 20 minutes. Lookups whose
+    ids pointed at two different songs (<code>ambiguous</code>) are reviewed separately and aren't listed.
+    Dates are UTC.
+</p>
+<p class="form-text">
+    The latest result and <strong>candidates</strong> are from the latest lookup of the track, with
+    the candidates' evidence worked out against each song as it is now.
+</p>
+
+@if (!string.IsNullOrEmpty(Model.Error))
+{
+    <div class="alert alert-warning">@Model.Error</div>
+}
+
+<ul class="nav nav-pills mb-3">
+    <li class="nav-item">
+        <a class="nav-link @(Model.Show == PartnerLookupsModel.Open ? "active" : "")"
+           href="@Url.Action("Lookups", "PartnerKeys", new { clientId = client.Id })">Open (@Model.OpenCount)</a>
+    </li>
+    <li class="nav-item">
+        <a class="nav-link @(Model.Show == PartnerLookupsModel.Resolved ? "active" : "")"
+           href="@Url.Action("Lookups", "PartnerKeys", new { clientId = client.Id, show = PartnerLookupsModel.Resolved })">Resolved (@(Model.TotalCount - Model.OpenCount))</a>
+    </li>
+    <li class="nav-item">
+        <a class="nav-link @(Model.Show == PartnerLookupsModel.All ? "active" : "")"
+           href="@Url.Action("Lookups", "PartnerKeys", new { clientId = client.Id, show = PartnerLookupsModel.All })">All (@Model.TotalCount)</a>
+    </li>
+</ul>
+
+<div class="table-responsive">
+    <table class="table table-sm align-top">
+        <thead>
+            <tr>
+                <th>Track</th>
+                <th>Ids</th>
+                <th class="text-end">Lookups</th>
+                <th>Seen</th>
+                <th>Latest result</th>
+                <th>Candidates</th>
+                <th>Status</th>
+                <th>Song</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var lookup in Model.Lookups)
+            {
+                var track = lookup.Track;
+                var (label, detail, badge) = PartnerLookupsModel.Outcome(track);
+                <tr>
+                    <td>
+                        <strong>@(track.Title ?? "(no title)")</strong><br />
+                        @(track.Artist ?? "(no artist)")<br />
+                        <span class="text-muted small">@Length(track.DurationSeconds)</span>
+                    </td>
+                    <td class="small">
+                        @if (!string.IsNullOrEmpty(track.Isrc))
+                        {
+                            <div>ISRC <code>@track.Isrc</code></div>
+                        }
+                        @if (!string.IsNullOrEmpty(track.AppleMusicId))
+                        {
+                            <div>Apple <code>@track.AppleMusicId</code></div>
+                        }
+                        @if (!string.IsNullOrEmpty(track.SpotifyId))
+                        {
+                            <div>Spotify <code>@track.SpotifyId</code></div>
+                        }
+                        @if (!track.HasIds)
+                        {
+                            <span class="text-muted">none</span>
+                        }
+                    </td>
+                    <td class="text-end">@lookup.Requests.ToString("N0")</td>
+                    <td class="small text-nowrap">
+                        @lookup.FirstSeen.UtcDateTime.ToString("MMM d")
+                        @if (lookup.LastSeen.UtcDateTime.Date != lookup.FirstSeen.UtcDateTime.Date)
+                        {
+                            <text>– @lookup.LastSeen.UtcDateTime.ToString("MMM d")</text>
+                        }
+                    </td>
+                    <td class="small">@Result(track.Match)</td>
+                    <td class="small">
+                        @foreach (var candidate in track.Candidates)
+                        {
+                            <div class="mb-1">
+                                @if (Model.Songs.TryGetValue(candidate, out var song))
+                                {
+                                    var evidence = PartnerUnmatchedModel.EvidenceFor(track, song);
+                                    <span class="badge @ConfidenceClass(evidence.Confidence)">@evidence.Confidence</span>
+                                    <a href="/song/details?id=@song.SongId" target="_blank" rel="noopener">@song.Title</a>
+                                    <span>by @song.Artist</span>
+                                    <span class="text-muted">(@Length(song.Length))</span>
+                                    <div class="text-muted">
+                                        title @evidence.TitleMatch · artist @evidence.ArtistMatch
+                                        @if (evidence.LengthDeltaSeconds is { } delta)
+                                        {
+                                            <text> · ±@(delta) s</text>
+                                        }
+                                    </div>
+                                }
+                                else if (string.IsNullOrEmpty(Model.Error))
+                                {
+                                    <span class="text-muted">since removed</span>
+                                }
+                            </div>
+                        }
+                        @if (track.Candidates.Count == 0)
+                        {
+                            <span class="text-muted">–</span>
+                        }
+                    </td>
+                    <td class="small">
+                        <span class="badge @badge">@label</span>
+                        @if (track.ResolvedAt is { } resolved)
+                        {
+                            <span class="text-muted">@resolved.UtcDateTime.ToString("MMM d")</span>
+                        }
+                        <div class="text-muted">@detail</div>
+                    </td>
+                    <td class="small">
+                        @if (PartnerLookupsModel.SongFor(track) is { } songId)
+                        {
+                            @if (Model.Songs.TryGetValue(songId, out var song))
+                            {
+                                <a href="/song/details?id=@song.SongId" target="_blank" rel="noopener">@song.Title</a>
+                                <span>by @song.Artist</span>
+                                <span class="text-muted">(@Length(song.Length))</span>
+                            }
+                            else if (string.IsNullOrEmpty(Model.Error))
+                            {
+                                <span class="text-muted">since removed</span>
+                            }
+                        }
+                        else
+                        {
+                            <span class="text-muted">–</span>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+@if (Model.Lookups.Count == 0)
+{
+    <p class="text-muted">Nothing here.</p>
+}
+else if (Model.Lookups.Count < (Model.Show switch
+{
+    PartnerLookupsModel.Open => Model.OpenCount,
+    PartnerLookupsModel.Resolved => Model.TotalCount - Model.OpenCount,
+    _ => Model.TotalCount,
+}))
+{
+    <p class="form-text">Showing the @Model.Lookups.Count most looked up.</p>
+}
+
+<p>
+    @Html.ActionLink("Back to " + (Model.IsAdmin ? "Partner API Clients" : "Partner API Keys"),
+        Model.IsAdmin ? "Clients" : "Index", "PartnerKeys")
+</p>

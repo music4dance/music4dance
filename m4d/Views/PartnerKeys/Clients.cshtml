@@ -61,6 +61,7 @@
                 <span class="badge bg-secondary ms-2">Disabled</span>
             }
             @Html.ActionLink("Usage", "Usage", "PartnerKeys", new { clientId = client.Id }, new { @class = "btn btn-sm btn-outline-secondary float-end" })
+            @Html.ActionLink("Lookups", "Lookups", "PartnerKeys", new { clientId = client.Id }, new { @class = "btn btn-sm btn-outline-secondary float-end me-2" })
         </div>
         <div class="card-body">
             <h5>Limits</h5>

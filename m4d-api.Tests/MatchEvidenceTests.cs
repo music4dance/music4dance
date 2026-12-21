@@ -58,8 +58,10 @@ public class MatchEvidenceTests
     [DataRow("Blue Bayou", "Linda Ronstadt", 231, 233, "high")]
     [DataRow("Blue Bayou", "Linda Ronstadt", null, 233, "high")]
     [DataRow("Blue Bayou", "Linda Ronstadt", 231, null, "high")]
-    [DataRow("Blue Bayou", "Linda Ronstadt", 231, 241, "medium")]
-    [DataRow("Blue Bayou", "Linda Ronstadt", 231, 247, "low")]
+    [DataRow("Blue Bayou", "Linda Ronstadt", 231, 241, "high")]
+    [DataRow("Blue Bayou", "Linda Ronstadt", 231, 246, "high")]
+    [DataRow("Blue Bayou", "Linda Ronstadt", 231, 247, "medium")]
+    [DataRow("Blue Bayou", "Linda Ronstadt", 231, 400, "medium")]
     [DataRow("Blue Bayou", "Linda Ronstadt & Friends", 231, 231, "medium")]
     [DataRow("Blue Bayou", "Roy Orbison", 231, 231, "low")]
     [DataRow("Blue Bayou (Remix)", "Linda Ronstadt", 231, 231, "low")]
@@ -69,6 +71,24 @@ public class MatchEvidenceTests
         var evidence = MatchEvidence.Build(title, artist, requestedSeconds, "Blue Bayou", "Linda Ronstadt", lengthSeconds);
 
         Assert.AreEqual(expected, evidence.Confidence);
+    }
+
+    [TestMethod]
+    [DataRow("Blue Bayou", "Linda Ronstadt", 231, "Blue Bayou", "Linda Ronstadt", 246, true)]
+    [DataRow("Blue Bayou", "Linda Ronstadt", 231, "Blue Bayou", "Linda Ronstadt", 247, false)]
+    [DataRow("blue bayou", "Linda  Ronstadt", null, "Blue Bayou", "Linda Ronstadt", null, true)]
+    [DataRow("blue bayou", "Linda Ronstadt", 231, "Blue Bayou", "Linda Ronstadt", null, true)]
+    [DataRow("Don't Stop Me Now", "Queen", 209, "Dont Stop Me Now", "Queen", 340, false)]
+    [DataRow("Don't Stop Me Now", "Queen", 209, "Dont Stop Me Now", "Queen", 215, true)]
+    [DataRow("Blue Bayou", "Linda Ronstadt & Friends", null, "Blue Bayou", "Linda Ronstadt", null, false)]
+    [DataRow("Blue Bayou (Live)", "Linda Ronstadt", null, "Blue Bayou", "Linda Ronstadt", null, false)]
+    [DataRow("Blue Bayou", "Roy Orbison", null, "Blue Bayou", "Linda Ronstadt", null, false)]
+    public void SameSong_NeedsTheTextAndALengthWithinTheTolerance(string title, string artist, int? requestedSeconds,
+        string foundTitle, string foundArtist, int? lengthSeconds, bool expected)
+    {
+        var evidence = MatchEvidence.Build(title, artist, requestedSeconds, foundTitle, foundArtist, lengthSeconds);
+
+        Assert.AreEqual(expected, MatchEvidence.SameSong(evidence));
     }
 
     [TestMethod]

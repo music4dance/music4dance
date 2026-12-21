@@ -153,6 +153,89 @@ public class PartnerKeysControllerTests
         Assert.IsInstanceOfType<NotFoundResult>(result);
     }
 
+    // A track with lookups by each of the given clients, one more for each client listed
+    private static async Task<PartnerUnmatchedTrack> AddLookups(DanceMusicContext context, string key,
+        PartnerUnmatchedStatus status, params (string Client, int Requests)[] lookups)
+    {
+        var track = new PartnerUnmatchedTrack
+        {
+            TrackKey = key, Title = key, Match = "none", Status = status,
+            Requests = lookups.Sum(l => l.Requests), ClientId = lookups[^1].Client,
+            Clients = [.. lookups.Select(l => new PartnerUnmatchedClient { ClientId = l.Client, Requests = l.Requests })],
+        };
+        _ = context.PartnerUnmatchedTracks.Add(track);
+        _ = await context.SaveChangesAsync();
+        return track;
+    }
+
+    private static void SignInAs(PartnerKeysController controller, ApplicationUser user, params string[] roles) =>
+        controller.ControllerContext.HttpContext.User = new System.Security.Claims.ClaimsPrincipal(
+            new System.Security.Claims.ClaimsIdentity(
+                [new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Name, user.UserName),
+                 new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.NameIdentifier, user.Id),
+                 .. roles.Select(r => new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, r))],
+                "test"));
+
+    [TestMethod]
+    public async Task Lookups_ShowsADeveloperTheirClientsOpenLookupsWithTheirOwnCounts()
+    {
+        var setup = await Create();
+        var keys = new PartnerKeyService(setup.Context, new Mock<IPartnerKeyVault>().Object, new ConfigurationBuilder().Build());
+        await keys.AddDeveloper("danzq", setup.Developer);
+        SignInAs(setup.Controller, setup.Developer, DanceMusicCoreService.PartnerDeveloperRole);
+        _ = await AddLookups(setup.Context, "shared", PartnerUnmatchedStatus.Pending, ("danzq", 2), ("acme", 50));
+        _ = await AddLookups(setup.Context, "popular", PartnerUnmatchedStatus.Found, ("danzq", 9));
+        _ = await AddLookups(setup.Context, "fixed", PartnerUnmatchedStatus.Attached, ("danzq", 20));
+        _ = await AddLookups(setup.Context, "theirs", PartnerUnmatchedStatus.Pending, ("acme", 5));
+
+        var result = await setup.Controller.Lookups("danzq");
+
+        var model = (m4d.ViewModels.PartnerLookupsModel)((ViewResult)result).Model;
+        CollectionAssert.AreEqual(new[] { "popular", "shared" }, model.Lookups.Select(l => l.Track.TrackKey).ToList());
+        CollectionAssert.AreEqual(new[] { 9, 2 }, model.Lookups.Select(l => l.Requests).ToList());
+        Assert.AreEqual(2, model.OpenCount);
+        Assert.AreEqual(3, model.TotalCount);
+        Assert.IsFalse(model.IsAdmin);
+
+        var resolved = (m4d.ViewModels.PartnerLookupsModel)((ViewResult)await setup.Controller.Lookups("danzq", "resolved")).Model;
+        CollectionAssert.AreEqual(new[] { "fixed" }, resolved.Lookups.Select(l => l.Track.TrackKey).ToList());
+    }
+
+    [TestMethod]
+    public async Task Lookups_RefusesAnAccountNotLinkedToTheClient()
+    {
+        var setup = await Create();
+        SignInAs(setup.Controller, setup.Developer, DanceMusicCoreService.PartnerDeveloperRole);
+
+        Assert.IsInstanceOfType<ForbidResult>(await setup.Controller.Lookups("danzq"));
+    }
+
+    [TestMethod]
+    public async Task Lookups_IsNotFoundForAnUnknownClient()
+    {
+        var setup = await Create();
+        SignIn(setup.Controller, DanceMusicCoreService.SiteAdminRole);
+
+        Assert.IsInstanceOfType<NotFoundResult>(await setup.Controller.Lookups("nosuch"));
+    }
+
+    [TestMethod]
+    [DataRow(PartnerUnmatchedStatus.Attached, true)]
+    [DataRow(PartnerUnmatchedStatus.Added, true)]
+    [DataRow(PartnerUnmatchedStatus.Checked, true)]
+    [DataRow(PartnerUnmatchedStatus.Found, false)]
+    [DataRow(PartnerUnmatchedStatus.Pending, null)]
+    [DataRow(PartnerUnmatchedStatus.Dismissed, null)]
+    public void Lookups_SongIsTheResolvedSongOrTheTitleMatch(PartnerUnmatchedStatus status, bool? resolved)
+    {
+        var song = Guid.NewGuid();
+        var candidate = Guid.NewGuid();
+        var track = new PartnerUnmatchedTrack { Status = status, SongId = song, CandidateSongIds = candidate.ToString() };
+
+        var expected = resolved switch { true => song, false => candidate, _ => (Guid?)null };
+        Assert.AreEqual(expected, m4d.ViewModels.PartnerLookupsModel.SongFor(track));
+    }
+
     private static async Task<PartnerUnmatchedTrack> AddTrack(DanceMusicContext context,
         PartnerUnmatchedStatus status = PartnerUnmatchedStatus.Pending)
     {
@@ -304,7 +387,8 @@ public class PartnerKeysControllerTests
     // The review page grades candidates with the API's own rules, against the lookup's text
     [TestMethod]
     [DataRow("Ice Ice Baby", "Vanilla Ice", 271, "high", false)]
-    [DataRow("Ice Ice Baby", "Vanilla Ice", 300, "low", false)]
+    [DataRow("Ice Ice Baby", "Vanilla Ice", 285, "high", false)]
+    [DataRow("Ice Ice Baby", "Vanilla Ice", 400, "medium", false)]
     [DataRow("Ice Ice Baby (Live)", "Vanilla Ice", null, "low", false)]
     [DataRow("Spanish Rice", "Mariachi Band", null, "low", true)]
     public void EvidenceFor_GradesACandidateAgainstTheLookup(
@@ -317,5 +401,64 @@ public class PartnerKeysControllerTests
 
         Assert.AreEqual(confidence, evidence.Confidence);
         Assert.AreEqual(unrelated, m4d.ViewModels.PartnerUnmatchedModel.IsUnrelated(evidence));
+    }
+
+    // Attach all same-song matches: exactly one candidate with the same title and artist, within
+    // the length tolerance
+    [TestMethod]
+    public void SameSongCandidate_TakesTheOneSongWithTheSameTitleArtistAndLength()
+    {
+        Guid a = Guid.NewGuid(), b = Guid.NewGuid(), c = Guid.NewGuid(), d = Guid.NewGuid();
+        var songs = new Dictionary<Guid, Song>
+        {
+            [a] = new() { SongId = a, Title = "Ice Ice Baby (Live)", Artist = "Vanilla Ice", Length = 270 },
+            [b] = new() { SongId = b, Title = "Ice Ice Baby", Artist = "Vanilla Ice", Length = 284 },
+            [c] = new() { SongId = c, Title = "Ice Ice Baby", Artist = "Glee Cast", Length = 270 },
+            [d] = new() { SongId = d, Title = "Ice Ice Baby", Artist = "Vanilla Ice", Length = 400 },
+        };
+        var track = new PartnerUnmatchedTrack
+        {
+            Title = "Ice Ice Baby", Artist = "Vanilla Ice", DurationSeconds = 270, CandidateSongIds = $"{a},{b},{c},{d}",
+        };
+
+        Assert.AreEqual(b, m4d.ViewModels.PartnerUnmatchedModel.SameSongCandidate(track, songs)?.SongId);
+    }
+
+    [TestMethod]
+    public void SameSongCandidate_LeavesTwoSameSongsForAPerson()
+    {
+        Guid a = Guid.NewGuid(), b = Guid.NewGuid();
+        var songs = new Dictionary<Guid, Song>
+        {
+            [a] = new() { SongId = a, Title = "Ice Ice Baby", Artist = "Vanilla Ice" },
+            [b] = new() { SongId = b, Title = "ice ice baby", Artist = "Vanilla Ice" },
+        };
+        var track = new PartnerUnmatchedTrack { Title = "Ice Ice Baby", Artist = "Vanilla Ice", CandidateSongIds = $"{a},{b}" };
+
+        Assert.IsNull(m4d.ViewModels.PartnerUnmatchedModel.SameSongCandidate(track, songs));
+    }
+
+    [TestMethod]
+    public void SameSongCandidate_CountsTwoIdsOfOneSongOnce()
+    {
+        // The second id was merged into the first since the lookup; FindCurrentSongs maps both to it
+        Guid a = Guid.NewGuid(), merged = Guid.NewGuid();
+        var song = new Song { SongId = a, Title = "Ice Ice Baby", Artist = "Vanilla Ice" };
+        var songs = new Dictionary<Guid, Song> { [a] = song, [merged] = song };
+        var track = new PartnerUnmatchedTrack { Title = "Ice Ice Baby", Artist = "Vanilla Ice", CandidateSongIds = $"{a},{merged}" };
+
+        Assert.AreEqual(a, m4d.ViewModels.PartnerUnmatchedModel.SameSongCandidate(track, songs)?.SongId);
+    }
+
+    [TestMethod]
+    public async Task AttachSameSongs_NothingPending_SaysSo()
+    {
+        var setup = await Create();
+        SignIn(setup.Controller, DanceMusicCoreService.SiteAdminRole);
+        _ = await AddTrack(setup.Context, PartnerUnmatchedStatus.Found);
+
+        var result = await setup.Controller.AttachSameSongs();
+
+        StringAssert.Contains(RouteValue(result, "message"), "No pending tracks");
     }
 }

@@ -11,9 +11,10 @@ public record Evidence(string TitleMatch, string ArtistMatch, int? LengthDeltaSe
 /// </summary>
 public static class MatchEvidence
 {
-    // Starting thresholds from the plan; tune against real recognitions
-    public const int SupportingLengthDelta = 5;
-    public const int ConflictingLengthDelta = 15;
+    // Two lengths this close are the same recording or a version close enough to dance the same
+    // (a remaster, a regional release). A copy of SharedIdMatcher.LengthTolerance, since m4d-api
+    // doesn't reference m4dModels: change the two together
+    public const int LengthTolerance = 15;
 
     public static Evidence Build(
         string requestedTitle, string requestedArtist, int? requestedSeconds,
@@ -25,16 +26,29 @@ public static class MatchEvidence
             ? Math.Abs(requestedSeconds.Value - lengthSeconds.Value)
             : null;
 
-        // A partial title is usually a different version ("Blue Bayou" vs "Blue Bayou (Remix)"),
-        // and a large length difference usually a different recording, whatever the text says
-        var conflicting = titleMatch is "partial" or "none" || artistMatch == "none" || delta > ConflictingLengthDelta;
-        var strongText = titleMatch is "exact" or "normalized" && artistMatch is "exact" or "normalized";
-        var confidence = conflicting
+        // A partial title ("Blue Bayou" vs "Blue Bayou (Remix)") or an unrelated artist is low,
+        // since the text alone can't tell a same-tempo version from a different arrangement. The
+        // same title and artist is high within LengthTolerance (or with no length to compare);
+        // further apart it's medium: a live take or an extended mix may still dance the same,
+        // but it needs a person to say so
+        var confidence = titleMatch is "partial" or "none" || artistMatch == "none"
             ? "low"
-            : strongText && (delta == null || delta <= SupportingLengthDelta) ? "high" : "medium";
+            : SameSong(titleMatch, artistMatch, delta) ? "high" : "medium";
 
         return new Evidence(titleMatch, artistMatch, delta, confidence);
     }
+
+    /// <summary>
+    /// The same song for music4dance's purposes: a title and an artist that are each exact or
+    /// normalized, and lengths within LengthTolerance (or no length to compare), whatever the
+    /// ISRCs. The review page attaches these without a per-row check.
+    /// </summary>
+    public static bool SameSong(Evidence evidence) =>
+        SameSong(evidence.TitleMatch, evidence.ArtistMatch, evidence.LengthDeltaSeconds);
+
+    private static bool SameSong(string titleMatch, string artistMatch, int? delta) =>
+        titleMatch is "exact" or "normalized" && artistMatch is "exact" or "normalized"
+        && (delta == null || delta <= LengthTolerance);
 
     /// <summary>
     /// A title/artist hit that isn't the requested song at all, only one that shares a word with
