@@ -2,7 +2,7 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-12-17
+**Last verified:** 2026-12-22
 **Code:** `m4d/Middleware/RateLimitingMiddleware.cs`, `m4d/Middleware/Http4xxTrackingMiddleware.cs`,
 `m4d/Middleware/CrawlerThrottleMiddleware.cs`, `m4d/Middleware/CloudflareClientIpMiddleware.cs`,
 `m4d/Security/` (`AuthenticationTracker`, `RateLimitingTracker`, `Http4xxTracker`, `CrawlerThrottle`, `CloudflareClientIp`),
@@ -49,6 +49,15 @@ most recently when `CustomSearchController` picked up the same check in Septembe
 - `CheckBadSpiders(userAgent, config)` → same matching pass, but only returns `true` for UAs that
   also match `BadFragments` — i.e. "is a spider" is necessary but not sufficient; used where the
   intent is to actually block/redirect rather than just to suppress logging.
+- `IsSpider(userAgent, config)` → the same classification as `CheckAnySpiders`, without adding to
+  the bot report.
+- `KnownCrawlerFragments` / `IsKnownCrawler(userAgent)` → the compiled-in crawler list that
+  Layer 3 short-circuits on identity pages (an empty UA isn't a known crawler).
+- `IsCrawler(userAgent, config)` → the widest check: `IsSpider`, or `IsKnownCrawler`, or a
+  fragment in `CrawlerThrottle:AgentLimits`. It catches Meta's AI crawlers
+  (`meta-externalagent`, `meta-webindexer`), which say neither "bot" nor "spider" and so get
+  the real search pages. Use it to leave crawlers out of something without changing what they
+  see; it doesn't add to the bot report.
 - `CreateBotReport()` snapshots the hit dictionary (+ `EmptyAgents`, `UpTime`) into
   `IEnumerable<BotHitModel>` (agent, hit count, hits/sec), rendered at `/Admin/Traffic` via
   `Views/Shared/_botreport.cshtml` (`ViewBag.BotReport`, set in `TrafficController.Index`).
@@ -56,9 +65,9 @@ most recently when `CustomSearchController` picked up the same check in Septembe
   hit-count-by-user-agent table for manual review, not a security event log like
   `RateLimitingTracker`.
 
-### Three short-circuit call sites
+### Call sites
 
-All three consult `SpiderManager`, but check different lists and produce different results:
+All of these consult `SpiderManager`, but check different lists and produce different results:
 
 1. **Search-result stub** — `SongController.DoAzureSearch()` and
    `CustomSearchController.Index()` call the broad `CheckAnySpiders` (search-engine bots *should*
@@ -86,7 +95,18 @@ All three consult `SpiderManager`, but check different lists and produce differe
    `CheckAnySpiders` to skip writing a `UsageLog` row for bot traffic, independent of whether the
    request is otherwise short-circuited.
 
-4. **Per-crawler throttle.** `CrawlerThrottleMiddleware` runs after `RateLimitingMiddleware`. A
+4. **Search-log suppression** — `SongController.DoAzureSearch()` passes
+   `SpiderManager.IsCrawler` to `SongSearch` (`isCrawler`), and `SongSearch.LogSearch` then
+   writes no `Searches` row for an anonymous request. A signed-in user's searches are always
+   logged: crawlers don't sign in, and `AgentLimits` can name a browser build a disguised
+   scraper uses, which real visitors on that build send too. Crawlers that `CheckAnySpiders` catches never get this far (they
+   get the stub). The ones it misses, mostly Meta's AI crawlers, get the real results but
+   aren't logged. Each logged search costs a lookup on `Searches`, and in December 2026 those
+   lookups were 99.9% of the database's CPU
+   ([#504](https://github.com/music4dance/music4dance/issues/504); see
+   [saved-searches](../search/saved-searches.md#how-searches-are-logged)).
+
+5. **Per-crawler throttle.** `CrawlerThrottleMiddleware` runs after `RateLimitingMiddleware`. A
    crawler (classified by `SpiderManager.IsSpider`, which uses the same lists as
    `CheckAnySpiders` but doesn't add to the bot report) gets a `429` with `Retry-After` and
    `no-store` once its user agent passes `MaxRequestsPerMinute` in a fixed one-minute window
@@ -190,12 +210,17 @@ of login-page hits a day in March 2026. Per-IP limits can't stop it, because the
 across many IPs. Global limits *can* stop it, but they penalize real users, and a `429` just
 schedules another retry.
 
-So on `GET /identity/*`, a user agent that matches `KnownCrawlerFragments` gets an immediate
+So on `GET /identity/*`, a user agent that matches `SpiderManager.KnownCrawlerFragments` gets an immediate
 `200`. That response is a minimal `noindex` page with "login required" OpenGraph tags, no
 antiforgery cookie, `Cache-Control: no-store`, and an HTML-encoded path. The matching fragments are:
 
 - `facebookexternalhit`, `facebot`, `meta-externalagent`, `meta-externalfetcher`
-- `googlebot`, `gptbot`, `dotbot`, `sogou`, `petalbot`, `newsai`
+- `googlebot`, `gptbot`, `dotbot`, `sogou web spider`, `petalbot`, `newsai`
+
+A fragment must not match a real browser. That's why `whatsapp` and `instagram` aren't listed
+(below), and why Sogou's entry is `sogou web spider`, not `sogou`, which also matches the Sogou
+Mobile Browser (`SogouMSE,SogouMobileBrowser/5.x`). `SpiderManagerTests` checks the list against
+real browser user agents.
 
 Hits are counted in `GlobalState.MetaCrawlerStats` and shown on the dashboard.
 
@@ -412,7 +437,7 @@ Procedures that use this page: [runbooks/respond-to-attack](../runbooks/respond-
     per page. The cost: opening the link in a new tab returns to `/` after login. This fixes
     the cause without relying on crawler behavior.
   - **Add `meta-webindexer` to Layer 3's `KnownCrawlerFragments`** in
-    `RateLimitingMiddleware`. It isn't listed, so it gets the real login and register pages
+    `SpiderManager`. It isn't listed, so it gets the real login and register pages
     (and their per-page links) instead of the stub; it was 1,051 of the 3,600 requests.
   - **Find the `/identity/account/null` 404s:** 177 over 2026-11-26 to 11-29, all from Meta,
     all referred from the login and register pages. The server HTML has no `null` in it, so
@@ -426,6 +451,7 @@ Procedures that use this page: [runbooks/respond-to-attack](../runbooks/respond-
 
 ## History
 
+- 2026-12-22: Crawlers' searches are no longer logged to `Searches`. Query Store showed the `Searches` lookup in `SongSearch.LogSearch` at 99.9% of the database's CPU, and the 2026-12-04 request log showed the searches behind it came mostly from `meta-externalagent` and `meta-webindexer`, which the BotFilter lists miss. `SpiderManager.IsCrawler` covers them, for anonymous requests only. The identity short-circuit's `KnownCrawlerFragments` moved from `RateLimitingMiddleware` to `SpiderManager` so both can use it, and its `sogou` fragment became `sogou web spider`, so the Sogou Mobile Browser no longer matches ([#504](https://github.com/music4dance/music4dance/issues/504), part 1).
 - 2026-12-18: The 12-17 scraper dropped its 10 mobile strings within hours of the challenge and came back on one desktop string (`Chrome/133.0.6943.141` on Windows; 17,730 requests from 10,705 IPs in 11 hours, 94% of them the `/identity/account/login?returnUrl=…` links). The free plan allows 5 custom rules, so the user-agent challenge rules are now one rule, **Managed Challenge**, first in the order. This is the recorded copy of its expression: add a new string to the `in { }` list here and in the dashboard together. The three rules it replaced (the 10 mobile strings, `Chrome/48.0.2564.116`, and `Chrome/153.0.0.0` with no cookie on `/song`) stay in place for a few days; once they log no events, delete them.
 
   ```text

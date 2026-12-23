@@ -59,7 +59,7 @@ public class SongSearchLogTests
     ///                    ExecuteAllAsync can actually persist Search rows.
     /// </summary>
     private static async Task<(SongSearch songSearch, TestBackgroundTaskQueue queue, ServiceProvider taskProvider)>
-        CreateSongSearchAsync(string dbName, string userName, SongFilter filter)
+        CreateSongSearchAsync(string dbName, string userName, SongFilter filter, bool isCrawler = false)
     {
         // Real service: UserManager + in-memory database
         var dms = await DanceMusicTester.CreateServiceWithUsers(dbName);
@@ -91,7 +91,8 @@ public class SongSearchLogTests
 
         var queue = new TestBackgroundTaskQueue();
         var songSearch = new SongSearch(
-            filter, userName, false, mockSongIndex.Object, dms.UserManager, queue, null);
+            filter, userName, false, mockSongIndex.Object, dms.UserManager, queue, null,
+            isCrawler: isCrawler);
 
         var taskProvider = BuildTaskServiceProvider(dbName);
 
@@ -241,6 +242,48 @@ public class SongSearchLogTests
         await songSearch.LogSearch(filter);
 
         Assert.AreEqual(0, queue.Count, "'customsearch' action must not enqueue any background task");
+    }
+
+    [TestMethod]
+    public async Task LogSearch_Crawler_SkipsLogging()
+    {
+        // A search that would be logged for a visitor (see LogSearch_AnonymousUser_...) isn't
+        // logged when the request came from a crawler (#504)
+        const string dbName = "SongSearchLogTests_Crawler";
+        var filter = SongFilter.Create(false, ".-CHA-.-.-.-.-120.0-124.0");
+
+        var (songSearch, queue, _) =
+            await CreateSongSearchAsync(dbName, "", filter, isCrawler: true);
+
+        await songSearch.LogSearch(filter);
+
+        Assert.AreEqual(0, queue.Count, "A crawler's search must not enqueue any background task");
+    }
+
+    [TestMethod]
+    public async Task LogSearch_SignedInUserWithCrawlerAgent_StillLogs()
+    {
+        // The crawler lists can match a real browser (a Chrome build in CrawlerThrottle:AgentLimits,
+        // say). Crawlers don't sign in, so a signed-in user's search is logged regardless
+        const string dbName = "SongSearchLogTests_SignedInCrawlerAgent";
+        var filter = SongFilter.Create(false, ".-CHA-.-.-.-.-120.0-124.0");
+
+        var (songSearch, queue, taskProvider) =
+            await CreateSongSearchAsync(dbName, "dwgray", filter, isCrawler: true);
+
+        await songSearch.LogSearch(filter);
+
+        Assert.AreEqual(1, queue.Count, "A signed-in user's search should be logged");
+
+        await queue.ExecuteAllAsync(taskProvider);
+
+        var verifyOpts = new DbContextOptionsBuilder<DanceMusicContext>()
+            .UseInMemoryDatabase(dbName).Options;
+        using var verifyCtx = new DanceMusicContext(verifyOpts);
+
+        var searches = verifyCtx.Searches.ToList();
+        Assert.AreEqual(1, searches.Count, "The signed-in user's search should create a row");
+        Assert.IsNotNull(searches[0].ApplicationUserId, "The row should belong to the user");
     }
 
     [TestMethod]

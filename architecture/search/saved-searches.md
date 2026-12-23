@@ -2,7 +2,7 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-10-05 (import/export section re-traced; rest code references only)
+**Last verified:** 2026-12-22 (logging skip conditions); 2026-10-05 (import/export section re-traced; rest code references only)
 **Code:** `m4dModels/Search.cs`, `m4d/Controllers/SearchesController.cs`
 
 ## Overview
@@ -60,6 +60,12 @@ Logging is triggered inside `SongSearch.LogSearch()` ([SongSearch.cs](../../m4d/
 
 ### Conditions for skipping
 
+- The request is anonymous and came from a crawler: `SongController` passes
+  `SpiderManager.IsCrawler` to `SongSearch` as `isCrawler`. Crawlers the BotFilter lists catch
+  get the bot stub and never search; this catches the ones they miss, such as Meta's AI
+  crawlers. A signed-in user's searches are always logged, because the crawler lists can match a
+  real browser (see
+  [bot-and-abuse-defense](../security/bot-and-abuse-defense.md#call-sites))
 - The filter has an "empty user" context (`filter.IsEmptyUser(userName)`)
 - The filter action is `"customsearch"`
 
