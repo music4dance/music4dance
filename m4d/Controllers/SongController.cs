@@ -395,7 +395,7 @@ public class SongController : ContentController
             }
 
             // Crawlers the BotFilter lists miss (Meta's AI crawlers) still get the real page,
-            // but their searches aren't logged
+            // but their searches aren't logged (signed-in users' always are; see LogSearch)
             var results = await new SongSearch(Filter, UserName, IsPremium(), SongIndex, UserManager, TaskQueue, ServiceHealth,
                 isAdmin: User.IsInRole(DanceMusicCoreService.SiteAdminRole), filteredSearch: FilteredSearch,
                 read: await ReadCapabilities(),

@@ -97,7 +97,9 @@ All of these consult `SpiderManager`, but check different lists and produce diff
 
 4. **Search-log suppression** — `SongController.DoAzureSearch()` passes
    `SpiderManager.IsCrawler` to `SongSearch` (`isCrawler`), and `SongSearch.LogSearch` then
-   writes no `Searches` row. Crawlers that `CheckAnySpiders` catches never get this far (they
+   writes no `Searches` row for an anonymous request. A signed-in user's searches are always
+   logged: crawlers don't sign in, and `AgentLimits` can name a browser build a disguised
+   scraper uses, which real visitors on that build send too. Crawlers that `CheckAnySpiders` catches never get this far (they
    get the stub). The ones it misses, mostly Meta's AI crawlers, get the real results but
    aren't logged. Each logged search costs a lookup on `Searches`, and in December 2026 those
    lookups were 99.9% of the database's CPU
@@ -213,7 +215,12 @@ So on `GET /identity/*`, a user agent that matches `SpiderManager.KnownCrawlerFr
 antiforgery cookie, `Cache-Control: no-store`, and an HTML-encoded path. The matching fragments are:
 
 - `facebookexternalhit`, `facebot`, `meta-externalagent`, `meta-externalfetcher`
-- `googlebot`, `gptbot`, `dotbot`, `sogou`, `petalbot`, `newsai`
+- `googlebot`, `gptbot`, `dotbot`, `sogou web spider`, `petalbot`, `newsai`
+
+A fragment must not match a real browser. That's why `whatsapp` and `instagram` aren't listed
+(below), and why Sogou's entry is `sogou web spider`, not `sogou`, which also matches the Sogou
+Mobile Browser (`SogouMSE,SogouMobileBrowser/5.x`). `SpiderManagerTests` checks the list against
+real browser user agents.
 
 Hits are counted in `GlobalState.MetaCrawlerStats` and shown on the dashboard.
 
@@ -444,7 +451,7 @@ Procedures that use this page: [runbooks/respond-to-attack](../runbooks/respond-
 
 ## History
 
-- 2026-12-22: Crawlers' searches are no longer logged to `Searches`. Query Store showed the `Searches` lookup in `SongSearch.LogSearch` at 99.9% of the database's CPU, and the 2026-12-04 request log showed the searches behind it came mostly from `meta-externalagent` and `meta-webindexer`, which the BotFilter lists miss. `SpiderManager.IsCrawler` covers them; the identity short-circuit's `KnownCrawlerFragments` moved from `RateLimitingMiddleware` to `SpiderManager` so both can use it ([#504](https://github.com/music4dance/music4dance/issues/504), part 1).
+- 2026-12-22: Crawlers' searches are no longer logged to `Searches`. Query Store showed the `Searches` lookup in `SongSearch.LogSearch` at 99.9% of the database's CPU, and the 2026-12-04 request log showed the searches behind it came mostly from `meta-externalagent` and `meta-webindexer`, which the BotFilter lists miss. `SpiderManager.IsCrawler` covers them, for anonymous requests only. The identity short-circuit's `KnownCrawlerFragments` moved from `RateLimitingMiddleware` to `SpiderManager` so both can use it, and its `sogou` fragment became `sogou web spider`, so the Sogou Mobile Browser no longer matches ([#504](https://github.com/music4dance/music4dance/issues/504), part 1).
 - 2026-12-18: The 12-17 scraper dropped its 10 mobile strings within hours of the challenge and came back on one desktop string (`Chrome/133.0.6943.141` on Windows; 17,730 requests from 10,705 IPs in 11 hours, 94% of them the `/identity/account/login?returnUrl=…` links). The free plan allows 5 custom rules, so the user-agent challenge rules are now one rule, **Managed Challenge**, first in the order. This is the recorded copy of its expression: add a new string to the `in { }` list here and in the dashboard together. The three rules it replaced (the 10 mobile strings, `Chrome/48.0.2564.116`, and `Chrome/153.0.0.0` with no cookie on `/song`) stay in place for a few days; once they log no events, delete them.
 
   ```text

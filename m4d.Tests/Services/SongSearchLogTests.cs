@@ -261,6 +261,32 @@ public class SongSearchLogTests
     }
 
     [TestMethod]
+    public async Task LogSearch_SignedInUserWithCrawlerAgent_StillLogs()
+    {
+        // The crawler lists can match a real browser (a Chrome build in CrawlerThrottle:AgentLimits,
+        // say). Crawlers don't sign in, so a signed-in user's search is logged regardless
+        const string dbName = "SongSearchLogTests_SignedInCrawlerAgent";
+        var filter = SongFilter.Create(false, ".-CHA-.-.-.-.-120.0-124.0");
+
+        var (songSearch, queue, taskProvider) =
+            await CreateSongSearchAsync(dbName, "dwgray", filter, isCrawler: true);
+
+        await songSearch.LogSearch(filter);
+
+        Assert.AreEqual(1, queue.Count, "A signed-in user's search should be logged");
+
+        await queue.ExecuteAllAsync(taskProvider);
+
+        var verifyOpts = new DbContextOptionsBuilder<DanceMusicContext>()
+            .UseInMemoryDatabase(dbName).Options;
+        using var verifyCtx = new DanceMusicContext(verifyOpts);
+
+        var searches = verifyCtx.Searches.ToList();
+        Assert.AreEqual(1, searches.Count, "The signed-in user's search should create a row");
+        Assert.IsNotNull(searches[0].ApplicationUserId, "The row should belong to the user");
+    }
+
+    [TestMethod]
     public async Task LogSearch_FirstVisitPageTwo_SetsMostRecentPageOnInsert()
     {
         // Verifies that the very first visit to a search on page > 1 captures MostRecentPage

@@ -60,9 +60,11 @@ Logging is triggered inside `SongSearch.LogSearch()` ([SongSearch.cs](../../m4d/
 
 ### Conditions for skipping
 
-- The request came from a crawler: `SongController` passes `SpiderManager.IsCrawler` to
-  `SongSearch` as `isCrawler`. Crawlers the BotFilter lists catch get the bot stub and never
-  search; this catches the ones they miss, such as Meta's AI crawlers (see
+- The request is anonymous and came from a crawler: `SongController` passes
+  `SpiderManager.IsCrawler` to `SongSearch` as `isCrawler`. Crawlers the BotFilter lists catch
+  get the bot stub and never search; this catches the ones they miss, such as Meta's AI
+  crawlers. A signed-in user's searches are always logged, because the crawler lists can match a
+  real browser (see
   [bot-and-abuse-defense](../security/bot-and-abuse-defense.md#call-sites))
 - The filter has an "empty user" context (`filter.IsEmptyUser(userName)`)
 - The filter action is `"customsearch"`

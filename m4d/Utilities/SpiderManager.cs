@@ -49,9 +49,9 @@ public static class SpiderManager
     /// <summary>
     /// Known crawler user-agent fragments: bots that should never need to authenticate.
     /// RateLimitingMiddleware returns a clean 200 HTML response to them on identity pages
-    /// instead of a redirect loop. "whatsapp" and "instagram" are deliberately left out: those
-    /// tokens appear in in-app browser user agents for real users, and we don't want to
-    /// short-circuit their Identity flow.
+    /// instead of a redirect loop. A fragment must not match a real browser: "whatsapp" and
+    /// "instagram" are deliberately left out because those tokens appear in in-app browser
+    /// user agents for real users, and we don't want to short-circuit their Identity flow.
     /// </summary>
     public static readonly IReadOnlyList<string> KnownCrawlerFragments =
     [
@@ -66,8 +66,9 @@ public static class SpiderManager
         "gptbot",
         // Moz
         "dotbot",
-        // Sogou
-        "sogou",
+        // Sogou's crawler ("Sogou web spider/4.0"). Not a bare "sogou": that also matches the
+        // Sogou Mobile Browser ("SogouMSE,SogouMobileBrowser/5.x"), which real people use
+        "sogou web spider",
         // Huawei / Petal Search
         "petalbot",
         // NewsAI
@@ -95,7 +96,9 @@ public static class SpiderManager
     /// AgentLimits. Meta's AI crawlers (meta-externalagent, meta-webindexer) say neither "bot"
     /// nor "spider", so the BotFilter lists miss them and they get real search pages. For
     /// callers that only want to leave crawlers out of something, like search logging; it
-    /// doesn't add to the bot report.
+    /// doesn't add to the bot report. AgentLimits can name a browser build a disguised scraper
+    /// uses (chrome/48.0.2564.116), so this can match real visitors on that build: don't apply
+    /// it to signed-in users.
     /// </summary>
     public static bool IsCrawler(string userAgent, IConfiguration configuration)
     {

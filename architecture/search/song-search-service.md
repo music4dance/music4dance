@@ -247,8 +247,9 @@ internal async Task LogSearch(SongFilter filter)
 Fire-and-forget background task (`IBackgroundTaskQueue`) that upserts a `Searches` row keyed by
 `(ApplicationUserId, Query)`, where `Query` is `filter.Normalize(UserName).ToString()`. Increments
 `Count` and updates `Modified`/`MostRecentPage` on repeat visits, or inserts a new row. Skipped
-entirely when the `SongSearch` was built with `isCrawler: true` (`SongController` passes
-`SpiderManager.IsCrawler` for the request's user agent), `filter.IsEmptyUser(UserName)`,
+entirely when the request is anonymous and the `SongSearch` was built with `isCrawler: true`
+(`SongController` passes `SpiderManager.IsCrawler` for the request's user agent; a signed-in
+user's searches are always logged), `filter.IsEmptyUser(UserName)`,
 `filter.Action == "customsearch"`, or the database is marked unhealthy. See [saved-searches](saved-searches.md) for the full data model and normalization rules this feeds.
 
 ---
