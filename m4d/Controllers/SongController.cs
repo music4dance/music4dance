@@ -385,8 +385,8 @@ public class SongController : ContentController
 
         try
         {
-            if (!Filter.IsEmptyBot &&
-                SpiderManager.CheckAnySpiders(Request.Headers[HeaderNames.UserAgent], Configuration))
+            var userAgent = Request.Headers[HeaderNames.UserAgent].ToString();
+            if (!Filter.IsEmptyBot && SpiderManager.CheckAnySpiders(userAgent, Configuration))
             {
                 // The stub for a search permutation has nothing worth indexing, but its links
                 // (back to /song) are worth following. Custom searches keep their stub indexable.
@@ -394,9 +394,12 @@ public class SongController : ContentController
                 throw new RedirectException("BotFilter", Filter);
             }
 
+            // Crawlers the BotFilter lists miss (Meta's AI crawlers) still get the real page,
+            // but their searches aren't logged
             var results = await new SongSearch(Filter, UserName, IsPremium(), SongIndex, UserManager, TaskQueue, ServiceHealth,
                 isAdmin: User.IsInRole(DanceMusicCoreService.SiteAdminRole), filteredSearch: FilteredSearch,
-                read: await ReadCapabilities()).Search();
+                read: await ReadCapabilities(),
+                isCrawler: SpiderManager.IsCrawler(userAgent, Configuration)).Search();
             return await FormatResults(results);
         }
         catch (InvalidOperationException ex) when (IsSearchServiceError(ex))

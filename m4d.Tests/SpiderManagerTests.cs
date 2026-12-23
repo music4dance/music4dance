@@ -82,4 +82,67 @@ public class SpiderManagerTests
         Assert.IsTrue(SpiderManager.CheckAnySpiders(agent, _config));
         Assert.IsTrue(SpiderManager.CreateBotReport().Any(b => b.Agent == agent));
     }
+
+    private const string MetaExternalAgent =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36 (compatible; meta-externalagent/1.1 (+https://developers.facebook.com/docs/sharing/webmasters/crawler))";
+
+    private const string MetaWebIndexer =
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36 (compatible; meta-webindexer/1.1 (+https://developers.facebook.com/docs/sharing/webmasters/crawler))";
+
+    private const string Browser =
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36";
+
+    [TestMethod]
+    public void IsCrawler_CatchesMetaCrawlers_TheBotFilterListsMiss()
+    {
+        Assert.IsFalse(SpiderManager.IsSpider(MetaExternalAgent, _config));
+        Assert.IsFalse(SpiderManager.IsSpider(MetaWebIndexer, _config));
+
+        // meta-externalagent from the known-crawler list, meta-webindexer from the default
+        // CrawlerThrottle:AgentLimits
+        Assert.IsTrue(SpiderManager.IsCrawler(MetaExternalAgent, _config));
+        Assert.IsTrue(SpiderManager.IsCrawler(MetaWebIndexer, _config));
+    }
+
+    [TestMethod]
+    public void IsCrawler_IncludesBotFilterMatches_AndEmptyAgents()
+    {
+        Assert.IsTrue(SpiderManager.IsCrawler("Mozilla/5.0 (compatible; bingbot/2.0)", _config));
+        Assert.IsTrue(SpiderManager.IsCrawler("alwayson", _config));
+        Assert.IsTrue(SpiderManager.IsCrawler("", _config));
+        Assert.IsTrue(SpiderManager.IsCrawler(null, _config));
+    }
+
+    [TestMethod]
+    public void IsCrawler_ReadsAgentLimitsFromConfiguration()
+    {
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string>
+            {
+                {"CrawlerThrottle:AgentLimits", "examplecrawler=5"},
+            }!)
+            .Build();
+
+        Assert.IsTrue(SpiderManager.IsCrawler("Mozilla/5.0 (compatible; ExampleCrawler/1.0)", config));
+        Assert.IsFalse(SpiderManager.IsCrawler(MetaWebIndexer, config));
+    }
+
+    [TestMethod]
+    public void IsCrawler_Returns_False_OnBrowserAgent()
+    {
+        Assert.IsFalse(SpiderManager.IsCrawler(Browser, _config));
+        Assert.IsFalse(SpiderManager.IsCrawler(
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 400.0", _config));
+    }
+
+    [TestMethod]
+    public void IsKnownCrawler_MatchesTheFragmentList_ButNotEmptyAgents()
+    {
+        Assert.IsTrue(SpiderManager.IsKnownCrawler(MetaExternalAgent));
+        Assert.IsTrue(SpiderManager.IsKnownCrawler("facebookexternalhit/1.1"));
+        Assert.IsFalse(SpiderManager.IsKnownCrawler(MetaWebIndexer));
+        Assert.IsFalse(SpiderManager.IsKnownCrawler(Browser));
+        Assert.IsFalse(SpiderManager.IsKnownCrawler(""));
+        Assert.IsFalse(SpiderManager.IsKnownCrawler(null));
+    }
 }

@@ -59,7 +59,7 @@ public class SongSearchLogTests
     ///                    ExecuteAllAsync can actually persist Search rows.
     /// </summary>
     private static async Task<(SongSearch songSearch, TestBackgroundTaskQueue queue, ServiceProvider taskProvider)>
-        CreateSongSearchAsync(string dbName, string userName, SongFilter filter)
+        CreateSongSearchAsync(string dbName, string userName, SongFilter filter, bool isCrawler = false)
     {
         // Real service: UserManager + in-memory database
         var dms = await DanceMusicTester.CreateServiceWithUsers(dbName);
@@ -91,7 +91,8 @@ public class SongSearchLogTests
 
         var queue = new TestBackgroundTaskQueue();
         var songSearch = new SongSearch(
-            filter, userName, false, mockSongIndex.Object, dms.UserManager, queue, null);
+            filter, userName, false, mockSongIndex.Object, dms.UserManager, queue, null,
+            isCrawler: isCrawler);
 
         var taskProvider = BuildTaskServiceProvider(dbName);
 
@@ -241,6 +242,22 @@ public class SongSearchLogTests
         await songSearch.LogSearch(filter);
 
         Assert.AreEqual(0, queue.Count, "'customsearch' action must not enqueue any background task");
+    }
+
+    [TestMethod]
+    public async Task LogSearch_Crawler_SkipsLogging()
+    {
+        // A search that would be logged for a visitor (see LogSearch_AnonymousUser_...) isn't
+        // logged when the request came from a crawler (#504)
+        const string dbName = "SongSearchLogTests_Crawler";
+        var filter = SongFilter.Create(false, ".-CHA-.-.-.-.-120.0-124.0");
+
+        var (songSearch, queue, _) =
+            await CreateSongSearchAsync(dbName, "", filter, isCrawler: true);
+
+        await songSearch.LogSearch(filter);
+
+        Assert.AreEqual(0, queue.Count, "A crawler's search must not enqueue any background task");
     }
 
     [TestMethod]

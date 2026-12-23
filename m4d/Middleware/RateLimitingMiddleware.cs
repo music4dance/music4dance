@@ -305,45 +305,11 @@ public class RateLimitingMiddleware
         await context.Response.WriteAsync(html);
     }
 
-    /// <summary>
-    /// Known crawler user-agent fragments — bots that should never need to authenticate.
-    /// Returns a clean 200 HTML response instead of a redirect loop on identity pages.
-    /// Note: "whatsapp" and "instagram" are intentionally excluded — those tokens appear in
-    /// in-app browser UAs for real users, and we don't want to short-circuit their Identity flow.
-    /// </summary>
-    private static readonly string[] KnownCrawlerFragments =
-    [
-        // Meta / Facebook
-        "facebookexternalhit",
-        "facebot",
-        "meta-externalagent",
-        "meta-externalfetcher",
-        // Google
-        "googlebot",
-        // OpenAI
-        "gptbot",
-        // Moz
-        "dotbot",
-        // Sogou
-        "sogou",
-        // Huawei / Petal Search
-        "petalbot",
-        // NewsAI
-        "newsai"
-    ];
-
     private static bool IsKnownCrawler(HttpContext context)
     {
         // Only intercept GET requests — OAuth callbacks are POST
-        if (context.Request.Method != "GET")
-            return false;
-
-        var ua = context.Request.Headers.UserAgent.ToString();
-        if (string.IsNullOrEmpty(ua))
-            return false;
-
-        var uaLower = ua.ToLowerInvariant();
-        return KnownCrawlerFragments.Any(fragment => uaLower.Contains(fragment));
+        return context.Request.Method == "GET" &&
+            SpiderManager.IsKnownCrawler(context.Request.Headers.UserAgent.ToString());
     }
 
     private static async Task ReturnCrawlerResponse(HttpContext context, string path)

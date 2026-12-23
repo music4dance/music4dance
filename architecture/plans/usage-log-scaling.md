@@ -267,10 +267,10 @@ far C3 needs to go. The archive stays raw. Classification is a local filter, not
 `POST /api/usagelog/batch` writes whatever the client sends. The only bot check is in the browser,
 and a rendering farm that runs the page's script passes it. Changes to `LogBatch`:
 
-1. **Check the request's real `User-Agent` header** against `SpiderManager.CheckAnySpiders` and the
-   known-crawler list in `RateLimitingMiddleware`. Merge those two lists and the admin pages'
-   `BotPatterns` into one list. On a match, return `202` and write nothing, so the client learns
-   nothing.
+1. **Check the request's real `User-Agent` header** with `SpiderManager.IsCrawler`, which already
+   combines the BotFilter lists, the known-crawler list (`SpiderManager.KnownCrawlerFragments`)
+   and `CrawlerThrottle:AgentLimits` (#504). Fold the admin pages' `BotPatterns` into the same
+   place. On a match, return `202` and write nothing, so the client learns nothing.
 2. **Store the request header's user agent,** not `eventDto.UserAgent`. The client can claim
    anything.
 3. **Ignore a client-supplied `UserName` on anonymous requests** (the known issue in
@@ -311,8 +311,8 @@ without the usage pages. That's part of why they time out. Query Store showed on
 included, and `Query` (`nvarchar(max)`) has no index. Over 7 days, that lookup used **35,355 of
 the database's 35,377 CPU-seconds** in 77,000 executions, scanning the table every time.
 [#504](https://github.com/music4dance/music4dance/issues/504) tracks the fix: skip logging for
-bots, and index the lookup through a hashed computed column. Do it before C1's purge, so the
-purge doesn't compete with those scans.
+bots (done: `LogSearch` skips `SpiderManager.IsCrawler` requests), and index the lookup through a
+hashed computed column. Do it before C1's purge, so the purge doesn't compete with those scans.
 
 ## Phasing
 
