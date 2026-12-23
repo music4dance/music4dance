@@ -367,6 +367,85 @@ describe("useUsageTracking", () => {
     });
   });
 
+  describe("Navigation API and the unload send", () => {
+    type NavigateListener = (event: {
+      destination: { url: string; sameDocument: boolean };
+      downloadRequest: string | null;
+    }) => void;
+
+    let navigateListeners: NavigateListener[];
+    let hideHandlers: EventListener[];
+
+    beforeEach(() => {
+      navigateListeners = [];
+      hideHandlers = [];
+      Object.defineProperty(window, "navigation", {
+        value: {
+          addEventListener: (type: string, listener: NavigateListener) => {
+            if (type === "navigate") {
+              navigateListeners.push(listener);
+            }
+          },
+        },
+        configurable: true,
+      });
+      // Only this test's tracker: earlier trackers' listeners are still on document.
+      vi.spyOn(document, "addEventListener").mockImplementation((type, listener) => {
+        if (type === "visibilitychange") {
+          hideHandlers.push(listener as EventListener);
+        }
+      });
+    });
+
+    afterEach(() => {
+      Reflect.deleteProperty(window, "navigation");
+    });
+
+    function startTracker() {
+      const tracker = useUsageTracking({
+        anonymousThreshold: 1,
+        anonymousBatchSize: 5,
+        menuContext: { xsrfToken: "test-token" },
+      });
+      tracker.trackPageView("/page1");
+      expect(global.navigator.sendBeacon).not.toHaveBeenCalled();
+    }
+
+    function navigate(path: string, sameDocument: boolean, downloadRequest: string | null = null) {
+      const url = new URL(path, window.location.origin).toString();
+      navigateListeners.forEach((listener) =>
+        listener({ destination: { url, sameDocument }, downloadRequest }),
+      );
+    }
+
+    function hidePage() {
+      Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+      hideHandlers.forEach((handler) => handler(new Event("visibilitychange")));
+      Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+    }
+
+    it("still sends on unload after a same-document URL update (replaceState)", () => {
+      startTracker();
+      navigate("/page1?filter=changed", true);
+      hidePage();
+      expect(global.navigator.sendBeacon).toHaveBeenCalledTimes(1);
+    });
+
+    it("still sends on unload after a same-origin download", () => {
+      startTracker();
+      navigate("/api/export", false, "export.tsv");
+      hidePage();
+      expect(global.navigator.sendBeacon).toHaveBeenCalledTimes(1);
+    });
+
+    it("skips the unload send when another same-origin page is loading", () => {
+      startTracker();
+      navigate("/page2", false);
+      hidePage();
+      expect(global.navigator.sendBeacon).not.toHaveBeenCalled();
+    });
+  });
+
   describe("Configuration", () => {
     it("respects enabled flag", () => {
       const tracker = useUsageTracking({ enabled: false });

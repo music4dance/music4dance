@@ -82,6 +82,21 @@ public class UsageLogControllerIntegrationTests
         return (controller, taskQueue);
     }
 
+    private const string BrowserAgent =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+    // LogBatch drops requests with no User-Agent, or a bot's, before anything else.
+    private static DefaultHttpContext BrowserHttpContext(ClaimsPrincipal? user = null, string agent = BrowserAgent)
+    {
+        var httpContext = new DefaultHttpContext();
+        if (user != null)
+        {
+            httpContext.User = user;
+        }
+        httpContext.Request.Headers.UserAgent = agent;
+        return httpContext;
+    }
+
     private static IAntiforgery CreatePassingAntiforgery()
     {
         var mock = new Mock<IAntiforgery>();
@@ -98,7 +113,7 @@ public class UsageLogControllerIntegrationTests
 
         controller.ControllerContext = new ControllerContext
         {
-            HttpContext = new DefaultHttpContext()
+            HttpContext = BrowserHttpContext()
         };
 
         var events = new List<UsageEventDto>
@@ -137,7 +152,7 @@ public class UsageLogControllerIntegrationTests
 
         controller.ControllerContext = new ControllerContext
         {
-            HttpContext = new DefaultHttpContext { User = principal }
+            HttpContext = BrowserHttpContext(principal)
         };
 
         var events = new List<UsageEventDto>
@@ -169,7 +184,7 @@ public class UsageLogControllerIntegrationTests
 
         controller.ControllerContext = new ControllerContext
         {
-            HttpContext = new DefaultHttpContext()
+            HttpContext = BrowserHttpContext()
         };
 
         var events = new List<UsageEventDto>
@@ -213,7 +228,7 @@ public class UsageLogControllerIntegrationTests
 
         controller.ControllerContext = new ControllerContext
         {
-            HttpContext = new DefaultHttpContext()
+            HttpContext = BrowserHttpContext()
         };
 
         var events = new List<UsageEventDto>();
@@ -238,7 +253,7 @@ public class UsageLogControllerIntegrationTests
 
         controller.ControllerContext = new ControllerContext
         {
-            HttpContext = new DefaultHttpContext()
+            HttpContext = BrowserHttpContext()
         };
 
         // Act
@@ -258,7 +273,7 @@ public class UsageLogControllerIntegrationTests
 
         controller.ControllerContext = new ControllerContext
         {
-            HttpContext = new DefaultHttpContext()
+            HttpContext = BrowserHttpContext()
         };
 
         // Create 101 events (over the limit of 100)
@@ -296,7 +311,7 @@ public class UsageLogControllerIntegrationTests
 
         controller.ControllerContext = new ControllerContext
         {
-            HttpContext = new DefaultHttpContext()
+            HttpContext = BrowserHttpContext()
         };
 
         var events = new List<UsageEventDto>
@@ -327,7 +342,6 @@ public class UsageLogControllerIntegrationTests
         var usageIdProperty = typeof(UsageEventDto).GetProperty(nameof(UsageEventDto.UsageId));
         var timestampProperty = typeof(UsageEventDto).GetProperty(nameof(UsageEventDto.Timestamp));
         var pageProperty = typeof(UsageEventDto).GetProperty(nameof(UsageEventDto.Page));
-        var userAgentProperty = typeof(UsageEventDto).GetProperty(nameof(UsageEventDto.UserAgent));
 
         // Assert
         Assert.IsNotNull(usageIdProperty, "UsageId property should exist");
@@ -341,10 +355,6 @@ public class UsageLogControllerIntegrationTests
         Assert.IsNotNull(pageProperty, "Page property should exist");
         Assert.IsTrue(pageProperty.GetCustomAttributes(typeof(System.ComponentModel.DataAnnotations.RequiredAttribute), false).Any(),
             "Page should have [Required] attribute");
-
-        Assert.IsNotNull(userAgentProperty, "UserAgent property should exist");
-        Assert.IsTrue(userAgentProperty.GetCustomAttributes(typeof(System.ComponentModel.DataAnnotations.RequiredAttribute), false).Any(),
-            "UserAgent should have [Required] attribute");
     }
 
     [TestMethod]
@@ -355,6 +365,8 @@ public class UsageLogControllerIntegrationTests
         var referrerProperty = typeof(UsageEventDto).GetProperty(nameof(UsageEventDto.Referrer));
         var filterProperty = typeof(UsageEventDto).GetProperty(nameof(UsageEventDto.Filter));
         var userNameProperty = typeof(UsageEventDto).GetProperty(nameof(UsageEventDto.UserName));
+        // Sent by the client but not stored: the row gets the request's User-Agent header
+        var userAgentProperty = typeof(UsageEventDto).GetProperty(nameof(UsageEventDto.UserAgent));
 
         // Assert
         Assert.IsNotNull(queryProperty, "Query property should exist");
@@ -372,6 +384,10 @@ public class UsageLogControllerIntegrationTests
         Assert.IsNotNull(userNameProperty, "UserName property should exist");
         Assert.IsFalse(userNameProperty.GetCustomAttributes(typeof(System.ComponentModel.DataAnnotations.RequiredAttribute), false).Any(),
             "UserName should NOT have [Required] attribute");
+
+        Assert.IsNotNull(userAgentProperty, "UserAgent property should exist");
+        Assert.IsFalse(userAgentProperty.GetCustomAttributes(typeof(System.ComponentModel.DataAnnotations.RequiredAttribute), false).Any(),
+            "UserAgent should NOT have [Required] attribute");
     }
 
     [TestMethod]
@@ -385,10 +401,9 @@ public class UsageLogControllerIntegrationTests
             Query = new string('q', 300),
             Filter = "v2-advanced-----------" + new string('f', 400),
             Referrer = new string('r', 2000),
-            UserAgent = new string('a', 300),
         };
 
-        var log = UsageLogController.ToUsageLog(dto, "dwgray");
+        var log = UsageLogController.ToUsageLog(dto, "dwgray", new string('a', 300));
 
         Assert.AreEqual(40, log.UsageId.Length);
         Assert.AreEqual(100, log.Page.Length);
@@ -409,10 +424,10 @@ public class UsageLogControllerIntegrationTests
     {
         var dto = new UsageEventDto
         {
-            UsageId = usageId, Page = page, UserAgent = userAgent, Timestamp = timestamp,
+            UsageId = usageId, Page = page, Timestamp = timestamp,
         };
 
-        Assert.IsNull(UsageLogController.ToUsageLog(dto, null));
+        Assert.IsNull(UsageLogController.ToUsageLog(dto, null, userAgent));
     }
 
     [TestMethod]
@@ -421,13 +436,66 @@ public class UsageLogControllerIntegrationTests
         var dto = new UsageEventDto
         {
             UsageId = "abc", Timestamp = 1700000000000, Page = "/song", UserAgent = "agent",
-            UserName = "beacon-user",
         };
 
-        var log = UsageLogController.ToUsageLog(dto, null);
+        var log = UsageLogController.ToUsageLog(dto, null, "agent");
 
         Assert.AreEqual("/song", log.Page);
         Assert.IsNull(log.Filter);
-        Assert.AreEqual("beacon-user", log.UserName);
+        Assert.IsNull(log.UserName);
+    }
+
+    [TestMethod]
+    public void ToUsageLog_StoresTheRequestsUserAndAgent_NotTheClaimedOnes()
+    {
+        var dto = new UsageEventDto
+        {
+            UsageId = "abc", Timestamp = 1700000000000, Page = "/song",
+            UserAgent = "claimed-agent", UserName = "claimed-user",
+        };
+
+        var anonymous = UsageLogController.ToUsageLog(dto, null, "header-agent");
+        Assert.IsNull(anonymous.UserName, "an anonymous request can't name a user");
+        Assert.AreEqual("header-agent", anonymous.UserAgent);
+
+        var signedIn = UsageLogController.ToUsageLog(dto, "dwgray", "header-agent");
+        Assert.AreEqual("dwgray", signedIn.UserName);
+    }
+
+    [TestMethod]
+    [DataRow("Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)")]
+    [DataRow("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/120.0.0.0 Safari/537.36")]
+    [DataRow("")]
+    public async Task LogBatch_BotAgent_AcceptsWithoutEnqueueing(string agent)
+    {
+        var dms = await DanceMusicTester.CreateServiceWithUsers("UsageLog_Bot");
+
+        // A bot is turned away before the antiforgery check, so it doesn't log a warning either.
+        var failingAntiforgery = new Mock<IAntiforgery>();
+        failingAntiforgery
+            .Setup(a => a.ValidateRequestAsync(It.IsAny<HttpContext>()))
+            .ThrowsAsync(new AntiforgeryValidationException("Simulated antiforgery failure"));
+        var (controller, taskQueue) = CreateController(dms, antiforgery: failingAntiforgery.Object);
+
+        controller.ControllerContext = new ControllerContext
+        {
+            HttpContext = BrowserHttpContext(agent: agent)
+        };
+
+        var events = new List<UsageEventDto>
+        {
+            new() {
+                UsageId = Guid.NewGuid().ToString(),
+                Timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                Page = "/test/page",
+                UserAgent = BrowserAgent
+            }
+        };
+
+        var result = await controller.LogBatch(JsonSerializer.Serialize(events));
+
+        Assert.IsInstanceOfType<AcceptedResult>(result, "A bot gets the same answer as a person");
+        Assert.AreEqual(0, taskQueue.Count, "Nothing is written for a bot");
+        failingAntiforgery.Verify(a => a.ValidateRequestAsync(It.IsAny<HttpContext>()), Times.Never);
     }
 }

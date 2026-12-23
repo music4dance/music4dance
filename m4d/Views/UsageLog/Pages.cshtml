@@ -1,5 +1,6 @@
 @using m4d.ViewModels
 @using m4d.Controllers
+@using m4d.Utilities
 @model m4d.Controllers.PageUsageModel
 
 @{
@@ -18,14 +19,15 @@
     ViewData["BreadCrumbs"] = breadCrumbs;
 
     // Helper to preserve current filters when changing one option
-    object GetRouteValues(bool? useBaseUrl = null, UserHitFilter? userHitFilter = null, PageType? pageType = null, BotFilter? botFilter = null)
+    object GetRouteValues(bool? useBaseUrl = null, UserHitFilter? userHitFilter = null, PageType? pageType = null, BotFilter? botFilter = null, int? days = null)
     {
         return new
         {
             useBaseUrl = useBaseUrl ?? Model.UseBaseUrl,
             userHitFilter = userHitFilter ?? Model.UserHitFilter,
             pageType = pageType ?? Model.PageType,
-            botFilter = botFilter ?? Model.BotFilter
+            botFilter = botFilter ?? Model.BotFilter,
+            days = days ?? Model.Days
         };
     }
 }
@@ -50,6 +52,22 @@
                 role = "button"
             })
     </div>
+</div>
+
+<div class="row my-1">
+    <div class="col-auto">
+        <strong>Window:</strong>
+    </div>
+    @foreach (var choice in UsageLogWindow.DayChoices.Append(0).Where(d => d > 0 || Model.AllowAll))
+    {
+        <div class="col-auto">
+            @Html.ActionLink(choice > 0 ? $"{choice} days" : "All", "Pages", "UsageLog", GetRouteValues(days: choice), new
+                {
+                    @class = Model.Days == choice ? "btn btn-primary btn-sm" : "btn btn-outline-secondary btn-sm",
+                    role = "button"
+                })
+        </div>
+    }
 </div>
 
 <div class="row my-1">
@@ -161,15 +179,12 @@
     <div class="col-auto">
         Last Refresh = @Model.LastUpdate.ToString()
     </div>
-    <div class="col-auto">
-        @using (Html.BeginForm("ClearCache", "UsageLog", FormMethod.Post, new { @class = "d-inline" }))
-        {
-            @Html.AntiForgeryToken()
-            <input type="hidden" name="returnUrl" value="@(Context.Request.Path + Context.Request.QueryString)" />
-            <button type="submit" class="btn btn-secondary btn-sm">Clear Cache</button>
-        }
-    </div>
 </div>
+
+@if (Model.Notice != null)
+{
+    <partial name="_UsageNotice" model="Model.Notice" />
+}
 
 <div class="row">
     <div class="col">
@@ -208,7 +223,8 @@
                         @Html.ActionLink(item.Page, "PageLog", new
                             {
                                 page = item.Page,
-                                exactMatch = !Model.UseBaseUrl
+                                exactMatch = !Model.UseBaseUrl,
+                                days = Model.Days
                             })
                     }
                 </td>

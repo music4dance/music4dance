@@ -2,7 +2,7 @@
 
 **Type:** Runbook
 **Status:** Current
-**Last verified:** 2026-11-03
+**Last verified:** 2026-12-22
 
 ## When to use
 
@@ -13,9 +13,11 @@ crawler patterns. How the data is recorded, and what the pages show, is in
 ## Prerequisites / access
 
 - A `siteAdmin` account. The pages are under `/UsageLog/`.
-- For heavy analysis, a **local** copy of the data is better. The analysis queries `GROUP BY` over
-  the whole `UsageLog` table, so run them against LocalDB, with the extra indexes below added
-  locally only. In production, those indexes would slow every insert.
+- For heavy analysis, a **local** copy of the data is better. In production every page reads a
+  date window of at most 365 days (see
+  [usage-tracking § Analysis pages](../observability/usage-tracking.md#analysis-pages)), with a
+  60-second timeout; the **All** window, and any query over the whole table, is local only. Add
+  the extra indexes below locally only.
 
 ## Saving and loading usage data
 
@@ -68,8 +70,8 @@ to keep memory flat. Progress shows in the admin task monitor.
 2. On the Backup & Restore page (`/Admin/Backups`), set the file name and batch size, and leave **Truncate table first**
    checked for a full reload (it runs `TRUNCATE TABLE UsageLog`).
 3. Submit and watch the task monitor for the final record count.
-4. Clear the usage report cache (the **Clear Cache** button on the Usage Log page, a POST to
-   `UsageLog/ClearCache`) so the Index view picks up the new data.
+4. Open the Usage Log pages. Nothing is cached, so they show the new data right away. Pick the
+   **All** window to see rows older than a year.
 
 **Caveats:**
 
@@ -88,9 +90,11 @@ to keep memory flat. Progress shows in the admin task monitor.
 2. Drill into a page with **`PageLog`**. For `/song/details/{id}` pages, the header shows the
    song's title and artist.
 3. For a single visitor or account, use **`IdLog(usageId)`** or **`UserLog(user)`**. Use
-   **`DayLog(days)`** for recent raw rows.
-4. **`Index`** lists high-use tracking IDs (more than 5 hits). Its default view is cached; use
-   its **Clear Cache** button to refresh it.
+   **`DayLog(day)`** for one day's raw rows (0 today, -1 yesterday).
+4. **`Index`** lists high-use tracking IDs (more than 5 hits in the window).
+5. Every summary page has a **Window** row: 7, 30 (the default), 90 or 365 days, and **All**
+   outside Production. If a query fails, the summary pages pause for 15 minutes and say so; use
+   **Retry Now** to run again sooner, ideally with a shorter window.
 
 ## Local performance indexes
 
@@ -127,7 +131,7 @@ CREATE NONCLUSTERED INDEX IX_UsageLog_UserName
 ON dbo.UsageLog ([UserName], [Id] DESC);
 GO
 
--- Index for DayLog query (WHERE Date < @date ORDER BY Id DESC)
+-- Index for Date filters (DayLog, and the window's Date >= @from)
 CREATE NONCLUSTERED INDEX IX_UsageLog_Date 
 ON dbo.UsageLog ([Date] DESC, [Id] DESC);
 GO
@@ -200,7 +204,7 @@ public partial class AddUsageLogIndexes : Migration
 | `IX_UsageLog_UsageId` | Index page, IdLog, user hit filter subquery | `GROUP BY UsageId`, `WHERE UsageId = @id` |
 | `IX_UsageLog_Page` | Pages view, PageLog | `GROUP BY Page`, `WHERE Page LIKE '/song/details/%'` |
 | `IX_UsageLog_UserName` | UserLog | `WHERE UserName = @user ORDER BY Id DESC` |
-| `IX_UsageLog_Date` | DayLog | `WHERE Date < @date ORDER BY Id DESC` |
+| `IX_UsageLog_Date` | DayLog, the window's date filter | `WHERE Date >= @from AND Date < @to ORDER BY Id DESC` |
 
 ## Key insights
 

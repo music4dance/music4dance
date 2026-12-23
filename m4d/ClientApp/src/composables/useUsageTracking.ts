@@ -419,6 +419,13 @@ export function useUsageTracking(config: Partial<UsageTrackerConfig> = {}) {
     if ("navigation" in window && window.navigation) {
       try {
         window.navigation.addEventListener("navigate", (event) => {
+          // history.replaceState/pushState (useUrlQuerySync on every filter change) and hash
+          // links fire navigate too, but the page stays: only a navigation that loads another
+          // document means the next page will send the queue. A download doesn't leave either.
+          if (event.destination?.sameDocument || event.downloadRequest) {
+            return;
+          }
+
           // Check if destination is same-origin
           const destinationUrl = event.destination?.url;
           if (destinationUrl) {

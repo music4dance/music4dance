@@ -2,10 +2,11 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-10-01
+**Last verified:** 2026-12-22
 **Code:** `m4d/ClientApp/src/composables/useUsageTracking.ts`, `m4d/ClientApp/src/config/usageTracking.ts`,
 `m4d/APIControllers/UsageLogController.cs`, `m4d/Controllers/DMController.cs` (`OnActionExecutionAsync`),
-`m4d/Controllers/UsageLogController.cs` (admin analysis), `m4dModels/UsageLog.cs`, `m4d/Views/Shared/_head.cshtml`
+`m4d/Controllers/UsageLogController.cs` (admin analysis), `m4d/Utilities/UsageLogWindow.cs`,
+`m4d/Utilities/BotUserAgents.cs`, `m4dModels/UsageLog.cs`, `m4d/Views/Shared/_head.cshtml`
 
 music4dance records one `UsageLog` row per page view. The data feeds the admin usage-analysis
 pages and the per-user `LastActive` / `HitCount` values, which the engagement system uses (see
@@ -20,7 +21,7 @@ recording paths, and a feature flag picks one.
 | Enabled when | `UsageLogging` flag on **and** `ClientSideUsageLogging` off | `ClientSideUsageLogging` flag on |
 | Identity | `usageId` cookie | `usageId` in `localStorage` |
 | Works with edge-cached pages | No | Yes |
-| Bot filtering | `SpiderManager.CheckAnySpiders` (see [bot-and-abuse-defense](../security/bot-and-abuse-defense.md)) | User-agent patterns (`bot`, `crawl`, `spider`, `slurp`, `headless`, `phantom`, `puppeteer`, `selenium`, `webdriver`), `navigator.webdriver`, and automation globals |
+| Bot filtering | `SpiderManager.CheckAnySpiders` (see [bot-and-abuse-defense](../security/bot-and-abuse-defense.md)) | In the browser: user-agent patterns (`bot`, `crawl`, `spider`, `slurp`, `headless`, `phantom`, `puppeteer`, `selenium`, `webdriver`), `navigator.webdriver`, and automation globals. On the server: the request's `User-Agent` against `BotUserAgents.IsBot` (see [Batch endpoint](#batch-endpoint)) |
 | Skips writes when the DB is down | Yes | Yes (writes go through the background queue) |
 
 The client-side path exists so that tracking keeps working if anonymous pages are ever cached at
@@ -51,9 +52,12 @@ prompts.
    - Anonymous visitors queue until their third page, then send in batches of 5. This
      deliberately ignores single-page bounces.
 6. **On unload** (`visibilitychange` to hidden, or `pagehide`): remaining queued events go out by
-   `navigator.sendBeacon`. Where the Navigation API exists, a same-origin navigation sets a flag
-   that skips this send, so the queue keeps building across internal page loads. Browsers
-   without the Navigation API send on every unload.
+   `navigator.sendBeacon`. Where the Navigation API exists, a same-origin navigation that loads
+   another document sets a flag that skips this send, so the queue keeps building across
+   internal page loads. Same-document navigations (`history.replaceState` and `pushState`, which
+   `useUrlQuerySync` calls on every filter change, and hash links) and downloads don't set it:
+   the page stays, so its queue must still go out when the visitor leaves. Browsers without the
+   Navigation API send on every unload.
 
 Every send is `sendBeacon` to `POST /api/usagelog/batch`, as `FormData` containing `events`
 (JSON) and `__RequestVerificationToken` (taken from `menuContext.xsrfToken`).
@@ -62,14 +66,23 @@ Every send is `sendBeacon` to `POST /api/usagelog/batch`, as `FormData` containi
 
 `api/UsageLogController.LogBatch`:
 
-1. **Validates antiforgery explicitly**, with `IAntiforgery.ValidateRequestAsync`, and logs a
+1. **Drops bots.** The browser's check doesn't stop a rendering farm that runs the page's script,
+   or a client that posts here directly, so the endpoint checks the request's own `User-Agent`
+   header with `BotUserAgents.IsBot`: empty, matching the configured `Configuration:BotFilter`
+   lists (`SpiderManager.IsSpider`, which doesn't add to the bot report), or containing one of
+   the code's own fragments (`BotUserAgents.Fragments`). A bot gets `202` and nothing is written,
+   so it learns nothing. This runs before the antiforgery check, so bots don't log warnings.
+2. **Validates antiforgery explicitly**, with `IAntiforgery.ValidateRequestAsync`, and logs a
    Warning on failure: whether the antiforgery cookie and the form token were present, the content
    type, and whether the user was authenticated. It doesn't use `[ValidateAntiForgeryToken]`,
    because that attribute fails silently. See [History](#history).
-2. Rejects empty input, bad JSON, or more than 100 events, each with `400`.
-3. Enqueues a background task (`IBackgroundTaskQueue`) that inserts the rows and, for an
-   authenticated user, sets `LastActive` and adds the event count to `HitCount`.
-4. Returns `202 Accepted` immediately. This is fire-and-forget: the client never learns the outcome.
+3. Rejects empty input, bad JSON, or more than 100 events, each with `400`.
+4. Enqueues a background task (`IBackgroundTaskQueue`) that inserts the rows and, for an
+   authenticated user, sets `LastActive` and adds the event count to `HitCount`. Each row's
+   `UserName` is the signed-in user (null when anonymous) and its `UserAgent` the request's
+   header. The event's own `userName` and `userAgent` fields are ignored, since a client can
+   claim anything in them.
+5. Returns `202 Accepted` immediately. This is fire-and-forget: the client never learns the outcome.
 
 ## Data model
 
@@ -93,14 +106,29 @@ Every send is `sendBeacon` to `POST /api/usagelog/batch`, as `FormData` containi
 
 | Action | What it shows |
 | --- | --- |
-| `Index(botFilter)` | High-use tracking IDs (more than 5 hits). The default `ExcludeBots` view is cached in a static model until `ClearCache` |
-| `Pages(useBaseUrl, userHitFilter, pageType, botFilter)` | Page popularity by unique users. Defaults: other (non-song) pages, base URL, multi-hit users, bots excluded |
-| `PageLog(page, exactMatch)` | Rows for one page. `/song/details/{id}` pages are enriched with the song's title and artist |
-| `DayLog(days)`, `UserLog(user)`, `IdLog(usageId)` | Raw rows by day, by user, or by tracking ID |
+| `Index(botFilter, days)` | High-use tracking IDs (more than 5 hits in the window) |
+| `Pages(useBaseUrl, userHitFilter, pageType, botFilter, days)` | Page popularity by unique users. Defaults: other (non-song) pages, base URL, multi-hit users (counted within the window), bots excluded |
+| `PageLog(page, exactMatch, days)` | Rows for one page. `/song/details/{id}` pages are enriched with the song's title and artist |
+| `DayLog(day)` | Raw rows for one UTC day: 0 is today, -1 yesterday |
+| `UserLog(user)`, `IdLog(usageId)` | Raw rows by user or by tracking ID. Both columns are indexed, so these read only the matching rows and aren't windowed |
 
-Bot filtering in these queries is a SQL `LIKE` against the patterns `bot`, `spider`, `crawler`,
-`slurp` and `Mediapartners`. It's independent of both the client-side filter and `SpiderManager`.
-How to read the results, and the indexes worth adding locally, are in
+**Windows.** Every page except `UserLog` and `IdLog` reads a date window: the last 7, 30 (the
+default), 90 or 365 days, or everything outside Production. There's no index on `Date`, so
+`UsageLogWindow.LowerIdBound` turns the window's start into an `Id`. `Id` is an identity column
+and rises with insert time, so a binary search over it (about 25 small seeks) finds the first row
+inserted around the start. Each probe takes the latest `Date` among 50 consecutive rows, because
+`Date` is the client's event time and one row may have waited days in a visitor's queue. The
+search starts 3 days before the window (`Slack`), and every query keeps its own `Date >= @from`,
+so the result is exact and only the window's clustered range is read.
+
+**Limits.** Commands time out after 60 seconds. The two summary queries (`Index`, `Pages`) never
+run concurrently, and after one fails, they pause for 15 minutes; the page says so and offers
+**Retry Now** (`ResetCooldown`, a POST). Nothing is cached.
+
+Bot filtering in these queries is a SQL `LIKE` against `BotUserAgents.Fragments`, the same list the
+batch endpoint uses (without the configured `Configuration:BotFilter` lists, which only apply at
+write time). Rows written since that check went in hold no known bots; the filter matters for older
+rows. How to read the results, and the indexes worth adding locally, are in
 [runbooks/analyze-usage-logs](../runbooks/analyze-usage-logs.md).
 
 ## Privacy
@@ -115,15 +143,14 @@ derived from personal data. Rows for signed-in users do carry `UserName`.
   `sendBeacon`.
 - `m4d.Tests/APIControllers/UsageLogApiControllerTests.cs` (and
   `UsageLogApiControllerTests_Clean.cs`, which looks like a near-duplicate worth consolidating):
-  validation, enqueueing, and authentication detection. These use the `DanceMusicTester`
+  validation, enqueueing, authentication detection, the bot check, and that rows take the user
+  and user agent from the request.
+- `m4d.Tests/Utilities/UsageLogWindowTests.cs` (the `Id` binary search, including late-sent rows)
+  and `m4d.Tests/Utilities/BotUserAgentsTests.cs`. These use the `DanceMusicTester`
   integration pattern from [testing-patterns](../dev-testing/testing-patterns.md).
 
 ## Known issues
 
-- **Anonymous batches can set `UserName`.** The background task stores
-  `userName ?? eventDto.UserName`. For an anonymous request, that means a username supplied by the
-  client is written as-is, so a crafted batch could attribute page views to any user. The fix is to
-  ignore `UserName` from the client when the request isn't authenticated.
 - **No rate limiting on `/api/usagelog/batch`.** Today the background queue is the only throttle.
 - **No retention or cleanup.** Rows accumulate indefinitely. An earlier version of this doc claimed
   90-day retention and a `usageTrackingOptOut` switch; neither exists.
@@ -131,8 +158,9 @@ derived from personal data. Rows for signed-in users do carry `UserName`.
 
 ## Future improvements
 
-- **Fix the known issues above:** ignore client `UserName`, add per-IP or per-`usageId` limits,
-  add a retention job, and delete the empty file.
+- **Fix the known issues above:** add per-IP or per-`usageId` limits, add a retention job, and
+  delete the empty file. The limits, the retention job and a nightly export are planned in
+  plans/usage-log-scaling (PR #505).
 - **A user opt-out**, if it's ever wanted. Add it to the composable, and make it honor Do Not Track
   or Global Privacy Control.
 - **Playwright coverage** of the Navigation API and unload behavior.
@@ -148,6 +176,11 @@ derived from personal data. Rows for signed-in users do carry `UserName`.
 - 2026-09-03: `LogBatch` switched from `[ValidateAntiForgeryToken]` to explicit validation with
   logging, after a recurring, unexplained `400` rate in the 4xx tracker. The built-in filter never
   logs, so the cause was invisible. `SuggestionController` got the same treatment on 2026-09-14.
+- 2026-12-22: The admin pages timed out in production on a 5.3 M-row table. Every query now reads
+  a date window found by an `Id` binary search, with a 60-second timeout. `LogBatch` drops bots by
+  the request's `User-Agent` and stores that header and the signed-in user instead of the
+  client's claims. One shared bot list (`BotUserAgents`) replaces the admin pages' own and the
+  identity middleware's. The unload send no longer stops after a `replaceState`.
 - 2026-09-14: **Root cause of those 400s.** Persisted Warning logs showed 20 of 24 failures were
   "required antiforgery cookie ... is not present" with the form token present. The token itself
   was fine; the cookie was missing. The mechanism:

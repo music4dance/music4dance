@@ -1,5 +1,6 @@
 @using m4d.ViewModels
 @using m4d.Controllers
+@using m4d.Utilities
 @model m4d.Controllers.UsageModel
 
 @{
@@ -45,26 +46,42 @@
         <strong>Bot Filter:</strong>
     </div>
     <div class="col-auto">
-        @Html.ActionLink("All Traffic", "Index", "UsageLog", new { botFilter = BotFilter.All }, new
+        @Html.ActionLink("All Traffic", "Index", "UsageLog", new { botFilter = BotFilter.All, days = Model.Days }, new
             {
                 @class = Model.BotFilter == BotFilter.All ? "btn btn-primary btn-sm" : "btn btn-outline-secondary btn-sm",
                 role = "button"
             })
     </div>
     <div class="col-auto">
-        @Html.ActionLink("Exclude Bots", "Index", "UsageLog", new { botFilter = BotFilter.ExcludeBots }, new
+        @Html.ActionLink("Exclude Bots", "Index", "UsageLog", new { botFilter = BotFilter.ExcludeBots, days = Model.Days }, new
             {
                 @class = Model.BotFilter == BotFilter.ExcludeBots ? "btn btn-primary btn-sm" : "btn btn-outline-secondary btn-sm",
                 role = "button"
             })
     </div>
     <div class="col-auto">
-        @Html.ActionLink("Bots Only", "Index", "UsageLog", new { botFilter = BotFilter.BotsOnly }, new
+        @Html.ActionLink("Bots Only", "Index", "UsageLog", new { botFilter = BotFilter.BotsOnly, days = Model.Days }, new
             {
                 @class = Model.BotFilter == BotFilter.BotsOnly ? "btn btn-primary btn-sm" : "btn btn-outline-secondary btn-sm",
                 role = "button"
             })
     </div>
+</div>
+
+<div class="row my-1">
+    <div class="col-auto">
+        <strong>Window:</strong>
+    </div>
+    @foreach (var choice in UsageLogWindow.DayChoices.Append(0).Where(d => d > 0 || Model.AllowAll))
+    {
+        <div class="col-auto">
+            @Html.ActionLink(choice > 0 ? $"{choice} days" : "All", "Index", "UsageLog", new { botFilter = Model.BotFilter, days = choice }, new
+                {
+                    @class = Model.Days == choice ? "btn btn-primary btn-sm" : "btn btn-outline-secondary btn-sm",
+                    role = "button"
+                })
+        </div>
+    }
 </div>
 
 <div class="row my-1">
@@ -102,15 +119,12 @@
     <div class="col-auto">
         Last Refresh = @Model.LastUpdate.ToString()
     </div>
-    <div class="col-auto">
-        @using (Html.BeginForm("ClearCache", "UsageLog", FormMethod.Post, new { @class = "d-inline" }))
-        {
-            @Html.AntiForgeryToken()
-            <input type="hidden" name="returnUrl" value="@(Context.Request.Path + Context.Request.QueryString)" />
-            <button type="submit" class="btn btn-secondary btn-sm">Clear Cache</button>
-        }
-    </div>
 </div>
+
+@if (Model.Notice != null)
+{
+    <partial name="_UsageNotice" model="Model.Notice" />
+}
 
 <div class="row">
     <div class="col">

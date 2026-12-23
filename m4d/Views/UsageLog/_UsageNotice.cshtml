@@ -1,0 +1,12 @@
+@model string
+
+@* Why a summary page is empty: a query is running or one failed recently (UsageLogController.Guarded). *@
+<div class="alert alert-warning d-flex align-items-center gap-2 my-2">
+    <span>@Model</span>
+    @using (Html.BeginForm("ResetCooldown", "UsageLog", FormMethod.Post, new { @class = "d-inline" }))
+    {
+        @Html.AntiForgeryToken()
+        <input type="hidden" name="returnUrl" value="@(Context.Request.Path + Context.Request.QueryString)" />
+        <button type="submit" class="btn btn-secondary btn-sm">Retry Now</button>
+    }
+</div>

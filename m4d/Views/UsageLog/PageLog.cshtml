@@ -7,6 +7,7 @@
 
     var page = ViewData["page"] as string;
     var exactMatch = ViewData["exactMatch"] as bool? ?? true;
+    var days = ViewData["days"] as int? ?? 0;
     var items = Model.ToList();
 
     // Song info (only populated for song detail pages)
@@ -50,12 +51,14 @@
     }
     <strong>Match Mode:</strong> @(exactMatch ? "Exact" : "Starts With")
     <br />
+    <strong>Window:</strong> @(days > 0 ? $"last {days} days" : "all")
+    <br />
     <strong>Count:</strong> @items.Count()
 </p>
 
 <div class="row my-1">
     <div class="col">
-        @Html.ActionLink("Back to Pages", "Pages", "UsageLog", null, new
+        @Html.ActionLink("Back to Pages", "Pages", "UsageLog", new { days = days }, new
             {
                 @class = "btn btn-secondary",
                 role = "button"
@@ -64,7 +67,7 @@
     @if (exactMatch)
     {
         <div class="col">
-            @Html.ActionLink("Show All with Base URL", "PageLog", "UsageLog", new { page = page, exactMatch = false }, new
+            @Html.ActionLink("Show All with Base URL", "PageLog", "UsageLog", new { page = page, exactMatch = false, days = days }, new
                 {
                     @class = "btn btn-secondary",
                     role = "button"

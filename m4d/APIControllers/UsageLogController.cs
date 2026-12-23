@@ -1,4 +1,5 @@
 using m4d.Services;
+using m4d.Utilities;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -26,6 +27,15 @@ public class UsageLogController(
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> LogBatch([FromForm] string events)
     {
+        // The browser-side bot check in useUsageTracking.ts doesn't stop a rendering farm that
+        // runs the page's script, or a client that posts here directly. Check the request's own
+        // User-Agent, and answer a bot exactly like a person (202) so it learns nothing.
+        var userAgent = Request.Headers.UserAgent.ToString();
+        if (BotUserAgents.IsBot(userAgent, Configuration))
+        {
+            return Accepted();
+        }
+
         // Validated explicitly (rather than via [ValidateAntiForgeryToken]) so a failure can
         // be logged with enough detail to diagnose it - this endpoint is the only one hit via
         // navigator.sendBeacon on page unload, which gives the client no way to surface or
@@ -110,7 +120,7 @@ public class UsageLogController(
                 var dbContext = scope.ServiceProvider.GetRequiredService<DanceMusicContext>();
 
                 var usageLogs = eventList
-                    .Select(eventDto => ToUsageLog(eventDto, userName))
+                    .Select(eventDto => ToUsageLog(eventDto, userName, userAgent))
                     .Where(log => log != null)
                     .ToList();
                 if (usageLogs.Count < eventList.Count)
@@ -150,13 +160,16 @@ public class UsageLogController(
     /// event missing a required field or with a timestamp out of range. One bad or over-long
     /// value (a long advanced-search filter) otherwise fails SaveChanges and drops the whole
     /// batch. The JSON is deserialized by hand, so UsageEventDto's [Required] isn't checked.
+    /// The user name and user agent come from the request, never from the event: userName is the
+    /// signed-in user (null when anonymous) and userAgent the request's User-Agent header. The
+    /// client can claim anything in the event's own UserName and UserAgent.
     /// </summary>
-    public static UsageLog ToUsageLog(UsageEventDto eventDto, string userName)
+    public static UsageLog ToUsageLog(UsageEventDto eventDto, string userName, string userAgent)
     {
         if (eventDto == null
             || string.IsNullOrWhiteSpace(eventDto.UsageId)
             || string.IsNullOrWhiteSpace(eventDto.Page)
-            || string.IsNullOrWhiteSpace(eventDto.UserAgent)
+            || string.IsNullOrWhiteSpace(userAgent)
             || eventDto.Timestamp < MinTimestamp
             || eventDto.Timestamp > MaxTimestamp)
         {
@@ -166,13 +179,13 @@ public class UsageLogController(
         return new UsageLog
         {
             UsageId = Clip(eventDto.UsageId, UsageLog.UsageIdLength),
-            UserName = userName ?? eventDto.UserName, // Server-side auth takes precedence
+            UserName = userName,
             Date = DateTimeOffset.FromUnixTimeMilliseconds(eventDto.Timestamp).UtcDateTime,
             Page = Clip(eventDto.Page, UsageLog.PageLength),
             Query = Clip(eventDto.Query, UsageLog.QueryLength),
             Filter = Clip(eventDto.Filter, UsageLog.FilterLength),
             Referrer = Clip(eventDto.Referrer, UsageLog.ReferrerLength),
-            UserAgent = Clip(eventDto.UserAgent, UsageLog.UserAgentLength)
+            UserAgent = Clip(userAgent, UsageLog.UserAgentLength)
         };
     }
 
@@ -201,10 +214,11 @@ public class UsageEventDto
 
     public string Referrer { get; set; }
 
-    [Required]
+    /// <summary>Sent by the client but not stored: the row gets the request's User-Agent.</summary>
     public string UserAgent { get; set; }
 
     public string Filter { get; set; }
 
+    /// <summary>Sent by the client but not stored: the row gets the signed-in user, if any.</summary>
     public string UserName { get; set; }
 }

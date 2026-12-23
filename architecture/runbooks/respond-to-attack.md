@@ -30,7 +30,8 @@ Admin > Diagnostics > Traffic & Security (`/Admin/Traffic`) shows a spike on `/i
    decision at Information level in the logs. **Turn it off afterwards**, because it's noisy.
 3. **Classify:**
    - *Crawler loop*: the user agent matches a known crawler that isn't in the short-circuit list.
-     Add the fragment to `KnownCrawlerFragments` in a PR, but never add `whatsapp` or `instagram`.
+     Add the fragment to `BotUserAgents.KnownCrawlers` in a PR, but never add `whatsapp` or
+     `instagram`.
    - *Distributed attack*: high global count, many IPs. The global limit plus automatic CAPTCHA
      are working as designed. Watch it.
    - *Targeted account*: lockout (3 failures, 15 minutes) protects the account. Consider

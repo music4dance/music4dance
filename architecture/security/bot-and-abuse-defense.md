@@ -190,7 +190,8 @@ of login-page hits a day in March 2026. Per-IP limits can't stop it, because the
 across many IPs. Global limits *can* stop it, but they penalize real users, and a `429` just
 schedules another retry.
 
-So on `GET /identity/*`, a user agent that matches `KnownCrawlerFragments` gets an immediate
+So on `GET /identity/*`, a user agent that matches `BotUserAgents.KnownCrawlers`
+(`m4d/Utilities/BotUserAgents.cs`) gets an immediate
 `200`. That response is a minimal `noindex` page with "login required" OpenGraph tags, no
 antiforgery cookie, `Cache-Control: no-store`, and an HTML-encoded path. The matching fragments are:
 
@@ -411,8 +412,8 @@ Procedures that use this page: [runbooks/respond-to-attack](../runbooks/respond-
     `returnUrl` in a click handler. Every rendering crawler then sees two URLs instead of two
     per page. The cost: opening the link in a new tab returns to `/` after login. This fixes
     the cause without relying on crawler behavior.
-  - **Add `meta-webindexer` to Layer 3's `KnownCrawlerFragments`** in
-    `RateLimitingMiddleware`. It isn't listed, so it gets the real login and register pages
+  - **Add `meta-webindexer` to Layer 3's known crawlers** (`BotUserAgents.KnownCrawlers`, used by
+    `RateLimitingMiddleware`). It isn't listed, so it gets the real login and register pages
     (and their per-page links) instead of the stub; it was 1,051 of the 3,600 requests.
   - **Find the `/identity/account/null` 404s:** 177 over 2026-11-26 to 11-29, all from Meta,
     all referred from the login and register pages. The server HTML has no `null` in it, so

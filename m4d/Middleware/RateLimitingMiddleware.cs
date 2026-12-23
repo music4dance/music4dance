@@ -306,32 +306,9 @@ public class RateLimitingMiddleware
     }
 
     /// <summary>
-    /// Known crawler user-agent fragments — bots that should never need to authenticate.
-    /// Returns a clean 200 HTML response instead of a redirect loop on identity pages.
-    /// Note: "whatsapp" and "instagram" are intentionally excluded — those tokens appear in
-    /// in-app browser UAs for real users, and we don't want to short-circuit their Identity flow.
+    /// Known crawlers (<see cref="BotUserAgents.KnownCrawlers"/>) never need to authenticate:
+    /// they get a clean 200 HTML response instead of a redirect loop on identity pages.
     /// </summary>
-    private static readonly string[] KnownCrawlerFragments =
-    [
-        // Meta / Facebook
-        "facebookexternalhit",
-        "facebot",
-        "meta-externalagent",
-        "meta-externalfetcher",
-        // Google
-        "googlebot",
-        // OpenAI
-        "gptbot",
-        // Moz
-        "dotbot",
-        // Sogou
-        "sogou",
-        // Huawei / Petal Search
-        "petalbot",
-        // NewsAI
-        "newsai"
-    ];
-
     private static bool IsKnownCrawler(HttpContext context)
     {
         // Only intercept GET requests — OAuth callbacks are POST
@@ -343,7 +320,7 @@ public class RateLimitingMiddleware
             return false;
 
         var uaLower = ua.ToLowerInvariant();
-        return KnownCrawlerFragments.Any(fragment => uaLower.Contains(fragment));
+        return BotUserAgents.KnownCrawlers.Any(uaLower.Contains);
     }
 
     private static async Task ReturnCrawlerResponse(HttpContext context, string path)
