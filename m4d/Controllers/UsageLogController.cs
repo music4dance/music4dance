@@ -230,13 +230,16 @@ public class UsageLogController : DanceMusicController
         day = Math.Min(day, 0);
         var dayStart = new DateTimeOffset(DateTime.UtcNow.Date.AddDays(day), TimeSpan.Zero);
         var dayEnd = dayStart.AddDays(1);
+        // Both ends: without the upper bound, a day long past is found by reading down through
+        // every later day's rows.
         var lo = await UsageLogWindow.LowerIdBound(Context.UsageLog, dayStart);
+        var hi = await UsageLogWindow.UpperIdBound(Context.UsageLog, dayEnd);
 
         ViewData["day"] = day;
         ViewData["dayStart"] = dayStart;
 
         return View(await Context.UsageLog
-            .Where(l => l.Id >= lo && l.Date >= dayStart && l.Date < dayEnd)
+            .Where(l => l.Id >= lo && l.Id < hi && l.Date >= dayStart && l.Date < dayEnd)
             .OrderByDescending(l => l.Id)
             .Take(5000)
             .ToListAsync());

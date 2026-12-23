@@ -23,10 +23,13 @@ public static class UsageLogWindow
     public static readonly TimeSpan Slack = TimeSpan.FromDays(3);
 
     /// <summary>
-    /// Each probe takes the latest Date among this many consecutive rows. One late-sent row has an
-    /// old Date, but its neighbors were sent when it was, so the maximum tracks insert time.
+    /// Each probe takes the latest Date among this many consecutive rows. A late-sent row has an
+    /// old Date, but rows sent around the same time sit next to it, so the maximum tracks insert
+    /// time. That holds while late rows come in runs shorter than this. A run is one client's
+    /// queue, sent together with consecutive Ids, and a queue holds at most 100 events (the
+    /// client's maxQueueSize and LogBatch's limit), so this leaves room for several at once.
     /// </summary>
-    public const int ProbeRows = 50;
+    public const int ProbeRows = 500;
 
     /// <summary>
     /// A days value the pages accept: one of <see cref="DayChoices"/>, or 0 (everything) where
@@ -55,11 +58,41 @@ public static class UsageLogWindow
     /// at least this large, unless its client sat on it for longer than the slack. Returns one past
     /// the largest Id when no row is that recent, and 0 for an empty table.
     /// </summary>
-    public static async Task<long> LowerIdBound(
+    public static Task<long> LowerIdBound(
         IQueryable<UsageLog> log, DateTimeOffset from, CancellationToken cancellationToken = default)
     {
-        var start = from - Slack;
+        return FirstProbeReaching(log, from - Slack, cancellationToken);
+    }
 
+    /// <summary>
+    /// An Id above every row whose Date is before <paramref name="to"/>, unless its client sat on
+    /// it for longer than <see cref="Slack"/>: a query for a day long past then reads that day's
+    /// rows and not every later one. LogBatch keeps Dates from running ahead of the server's
+    /// clock, so a row's Date is never after its insert time, and every row past the probe that
+    /// found a Date of <paramref name="to"/> plus the slack was inserted later than that.
+    /// </summary>
+    public static async Task<long> UpperIdBound(
+        IQueryable<UsageLog> log, DateTimeOffset to, CancellationToken cancellationToken = default)
+    {
+        var first = await FirstProbeReaching(log, to + Slack, cancellationToken);
+
+        // The probe is ProbeRows rows, not Ids: identity values have gaps (SQL Server skips ahead
+        // after a restart), so end past the probe's last Id rather than at first + ProbeRows.
+        var last = await log
+            .Where(l => l.Id >= first)
+            .OrderBy(l => l.Id)
+            .Take(ProbeRows)
+            .MaxAsync(l => (long?)l.Id, cancellationToken);
+        return (last ?? first) + 1;
+    }
+
+    /// <summary>
+    /// The smallest Id whose probe (the ProbeRows rows from it on) holds a Date on or after
+    /// <paramref name="date"/>: one past the largest Id when none does, and 0 for an empty table.
+    /// </summary>
+    private static async Task<long> FirstProbeReaching(
+        IQueryable<UsageLog> log, DateTimeOffset date, CancellationToken cancellationToken)
+    {
         var maxId = await log.MaxAsync(l => (long?)l.Id, cancellationToken);
         if (maxId == null)
         {
@@ -78,7 +111,7 @@ public static class UsageLogWindow
                 .Take(ProbeRows)
                 .MaxAsync(l => l.Date, cancellationToken);
 
-            if (latest >= start)
+            if (latest >= date)
             {
                 hi = mid;
             }

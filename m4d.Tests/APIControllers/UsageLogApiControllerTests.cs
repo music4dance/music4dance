@@ -446,6 +446,21 @@ public class UsageLogControllerIntegrationTests
     }
 
     [TestMethod]
+    public void ToUsageLog_FutureTimestamp_IsDatedNow()
+    {
+        var dto = new UsageEventDto
+        {
+            UsageId = "abc", Page = "/song",
+            Timestamp = DateTimeOffset.UtcNow.AddDays(30).ToUnixTimeMilliseconds(),
+        };
+
+        var log = UsageLogController.ToUsageLog(dto, null, "agent");
+
+        Assert.IsTrue(log.Date <= DateTimeOffset.UtcNow, $"dated {log.Date:u}, in the future");
+        Assert.IsTrue(log.Date > DateTimeOffset.UtcNow.AddMinutes(-1), $"dated {log.Date:u}, not now");
+    }
+
+    [TestMethod]
     public void ToUsageLog_StoresTheRequestsUserAndAgent_NotTheClaimedOnes()
     {
         var dto = new UsageEventDto

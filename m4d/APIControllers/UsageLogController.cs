@@ -182,7 +182,7 @@ public class UsageLogController(
         {
             UsageId = Clip(eventDto.UsageId, UsageLog.UsageIdLength),
             UserName = userName,
-            Date = DateTimeOffset.FromUnixTimeMilliseconds(eventDto.Timestamp).UtcDateTime,
+            Date = NotAfterNow(DateTimeOffset.FromUnixTimeMilliseconds(eventDto.Timestamp)),
             Page = Clip(eventDto.Page, UsageLog.PageLength),
             Query = Clip(eventDto.Query, UsageLog.QueryLength),
             Filter = Clip(eventDto.Filter, UsageLog.FilterLength),
@@ -194,6 +194,14 @@ public class UsageLogController(
     // The range DateTimeOffset.FromUnixTimeMilliseconds accepts
     private static readonly long MinTimestamp = DateTimeOffset.MinValue.ToUnixTimeMilliseconds();
     private static readonly long MaxTimestamp = DateTimeOffset.MaxValue.ToUnixTimeMilliseconds();
+
+    // A client whose clock runs fast would date an event in the future. The admin pages' DayLog
+    // relies on no row being dated after it was written (UsageLogWindow.UpperIdBound).
+    private static DateTime NotAfterNow(DateTimeOffset timestamp)
+    {
+        var now = DateTimeOffset.UtcNow;
+        return (timestamp > now ? now : timestamp).UtcDateTime;
+    }
 
     private static string Clip(string value, int length)
     {

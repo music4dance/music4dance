@@ -85,7 +85,8 @@ Every send is `sendBeacon` to `POST /api/usagelog/batch`, as `FormData` containi
    authenticated user, sets `LastActive` and adds the event count to `HitCount`. Each row's
    `UserName` is the signed-in user (null when anonymous) and its `UserAgent` the request's
    header. The event's own `userName` and `userAgent` fields are ignored, since a client can
-   claim anything in them.
+   claim anything in them. `Date` is the event's timestamp, or the server's current time when a
+   fast client clock puts the timestamp in the future.
 5. Returns `202 Accepted` immediately. This is fire-and-forget: the client never learns the outcome.
 
 ## Data model
@@ -120,10 +121,15 @@ Every send is `sendBeacon` to `POST /api/usagelog/batch`, as `FormData` containi
 default), 90 or 365 days, or everything outside Production. There's no index on `Date`, so
 `UsageLogWindow.LowerIdBound` turns the window's start into an `Id`. `Id` is an identity column
 and rises with insert time, so a binary search over it (about 25 small seeks) finds the first row
-inserted around the start. Each probe takes the latest `Date` among 50 consecutive rows, because
-`Date` is the client's event time and one row may have waited days in a visitor's queue. The
-search starts 3 days before the window (`Slack`), and every query keeps its own `Date >= @from`,
-so the result is exact and only the window's clustered range is read.
+inserted around the start. Each probe takes the latest `Date` among 500 consecutive rows, because
+`Date` is the client's event time and rows may have waited days in a visitor's queue. Late rows
+arrive in runs (one visitor's queue, sent together, holds at most 100 events), so the probe is
+several runs long. The search starts 3 days before the window (`Slack`), and every query keeps its
+own `Date >= @from`, so the result is exact and only the window's clustered range is read.
+`DayLog` also bounds the top: `UsageLogWindow.UpperIdBound` finds the first probe holding a
+`Date` 3 days past the day's end. Every row after that probe was written later than that, since
+`LogBatch` never dates an event after it was written, so a day long past reads its own rows and
+not every later day's.
 
 **Limits.** Commands time out after 60 seconds. The two summary queries (`Index`, `Pages`) never
 run concurrently, and after one fails, they pause for 15 minutes; the page says so and offers
@@ -183,7 +189,7 @@ derived from personal data. Rows for signed-in users do carry `UserName`.
 - 2026-12-22: The admin pages timed out in production on a 5.3 M-row table. Every query now reads
   a date window found by an `Id` binary search, with a 60-second timeout. `LogBatch` drops bots by
   the request's `User-Agent` and stores that header and the signed-in user instead of the
-  client's claims. `BotUserAgents`, built on `SpiderManager`'s crawler
+  client's claims, and dates no event in the future. `BotUserAgents`, built on `SpiderManager`'s crawler
   list, replaces the admin pages' own pattern list. The unload send no longer stops after a `replaceState`.
 - 2026-09-14: **Root cause of those 400s.** Persisted Warning logs showed 20 of 24 failures were
   "required antiforgery cookie ... is not present" with the form token present. The token itself
