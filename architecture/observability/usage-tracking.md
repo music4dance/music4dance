@@ -67,11 +67,15 @@ Every send is `sendBeacon` to `POST /api/usagelog/batch`, as `FormData` containi
 `api/UsageLogController.LogBatch`:
 
 1. **Drops bots.** The browser's check doesn't stop a rendering farm that runs the page's script,
-   or a client that posts here directly, so the endpoint checks the request's own `User-Agent`
-   header with `BotUserAgents.IsBot`: empty, matching the configured `Configuration:BotFilter`
-   lists (`SpiderManager.IsSpider`, which doesn't add to the bot report), or containing one of
-   the code's own fragments (`BotUserAgents.Fragments`). A bot gets `202` and nothing is written,
-   so it learns nothing. This runs before the antiforgery check, so bots don't log warnings.
+   or a client that posts here directly, so for an anonymous request the endpoint checks the
+   request's own `User-Agent` header with `BotUserAgents.IsBot`: anything
+   `SpiderManager.IsCrawler` calls a crawler (an empty agent, the configured
+   `Configuration:BotFilter` lists, `SpiderManager.KnownCrawlerFragments`, the crawlers named in
+   CrawlerThrottle's `AgentLimits`), or a generic automation fragment such as `headless` or
+   `webdriver` (`BotUserAgents.GenericFragments`). It doesn't add to the bot report. A bot gets
+   `202` and nothing is written, so it learns nothing. This runs before the antiforgery check, so
+   bots don't log warnings. Signed-in requests skip it, as search logging does: bots don't sign
+   in, and the lists can match a real browser build.
 2. **Validates antiforgery explicitly**, with `IAntiforgery.ValidateRequestAsync`, and logs a
    Warning on failure: whether the antiforgery cookie and the form token were present, the content
    type, and whether the user was authenticated. It doesn't use `[ValidateAntiForgeryToken]`,
@@ -125,9 +129,9 @@ so the result is exact and only the window's clustered range is read.
 run concurrently, and after one fails, they pause for 15 minutes; the page says so and offers
 **Retry Now** (`ResetCooldown`, a POST). Nothing is cached.
 
-Bot filtering in these queries is a SQL `LIKE` against `BotUserAgents.Fragments`, the same list the
-batch endpoint uses (without the configured `Configuration:BotFilter` lists, which only apply at
-write time). Rows written since that check went in hold no known bots; the filter matters for older
+Bot filtering in these queries is a SQL `LIKE` against `BotUserAgents.Fragments` (the generic
+fragments and `SpiderManager.KnownCrawlerFragments`). The configured lists and `AgentLimits` only
+apply at write time. Rows written since that check went in hold no known bots; the filter matters for older
 rows. How to read the results, and the indexes worth adding locally, are in
 [runbooks/analyze-usage-logs](../runbooks/analyze-usage-logs.md).
 
@@ -179,8 +183,8 @@ derived from personal data. Rows for signed-in users do carry `UserName`.
 - 2026-12-22: The admin pages timed out in production on a 5.3 M-row table. Every query now reads
   a date window found by an `Id` binary search, with a 60-second timeout. `LogBatch` drops bots by
   the request's `User-Agent` and stores that header and the signed-in user instead of the
-  client's claims. One shared bot list (`BotUserAgents`) replaces the admin pages' own and the
-  identity middleware's. The unload send no longer stops after a `replaceState`.
+  client's claims. `BotUserAgents`, built on `SpiderManager`'s crawler
+  list, replaces the admin pages' own pattern list. The unload send no longer stops after a `replaceState`.
 - 2026-09-14: **Root cause of those 400s.** Persisted Warning logs showed 20 of 24 failures were
   "required antiforgery cookie ... is not present" with the form token present. The token itself
   was fine; the cookie was missing. The mechanism:

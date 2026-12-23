@@ -1,39 +1,13 @@
 namespace m4d.Utilities;
 
 /// <summary>
-/// The user-agent fragments the code itself knows as bots, in one place. The usage log checks a
-/// beacon's real User-Agent header against these (and the configured
-/// <see cref="BotFilterInfo"/> lists, through <see cref="SpiderManager.IsSpider"/>) before writing
-/// anything, and the admin usage pages filter stored rows with the same list.
+/// The user-agent fragments the usage log treats as bots, in one place. The batch endpoint checks a
+/// beacon's real User-Agent header with <see cref="IsBot"/> before writing anything, and the admin
+/// usage pages filter stored rows with <see cref="SqlFilter"/>. The named crawlers live in
+/// <see cref="SpiderManager.KnownCrawlerFragments"/>, which the identity short-circuit also uses.
 /// </summary>
 public static class BotUserAgents
 {
-    /// <summary>
-    /// Named crawlers that never need to sign in. RateLimitingMiddleware answers these on Identity
-    /// pages with a static page instead of a redirect loop. "whatsapp" and "instagram" are left out
-    /// on purpose: they appear in the in-app browser user agents of real people.
-    /// </summary>
-    public static readonly IReadOnlyList<string> KnownCrawlers =
-    [
-        // Meta / Facebook
-        "facebookexternalhit",
-        "facebot",
-        "meta-externalagent",
-        "meta-externalfetcher",
-        // Google
-        "googlebot",
-        // OpenAI
-        "gptbot",
-        // Moz
-        "dotbot",
-        // Sogou
-        "sogou",
-        // Huawei / Petal Search
-        "petalbot",
-        // NewsAI
-        "newsai",
-    ];
-
     /// <summary>
     /// Generic markers of automation: the admin pages' old pattern list and the browser-side check
     /// in useUsageTracking.ts. Lower case; matched as substrings.
@@ -54,7 +28,7 @@ public static class BotUserAgents
 
     /// <summary>Every fragment, lower case, without duplicates.</summary>
     public static readonly IReadOnlyList<string> Fragments =
-        [.. GenericFragments.Concat(KnownCrawlers).Distinct()];
+        [.. GenericFragments.Concat(SpiderManager.KnownCrawlerFragments).Distinct()];
 
     /// <summary>True when the user agent contains a known fragment (case ignored).</summary>
     public static bool MatchesFragment(string userAgent)
@@ -69,12 +43,15 @@ public static class BotUserAgents
     }
 
     /// <summary>
-    /// True for an empty user agent, one the configured bot filter matches, or one with a known
-    /// fragment. Doesn't add to the bot report.
+    /// True for anything <see cref="SpiderManager.IsCrawler"/> calls a crawler (an empty user
+    /// agent, the configured BotFilter lists, the known crawlers, CrawlerThrottle's AgentLimits)
+    /// or one with a generic automation fragment. Doesn't add to the bot report. AgentLimits can
+    /// name a browser build real people use, so, like search logging, apply it only to
+    /// anonymous requests.
     /// </summary>
     public static bool IsBot(string userAgent, IConfiguration configuration)
     {
-        return SpiderManager.IsSpider(userAgent, configuration) || MatchesFragment(userAgent);
+        return SpiderManager.IsCrawler(userAgent, configuration) || MatchesFragment(userAgent);
     }
 
     /// <summary>

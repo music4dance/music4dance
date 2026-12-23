@@ -498,4 +498,32 @@ public class UsageLogControllerIntegrationTests
         Assert.AreEqual(0, taskQueue.Count, "Nothing is written for a bot");
         failingAntiforgery.Verify(a => a.ValidateRequestAsync(It.IsAny<HttpContext>()), Times.Never);
     }
+
+    [TestMethod]
+    public async Task LogBatch_SignedInUserWithABotLikeAgent_IsStillLogged()
+    {
+        // The crawler lists can match a real browser build, so signed-in users skip the bot check
+        var dms = await DanceMusicTester.CreateServiceWithUsers("UsageLog_SignedInBotAgent");
+        var (controller, taskQueue) = CreateController(dms);
+
+        var principal = new ClaimsPrincipal(new GenericIdentity("dwgray", "TestAuthentication"));
+        controller.ControllerContext = new ControllerContext
+        {
+            HttpContext = BrowserHttpContext(principal, "Mozilla/5.0 (Linux; Android 10; CUBOT_X30)")
+        };
+
+        var events = new List<UsageEventDto>
+        {
+            new() {
+                UsageId = Guid.NewGuid().ToString(),
+                Timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                Page = "/test/page",
+            }
+        };
+
+        var result = await controller.LogBatch(JsonSerializer.Serialize(events));
+
+        Assert.IsInstanceOfType<AcceptedResult>(result);
+        Assert.AreEqual(1, taskQueue.Count, "A signed-in user's views are kept");
+    }
 }

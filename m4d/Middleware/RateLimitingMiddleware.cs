@@ -305,22 +305,11 @@ public class RateLimitingMiddleware
         await context.Response.WriteAsync(html);
     }
 
-    /// <summary>
-    /// Known crawlers (<see cref="BotUserAgents.KnownCrawlers"/>) never need to authenticate:
-    /// they get a clean 200 HTML response instead of a redirect loop on identity pages.
-    /// </summary>
     private static bool IsKnownCrawler(HttpContext context)
     {
         // Only intercept GET requests — OAuth callbacks are POST
-        if (context.Request.Method != "GET")
-            return false;
-
-        var ua = context.Request.Headers.UserAgent.ToString();
-        if (string.IsNullOrEmpty(ua))
-            return false;
-
-        var uaLower = ua.ToLowerInvariant();
-        return BotUserAgents.KnownCrawlers.Any(uaLower.Contains);
+        return context.Request.Method == "GET" &&
+            SpiderManager.IsKnownCrawler(context.Request.Headers.UserAgent.ToString());
     }
 
     private static async Task ReturnCrawlerResponse(HttpContext context, string path)

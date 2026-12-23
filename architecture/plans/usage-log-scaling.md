@@ -267,10 +267,11 @@ far C3 needs to go. The archive stays raw. Classification is a local filter, not
 `POST /api/usagelog/batch` writes whatever the client sends. The only bot check is in the browser,
 and a rendering farm that runs the page's script passes it. Changes to `LogBatch`:
 
-1. **Check the request's real `User-Agent` header** against `SpiderManager.CheckAnySpiders` and the
-   known-crawler list in `RateLimitingMiddleware`. Merge those two lists and the admin pages'
-   `BotPatterns` into one list. On a match, return `202` and write nothing, so the client learns
-   nothing.
+1. **Check the request's real `User-Agent` header** with `SpiderManager.IsCrawler`, which already
+   combines the BotFilter lists, the known-crawler list (`SpiderManager.KnownCrawlerFragments`)
+   and `CrawlerThrottle:AgentLimits` (#504). Fold the admin pages' `BotPatterns` into the same
+   place. On a match, return `202` and write nothing, so the client learns nothing. Skip the check
+   for signed-in requests, as search logging does: `AgentLimits` can name a real browser build.
 2. **Store the request header's user agent,** not `eventDto.UserAgent`. The client can claim
    anything.
 3. **Ignore a client-supplied `UserName` on anonymous requests** (the known issue in
@@ -311,15 +312,15 @@ without the usage pages. That's part of why they time out. Query Store showed on
 included, and `Query` (`nvarchar(max)`) has no index. Over 7 days, that lookup used **35,355 of
 the database's 35,377 CPU-seconds** in 77,000 executions, scanning the table every time.
 [#504](https://github.com/music4dance/music4dance/issues/504) tracks the fix: skip logging for
-bots, and index the lookup through a hashed computed column. Do it before C1's purge, so the
-purge doesn't compete with those scans.
+bots (done: `LogSearch` skips `SpiderManager.IsCrawler` requests), and index the lookup through a
+hashed computed column. Do it before C1's purge, so the purge doesn't compete with those scans.
 
 ## Phasing
 
 | Step | Kind | What | Depends on |
 | --- | --- | --- | --- |
 | 0 | Issue | [#504](https://github.com/music4dance/music4dance/issues/504): skip bot searches, index the `Searches` lookup | none |
-| 1 | PR | A1 windowing by `Id` binary search, 60 s timeout, shared bot pattern list; C3 items 1–3; the unload-handler fix from [Why only about 600 rows a day](#why-only-about-600-rows-a-day) | none |
+| 1 | PR ([#507](https://github.com/music4dance/music4dance/pull/507)) | A1 windowing by `Id` binary search, 60 s timeout, shared bot pattern list; C3 items 1–3; the unload-handler fix from [Why only about 600 rows a day](#why-only-about-600-rows-a-day) | none |
 | 2 | Ops + runbook | C1 backfill: point-in-time copy, export to `usage-logs/archive/`, verify, delete copy | B1 script |
 | 3 | Ops | C1 purge of production rows older than 13 months; index rebuild; add `IX_UsageLog_Date` (migration) | 0, 2 verified |
 | 4 | PR | B2: `UsageLogExportService`, local **Pull usage from production**, "keep Id" loading, `fetch_logs.py usage` and the Mac mini job; rewrite the export section of [runbooks/analyze-usage-logs](../runbooks/analyze-usage-logs.md) | none (can run alongside 2–3) |

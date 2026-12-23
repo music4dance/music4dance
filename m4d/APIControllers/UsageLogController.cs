@@ -29,9 +29,11 @@ public class UsageLogController(
     {
         // The browser-side bot check in useUsageTracking.ts doesn't stop a rendering farm that
         // runs the page's script, or a client that posts here directly. Check the request's own
-        // User-Agent, and answer a bot exactly like a person (202) so it learns nothing.
+        // User-Agent, and answer a bot exactly like a person (202) so it learns nothing. Bots
+        // don't sign in, and the crawler lists can match a real browser build, so a signed-in
+        // user's views are always kept (the same rule as search logging).
         var userAgent = Request.Headers.UserAgent.ToString();
-        if (BotUserAgents.IsBot(userAgent, Configuration))
+        if (User?.Identity?.IsAuthenticated != true && BotUserAgents.IsBot(userAgent, Configuration))
         {
             return Accepted();
         }

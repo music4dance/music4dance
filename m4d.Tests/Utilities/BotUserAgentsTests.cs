@@ -23,6 +23,7 @@ public class BotUserAgentsTests
     [DataRow("Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)")]
     [DataRow("facebookexternalhit/1.1")]
     [DataRow("Sogou web spider/4.0")]
+    [DataRow("Mozilla/5.0 (compatible; meta-externalagent/1.1)")]
     [DataRow("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/120.0.0.0 Safari/537.36")]
     [DataRow("Mediapartners-Google")]
     public void IsBot_KnownFragments_AreBots(string agent)
@@ -56,7 +57,7 @@ public class BotUserAgentsTests
     [TestMethod]
     public void Fragments_IncludeTheKnownCrawlers()
     {
-        CollectionAssert.IsSubsetOf(BotUserAgents.KnownCrawlers.ToList(), BotUserAgents.Fragments.ToList());
+        CollectionAssert.IsSubsetOf(SpiderManager.KnownCrawlerFragments.ToList(), BotUserAgents.Fragments.ToList());
         Assert.AreEqual(BotUserAgents.Fragments.Count, BotUserAgents.Fragments.Distinct().Count());
     }
 

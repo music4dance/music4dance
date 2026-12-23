@@ -13,7 +13,8 @@ namespace m4d.Services;
 public class SongSearch(SongFilter filter, string userName, bool isPremium, SongIndex songIndex,
     UserManager<ApplicationUser> userManager, IBackgroundTaskQueue backgroundTaskQueue,
     ServiceHealthManager serviceHealth = null, int? pageSize = null, bool isAdmin = false,
-    FilteredSearchService filteredSearch = null, IndexCapabilities read = null)
+    FilteredSearchService filteredSearch = null, IndexCapabilities read = null,
+    bool isCrawler = false)
 {
     private SongFilter Filter { get; } = songIndex.DanceMusicService.SearchService.GetSongFilter(filter.ToString());
     private string UserName { get; } = userName;
@@ -24,6 +25,10 @@ public class SongSearch(SongFilter filter, string userName, bool isPremium, Song
     private IBackgroundTaskQueue BackgroundTaskQueue { get; } = backgroundTaskQueue;
     private ServiceHealthManager ServiceHealth { get; } = serviceHealth;
     private int? PageSize { get; } = pageSize;
+
+    // The request's user agent is a crawler's (SpiderManager.IsCrawler): an anonymous request's
+    // searches aren't logged
+    private bool IsCrawler { get; } = isCrawler;
 
     // Which optional index fields the user filter reads (the UserVotesFilter flag)
     private IndexCapabilities Read { get; } = read ?? IndexCapabilities.None;
@@ -190,7 +195,12 @@ public class SongSearch(SongFilter filter, string userName, bool isPremium, Song
 
     internal async Task LogSearch(SongFilter filter)
     {
-        if (filter.IsEmptyUser(UserName) || filter.Action == "customsearch")
+        // Crawler searches have no place in "My Searches" or search analytics, and every logged
+        // search costs a Searches lookup (#504). Crawlers don't sign in, and the crawler lists
+        // can match a real browser (a Chrome build named in CrawlerThrottle:AgentLimits), so a
+        // signed-in user's searches are always logged
+        if ((IsCrawler && !IsAuthenticated) || filter.IsEmptyUser(UserName) ||
+            filter.Action == "customsearch")
         {
             return;
         }
