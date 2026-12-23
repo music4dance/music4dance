@@ -1,0 +1,80 @@
+using m4d.Utilities;
+
+using Microsoft.Extensions.Configuration;
+
+namespace m4d.Tests.Utilities;
+
+[TestClass]
+public class BotUserAgentsTests
+{
+    private static readonly IConfiguration EmptyConfig = new ConfigurationBuilder().Build();
+
+    private static readonly IConfiguration Config = new ConfigurationBuilder()
+        .AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            { "Configuration:BotFilter:ExcludeFragments", "ahrefs" },
+        })
+        .Build();
+
+    private const string Chrome =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+    [TestMethod]
+    [DataRow("Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)")]
+    [DataRow("facebookexternalhit/1.1")]
+    [DataRow("Sogou web spider/4.0")]
+    [DataRow("Mozilla/5.0 (compatible; meta-externalagent/1.1)")]
+    [DataRow("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/120.0.0.0 Safari/537.36")]
+    [DataRow("Mediapartners-Google")]
+    public void IsBot_KnownFragments_AreBots(string agent)
+    {
+        Assert.IsTrue(BotUserAgents.IsBot(agent, EmptyConfig));
+    }
+
+    [TestMethod]
+    public void IsBot_ABrowser_IsNotABot()
+    {
+        Assert.IsFalse(BotUserAgents.IsBot(Chrome, EmptyConfig));
+    }
+
+    [TestMethod]
+    [DataRow(null)]
+    [DataRow("")]
+    [DataRow("   ")]
+    public void IsBot_EmptyAgent_IsABot(string agent)
+    {
+        Assert.IsTrue(BotUserAgents.IsBot(agent, EmptyConfig));
+    }
+
+    [TestMethod]
+    public void IsBot_ConfiguredFragment_IsABot()
+    {
+        const string agent = "Mozilla/5.0 (compatible; AhrefsSiteAudit/6.1)";
+        Assert.IsFalse(BotUserAgents.IsBot(agent, EmptyConfig));
+        Assert.IsTrue(BotUserAgents.IsBot(agent, Config));
+    }
+
+    [TestMethod]
+    public void Fragments_IncludeTheKnownCrawlers()
+    {
+        CollectionAssert.IsSubsetOf(SpiderManager.KnownCrawlerFragments.ToList(), BotUserAgents.Fragments.ToList());
+        Assert.AreEqual(BotUserAgents.Fragments.Count, BotUserAgents.Fragments.Distinct().Count());
+    }
+
+    [TestMethod]
+    public void SqlFilter_UsesEveryFragmentAndNothingElse()
+    {
+        var exclude = BotUserAgents.SqlFilter(botsOnly: false, "u.[UserAgent]");
+        var only = BotUserAgents.SqlFilter(botsOnly: true, "[UserAgent]");
+
+        foreach (var fragment in BotUserAgents.Fragments)
+        {
+            StringAssert.Contains(exclude, $"AND u.[UserAgent] NOT LIKE '%{fragment}%'");
+            StringAssert.Contains(only, $"[UserAgent] LIKE '%{fragment}%'");
+            Assert.IsFalse(fragment.Contains('\'') || fragment.Contains('[') || fragment.Contains('_'),
+                $"{fragment} would need escaping in LIKE");
+        }
+
+        StringAssert.StartsWith(only, "AND (");
+    }
+}

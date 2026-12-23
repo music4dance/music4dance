@@ -5,7 +5,8 @@
 @{
     ViewBag.Title = "Usage Log (Global Day)";
 
-    var days = ViewData["days"] as int?;
+    var day = ViewData["day"] as int? ?? 0;
+    var dayStart = ViewData["dayStart"] as DateTimeOffset?;
     var items = Model.ToList();
 
     var breadCrumbs = new List<BreadCrumbItem>
@@ -14,14 +15,26 @@
         BreadCrumbItem.AdminItem,
         BreadCrumbItem.AdminSectionItem(AdminSection.Users),
         new() { Title = ViewBag.Title, Link = "/usagelog" },
-        new() { Title = $"Days={days}", Active = true }
+        new() { Title = $"{dayStart:yyyy-MM-dd} (UTC)", Active = true }
     };
 
     ViewData["BreadCrumbs"] = breadCrumbs;
 }
 
 <h1>@ViewBag.Title</h1>
-<p>Count = @items.Count()</p>
+<p>@($"{dayStart:yyyy-MM-dd}") (UTC), Count = @items.Count()</p>
+
+<div class="row my-1">
+    <div class="col-auto">
+        @Html.ActionLink("Previous Day", "DayLog", "UsageLog", new { day = day - 1 }, new { @class = "btn btn-secondary btn-sm", role = "button" })
+    </div>
+    @if (day < 0)
+    {
+        <div class="col-auto">
+            @Html.ActionLink("Next Day", "DayLog", "UsageLog", new { day = day + 1 }, new { @class = "btn btn-secondary btn-sm", role = "button" })
+        </div>
+    }
+</div>
 
 <div class="row">
 	<partial name="_UsageLog" model="items" />

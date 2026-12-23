@@ -210,8 +210,9 @@ search-health check in the codebase already uses `IsServiceHealthy`.
 
 - `ClearCache` is a POST with antiforgery (the page's Clear Cache button is a small form carrying
   `menuContext.xsrfToken`). It uses `RedirectToAction("Index")` (not `await Index()`) so it
-  correctly bounces back through the Vue-serving action. Usage Log's `ClearCache` (also a POST)
-  takes a `returnUrl` instead, so it goes back to the view and filters it was clicked on.
+  correctly bounces back through the Vue-serving action. Usage Log's `ResetCooldown` (also a POST,
+  the **Retry Now** button) takes a `returnUrl` instead, so it goes back to the view and filters it
+  was clicked on.
 - The "Deleted Users" stat counts users whose `UserName` starts with `DEL:`. In current code,
   `ApplicationUsersController.DeleteConfirmed` renames a deleted user to their GUID `Id` and then
   hard-removes the row — no live user ever has a `DEL:`-prefixed name today. This stat (and the

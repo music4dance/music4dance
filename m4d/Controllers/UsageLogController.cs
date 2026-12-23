@@ -1,9 +1,11 @@
 ﻿using m4d.Services;
 using m4d.Services.ServiceHealth;
+using m4d.Utilities;
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.FeatureManagement;
@@ -15,6 +17,9 @@ public class UsageModel
     public DateTime LastUpdate { get; set; }
     public List<UsageSummary> Summaries { get; set; }
     public BotFilter BotFilter { get; set; }
+    public int Days { get; set; }
+    public bool AllowAll { get; set; }
+    public string Notice { get; set; }
 }
 
 public class PageSummary
@@ -55,29 +60,28 @@ public class PageUsageModel
     public UserHitFilter UserHitFilter { get; set; }
     public PageType PageType { get; set; }
     public BotFilter BotFilter { get; set; }
+    public int Days { get; set; }
+    public bool AllowAll { get; set; }
+    public string Notice { get; set; }
 }
 
-// Internal usage reporting only - the underlying queries scan the full
-// UsageLog table and are expensive, so this must stay admin-only.
+// Internal usage reporting only: admin-only. Every query reads a date window of the table (an Id
+// range found by UsageLogWindow), never all of it, except "all" outside Production.
 [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
 public class UsageLogController : DanceMusicController
 {
-    // Cached model for default Index view (static for cross-request caching)
-    private static UsageModel s_model;
+    // A runaway query should fail fast rather than hold one of the database's few workers.
+    private const int CommandTimeoutSeconds = 60;
 
-    // Guards against piling up concurrent/repeated runs of the expensive
-    // Index query - a prior failure (e.g. a timeout) blocks retries for a
-    // cooldown period instead of every request re-running the full scan.
+    // Guards against piling up concurrent/repeated runs of the summary queries - a prior failure
+    // (e.g. a timeout) blocks retries for a cooldown period instead of every request re-running it.
     private static readonly Lock s_refreshLock = new();
     private static bool s_isRefreshing;
     private static DateTime s_retryAfterUtc = DateTime.MinValue;
     private static readonly TimeSpan RetryCooldown = TimeSpan.FromMinutes(15);
 
-    // Bot detection patterns - centralized to avoid duplication
-    private static readonly string[] BotPatterns = ["bot", "spider", "crawler", "slurp", "Mediapartners"];
-
     /// <summary>
-    /// Generates SQL WHERE clause fragment to filter bot traffic based on UserAgent.
+    /// SQL WHERE clause fragment to filter bot traffic by UserAgent, from the shared list.
     /// </summary>
     /// <param name="filter">The bot filter to apply</param>
     /// <param name="columnPrefix">Optional table alias prefix (e.g., "u." for aliased queries)</param>
@@ -86,8 +90,8 @@ public class UsageLogController : DanceMusicController
         var column = $"{columnPrefix}[UserAgent]";
         return filter switch
         {
-            BotFilter.ExcludeBots => string.Join(" ", BotPatterns.Select(p => $"AND {column} NOT LIKE '%{p}%'")),
-            BotFilter.BotsOnly => "AND (" + string.Join(" OR ", BotPatterns.Select(p => $"{column} LIKE '%{p}%'")) + ")",
+            BotFilter.ExcludeBots => BotUserAgents.SqlFilter(botsOnly: false, column),
+            BotFilter.BotsOnly => BotUserAgents.SqlFilter(botsOnly: true, column),
             _ => ""
         };
     }
@@ -102,57 +106,71 @@ public class UsageLogController : DanceMusicController
             fileProvider, backroundTaskQueue, featureManager, logger, serviceHealth)
     {
         HelpPage = "song-list";
-        context.Database.SetCommandTimeout(1000);
+        context.Database.SetCommandTimeout(CommandTimeoutSeconds);
     }
 
-    // GET: UsageLogs
-    // Default: Exclude Bots (cached)
-    public IActionResult Index(BotFilter botFilter = BotFilter.ExcludeBots)
+    // Everything is allowed only where the table is a local copy.
+    private bool AllowAll =>
+        !HttpContext.RequestServices.GetRequiredService<IWebHostEnvironment>().IsProduction();
+
+    /// <summary>
+    /// The window as SQL: "WHERE Id >= @lo AND Date >= @from" (with the given alias prefix) and
+    /// its parameters, or "WHERE 1=1" and none for everything. Parameters can't be shared between
+    /// commands, so call it once per query.
+    /// </summary>
+    private async Task<(string Where, SqlParameter[] Parameters)> WindowSql(int days, string prefix = "")
     {
-        // Only cache the default (ExcludeBots) result
-        if (botFilter == BotFilter.ExcludeBots && s_model != null)
+        var from = UsageLogWindow.Start(days, DateTimeOffset.UtcNow);
+        if (from == null)
         {
-            return View(s_model);
+            return ("WHERE 1=1", []);
         }
 
-        // The query below scans the full UsageLog table and can take minutes
-        // (or time out outright). Don't let a burst of requests - or repeated
-        // requests after a failure - pile up concurrent runs of it.
+        var lo = await UsageLogWindow.LowerIdBound(Context.UsageLog, from.Value);
+        return ($"WHERE {prefix}[Id] >= @lo AND {prefix}[Date] >= @from",
+            [new SqlParameter("@lo", lo), new SqlParameter("@from", from.Value)]);
+    }
+
+    private async Task<IQueryable<UsageLog>> Windowed(int days)
+    {
+        IQueryable<UsageLog> log = Context.UsageLog;
+        var from = UsageLogWindow.Start(days, DateTimeOffset.UtcNow);
+        if (from == null)
+        {
+            return log;
+        }
+
+        var lo = await UsageLogWindow.LowerIdBound(log, from.Value);
+        var start = from.Value;
+        return log.Where(l => l.Id >= lo && l.Date >= start);
+    }
+
+    /// <summary>
+    /// Runs a summary query unless one is already running or one failed within the cooldown, in
+    /// which case it returns null and the reason.
+    /// </summary>
+    private static async Task<(List<T> Rows, string Notice)> Guarded<T>(Func<Task<List<T>>> query)
+    {
         lock (s_refreshLock)
         {
-            if (s_isRefreshing || DateTime.UtcNow < s_retryAfterUtc)
+            if (s_isRefreshing)
             {
-                // s_model only ever holds ExcludeBots data - don't surface it
-                // under a different filter, or the page would show data that
-                // doesn't match the highlighted filter button.
-                var fallback = botFilter == BotFilter.ExcludeBots ? s_model : null;
-                return View(fallback ?? new UsageModel { Summaries = [], LastUpdate = DateTime.Now, BotFilter = botFilter });
+                return (null, "Another usage query is running; try again in a minute.");
+            }
+
+            if (DateTime.UtcNow < s_retryAfterUtc)
+            {
+                return (null,
+                    $"A usage query failed recently; queries are paused until {s_retryAfterUtc:u}. " +
+                    "Try a shorter window, or Retry Now.");
             }
 
             s_isRefreshing = true;
         }
 
-        UsageModel model;
         try
         {
-            // Build bot filter SQL using shared helper
-            var botSqlFilter = GetBotFilterSql(botFilter);
-
-            var sql = $"""
-                SELECT [UsageId], MAX([UserName]) as UserName, MIN([Date]) as MinDate, MAX([Date]) as MaxDate, COUNT(*) as Hits
-                FROM dbo.UsageLog
-                WHERE 1=1 {botSqlFilter}
-                GROUP BY [UsageId]
-                HAVING COUNT(*) > 5
-                ORDER BY Hits DESC
-                """;
-
-            model = new UsageModel
-            {
-                Summaries = [.. Context.Database.SqlQueryRaw<UsageSummary>(sql)],
-                LastUpdate = DateTime.Now,
-                BotFilter = botFilter,
-            };
+            return (await query(), null);
         }
         catch
         {
@@ -170,32 +188,65 @@ public class UsageLogController : DanceMusicController
                 s_isRefreshing = false;
             }
         }
-
-        // Cache only the default view
-        if (botFilter == BotFilter.ExcludeBots)
-        {
-            s_model = model;
-        }
-
-        return View(model);
     }
 
+    // GET: UsageLogs
+    // Defaults: last 30 days, Exclude Bots
+    public async Task<IActionResult> Index(
+        BotFilter botFilter = BotFilter.ExcludeBots, int days = UsageLogWindow.DefaultDays)
+    {
+        var allowAll = AllowAll;
+        days = UsageLogWindow.Normalize(days, allowAll);
+
+        var (rows, notice) = await Guarded(async () =>
+        {
+            var (where, parameters) = await WindowSql(days);
+            var sql = $"""
+                SELECT [UsageId], MAX([UserName]) as UserName, MIN([Date]) as MinDate, MAX([Date]) as MaxDate, COUNT(*) as Hits
+                FROM dbo.UsageLog
+                {where} {GetBotFilterSql(botFilter)}
+                GROUP BY [UsageId]
+                HAVING COUNT(*) > 5
+                ORDER BY Hits DESC
+                """;
+            return await Context.Database.SqlQueryRaw<UsageSummary>(sql, parameters).ToListAsync();
+        });
+
+        return View(new UsageModel
+        {
+            Summaries = rows ?? [],
+            LastUpdate = DateTime.Now,
+            BotFilter = botFilter,
+            Days = days,
+            AllowAll = allowAll,
+            Notice = notice,
+        });
+    }
 
     // GET: UsageLogs/DayLog
-    public IActionResult DayLog(int days = 0)
+    // One UTC day: 0 is today, -1 yesterday, and so on.
+    public async Task<IActionResult> DayLog(int day = 0)
     {
-        IQueryable<UsageLog> log = Database.Context.UsageLog;
+        day = Math.Min(day, 0);
+        var dayStart = new DateTimeOffset(DateTime.UtcNow.Date.AddDays(day), TimeSpan.Zero);
+        var dayEnd = dayStart.AddDays(1);
+        // Both ends: without the upper bound, a day long past is found by reading down through
+        // every later day's rows.
+        var lo = await UsageLogWindow.LowerIdBound(Context.UsageLog, dayStart);
+        var hi = await UsageLogWindow.UpperIdBound(Context.UsageLog, dayEnd);
 
-        if (days > 0)
-        {
-            log = log.Where(l => l.Date < DateTimeOffset.Now.AddDays(-days));
-        }
-        ViewData["days"] = days;
+        ViewData["day"] = day;
+        ViewData["dayStart"] = dayStart;
 
-        return View(log.OrderByDescending(l => l.Id).Take(5000));
+        return View(await Context.UsageLog
+            .Where(l => l.Id >= lo && l.Id < hi && l.Date >= dayStart && l.Date < dayEnd)
+            .OrderByDescending(l => l.Id)
+            .Take(5000)
+            .ToListAsync());
     }
 
     // GET: UsageLogs/UserLog
+    // UserName is indexed, so this reads only the user's rows: no window needed.
     public IActionResult UserLog(string user)
     {
         if (user == null)
@@ -212,6 +263,7 @@ public class UsageLogController : DanceMusicController
     }
 
     // GET: UsageLogs/IdLog
+    // UsageId is indexed, so this reads only the id's rows: no window needed.
     public IActionResult IdLog(string usageId)
     {
         if (usageId == null)
@@ -227,15 +279,15 @@ public class UsageLogController : DanceMusicController
             .Take(5000));
     }
 
-    // POST: UsageLog/ClearCache
-    // Back to returnUrl, the view (and filters) the button was on, if it's a local URL
+    // POST: UsageLog/ResetCooldown
+    // Lets the summary queries run again right away after a failure. Back to returnUrl, the view
+    // (and filters) the button was on, if it's a local URL.
     [HttpPost]
     [ValidateAntiForgeryToken]
-    public IActionResult ClearCache(string returnUrl = null)
+    public IActionResult ResetCooldown(string returnUrl = null)
     {
         lock (s_refreshLock)
         {
-            s_model = null;
             s_retryAfterUtc = DateTime.MinValue;
         }
 
@@ -244,23 +296,16 @@ public class UsageLogController : DanceMusicController
 
 
     // GET: UsageLogs/Pages
-    // Defaults: Other Pages, Base URL Only, Multi-Hit Users, Exclude Bots
-    public IActionResult Pages(
-        bool useBaseUrl = true, 
-        UserHitFilter userHitFilter = UserHitFilter.MultiHit, 
+    // Defaults: last 30 days, Other Pages, Base URL Only, Multi-Hit Users, Exclude Bots
+    public async Task<IActionResult> Pages(
+        bool useBaseUrl = true,
+        UserHitFilter userHitFilter = UserHitFilter.MultiHit,
         PageType pageType = PageType.Other,
-        BotFilter botFilter = BotFilter.ExcludeBots)
+        BotFilter botFilter = BotFilter.ExcludeBots,
+        int days = UsageLogWindow.DefaultDays)
     {
-        // Build the appropriate SQL query based on filters
-        // No caching since we have multiple filter combinations
-        var model = new PageUsageModel
-        {
-            LastUpdate = DateTime.Now,
-            UseBaseUrl = useBaseUrl,
-            UserHitFilter = userHitFilter,
-            PageType = pageType,
-            BotFilter = botFilter,
-        };
+        var allowAll = AllowAll;
+        days = UsageLogWindow.Normalize(days, allowAll);
 
         // Build page filter clause (safe - built from constants, not user input)
         var pageFilter = pageType switch
@@ -270,90 +315,92 @@ public class UsageLogController : DanceMusicController
             _ => ""
         };
 
-        // Build user hit filter - filter by users' total hit count
-        var userHitSqlFilter = userHitFilter switch
-        {
-            UserHitFilter.SingleHit => "AND u.[UsageId] IN (SELECT [UsageId] FROM dbo.UsageLog GROUP BY [UsageId] HAVING COUNT(*) = 1)",
-            UserHitFilter.MultiHit => "AND u.[UsageId] IN (SELECT [UsageId] FROM dbo.UsageLog GROUP BY [UsageId] HAVING COUNT(*) > 1)",
-            _ => ""
-        };
-
         // Build bot filter using shared helper (with table alias prefix)
         var botSqlFilter = GetBotFilterSql(botFilter, "u.");
 
-
         var minHits = userHitFilter == UserHitFilter.SingleHit ? 1 : 10;
 
-        // Use SqlQueryRaw because we're building dynamic SQL from constants (not user input)
-        // SqlQuery with interpolation would try to parameterize the SQL fragments
-        if (useBaseUrl)
-        {
-            var sql = $"""
-                SELECT 
-                    CASE 
-                        WHEN CHARINDEX('?', u.[Page]) > 0
-                        THEN SUBSTRING(u.[Page], 1, CHARINDEX('?', u.[Page]) - 1)
-                        ELSE u.[Page]
-                    END as Page,
-                    COUNT(DISTINCT u.[UsageId]) as UniqueUsers,
-                    MIN(u.[Date]) as MinDate,
-                    MAX(u.[Date]) as MaxDate,
-                    COUNT(*) as Hits
-                FROM dbo.UsageLog u
-                WHERE 1=1 {pageFilter} {userHitSqlFilter} {botSqlFilter}
-                GROUP BY 
-                    CASE 
-                        WHEN CHARINDEX('?', u.[Page]) > 0 
-                        THEN SUBSTRING(u.[Page], 1, CHARINDEX('?', u.[Page]) - 1)
-                        ELSE u.[Page]
-                    END
-                HAVING COUNT(*) >= {minHits}
-                ORDER BY Hits DESC
-                """;
-            model.Summaries = [.. Context.Database.SqlQueryRaw<PageSummary>(sql)];
-        }
-        else
-        {
-            var sql = $"""
-                SELECT 
-                    u.[Page],
-                    COUNT(DISTINCT u.[UsageId]) as UniqueUsers,
-                    MIN(u.[Date]) as MinDate,
-                    MAX(u.[Date]) as MaxDate,
-                    COUNT(*) as Hits
-                FROM dbo.UsageLog u
-                WHERE 1=1 {pageFilter} {userHitSqlFilter} {botSqlFilter}
-                GROUP BY u.[Page]
-                HAVING COUNT(*) >= {minHits}
-                ORDER BY Hits DESC
-                """;
-            model.Summaries = [.. Context.Database.SqlQueryRaw<PageSummary>(sql)];
-        }
+        var pageExpression = useBaseUrl
+            ? """
+              CASE
+                  WHEN CHARINDEX('?', u.[Page]) > 0
+                  THEN SUBSTRING(u.[Page], 1, CHARINDEX('?', u.[Page]) - 1)
+                  ELSE u.[Page]
+              END
+              """
+            : "u.[Page]";
 
-        return View(model);
+        var (rows, notice) = await Guarded(async () =>
+        {
+            var (where, parameters) = await WindowSql(days, "u.");
+
+            // Users' hit counts within the same window (the inner query reuses the parameters).
+            var userHitSqlFilter = userHitFilter switch
+            {
+                UserHitFilter.SingleHit => $"AND u.[UsageId] IN (SELECT u.[UsageId] FROM dbo.UsageLog u {where} GROUP BY u.[UsageId] HAVING COUNT(*) = 1)",
+                UserHitFilter.MultiHit => $"AND u.[UsageId] IN (SELECT u.[UsageId] FROM dbo.UsageLog u {where} GROUP BY u.[UsageId] HAVING COUNT(*) > 1)",
+                _ => ""
+            };
+
+            // SqlQueryRaw because the SQL is built from constants (not user input); the window
+            // values are parameters.
+            var sql = $"""
+                SELECT
+                    {pageExpression} as Page,
+                    COUNT(DISTINCT u.[UsageId]) as UniqueUsers,
+                    MIN(u.[Date]) as MinDate,
+                    MAX(u.[Date]) as MaxDate,
+                    COUNT(*) as Hits
+                FROM dbo.UsageLog u
+                {where} {pageFilter} {userHitSqlFilter} {botSqlFilter}
+                GROUP BY {pageExpression}
+                HAVING COUNT(*) >= {minHits}
+                ORDER BY Hits DESC
+                """;
+            return await Context.Database.SqlQueryRaw<PageSummary>(sql, parameters).ToListAsync();
+        });
+
+        return View(new PageUsageModel
+        {
+            Summaries = rows ?? [],
+            LastUpdate = DateTime.Now,
+            UseBaseUrl = useBaseUrl,
+            UserHitFilter = userHitFilter,
+            PageType = pageType,
+            BotFilter = botFilter,
+            Days = days,
+            AllowAll = allowAll,
+            Notice = notice,
+        });
     }
 
     // GET: UsageLogs/PageLog
-    public async Task<IActionResult> PageLog(string page, bool exactMatch = true)
+    public async Task<IActionResult> PageLog(
+        string page, bool exactMatch = true, int days = UsageLogWindow.DefaultDays)
     {
         if (string.IsNullOrEmpty(page))
         {
             return NotFound();
         }
 
+        days = UsageLogWindow.Normalize(days, AllowAll);
+
         ViewData["page"] = page;
         ViewData["exactMatch"] = exactMatch;
+        ViewData["days"] = days;
 
         // If this is a song details page, look up the song info for the header
         await EnrichPageWithSongInfo(page);
 
+        var log = await Windowed(days);
         var query = exactMatch
-            ? Database.Context.UsageLog.Where(l => l.Page == page)
-            : Database.Context.UsageLog.Where(l => l.Page.StartsWith(page));
+            ? log.Where(l => l.Page == page)
+            : log.Where(l => l.Page.StartsWith(page));
 
-        return View(query
+        return View(await query
             .OrderByDescending(l => l.Id)
-            .Take(5000));
+            .Take(5000)
+            .ToListAsync());
     }
 
     /// <summary>

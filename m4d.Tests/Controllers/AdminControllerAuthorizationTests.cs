@@ -168,17 +168,17 @@ public class AdminControllerAuthorizationTests
         Assert.AreEqual(0, offenders.Count, $"[Authorize] names a retired role: {string.Join(", ", offenders)}");
     }
 
-    /// <summary>The cache-clearing actions on the Users and Usage Log pages</summary>
+    /// <summary>The cache-clearing action on the Users page and the Usage Log pages' cooldown reset</summary>
     [TestMethod]
-    [DataRow(typeof(ApplicationUsersController))]
-    [DataRow(typeof(UsageLogController))]
-    public void ClearCacheIsPostWithAntiforgery(Type controller)
+    [DataRow(typeof(ApplicationUsersController), "ClearCache")]
+    [DataRow(typeof(UsageLogController), "ResetCooldown")]
+    public void StateResetIsPostWithAntiforgery(Type controller, string name)
     {
-        var action = controller.GetMethod("ClearCache")!;
+        var action = controller.GetMethod(name)!;
 
-        Assert.IsNotNull(action.GetCustomAttribute<HttpPostAttribute>(), $"{controller.Name}.ClearCache must be [HttpPost]");
+        Assert.IsNotNull(action.GetCustomAttribute<HttpPostAttribute>(), $"{controller.Name}.{name} must be [HttpPost]");
         Assert.IsNotNull(action.GetCustomAttribute<ValidateAntiForgeryTokenAttribute>(),
-            $"{controller.Name}.ClearCache must validate the antiforgery token");
+            $"{controller.Name}.{name} must validate the antiforgery token");
     }
 
     [TestMethod]
