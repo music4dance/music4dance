@@ -1,4 +1,7 @@
 ﻿using System.ComponentModel.DataAnnotations.Schema;
+using System.Linq.Expressions;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace m4dModels;
 
@@ -29,6 +32,34 @@ public sealed class Search
     public DateTime Created { get; set; }
     public DateTime Modified { get; set; }
     public int? MostRecentPage { get; set; }
+
+    /// <summary>
+    /// SHA-256 of <see cref="Query"/>, a non-persisted computed column the database fills in.
+    /// <c>Query</c> is <c>nvarchar(max)</c> and can't be an index key, so the lookup in
+    /// <c>SongSearch.LogSearch</c> seeks <c>IX_Searches_QueryHash_ApplicationUserId</c> instead
+    /// of scanning the table (#504). Compute the value to look up with <see cref="HashQuery"/>.
+    /// </summary>
+    public byte[] QueryHash { get; set; }
+
+    /// <summary>
+    /// The same bytes as the database's <c>HASHBYTES('SHA2_256', [Query])</c>: over
+    /// <c>nvarchar</c> that hashes the UTF-16LE text, which is what <see cref="Encoding.Unicode"/>
+    /// produces.
+    /// </summary>
+    public static byte[] HashQuery(string query) =>
+        SHA256.HashData(Encoding.Unicode.GetBytes(query));
+
+    /// <summary>
+    /// The row for <paramref name="query"/> owned by <paramref name="applicationUserId"/> (null:
+    /// the anonymous row), found by seeking the hash. Comparing <c>Query</c> too keeps the match
+    /// exact if two queries ever share a hash. The hash is case-sensitive where the database's
+    /// collation isn't, so <c>SongFilter.Normalize</c> gives the action one spelling.
+    /// </summary>
+    public static Expression<Func<Search, bool>> SameSearch(string applicationUserId, string query)
+    {
+        var hash = HashQuery(query);
+        return s => s.QueryHash == hash && s.ApplicationUserId == applicationUserId && s.Query == query;
+    }
 
     [NotMapped]
     public SongFilter Filter => SongFilter.Create(false, Query);

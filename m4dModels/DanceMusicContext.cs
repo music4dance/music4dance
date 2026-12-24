@@ -90,6 +90,13 @@ public class DanceMusicContext(DbContextOptions<DanceMusicContext> options) : Id
 
         _ = builder.Entity<Search>().Property(u => u.Query).IsRequired();
         _ = builder.Entity<Search>().Ignore(u => u.Filter);
+        // Non-persisted, so adding it rewrites no rows; HASHBYTES is deterministic, so the index
+        // can still key on it (#504). The SearchesQueryHash migration creates both by hand (an
+        // online index build where the edition allows it), so the index isn't IsCreatedOnline here
+        _ = builder.Entity<Search>().Property(s => s.QueryHash)
+            .HasColumnType("binary(32)")
+            .HasComputedColumnSql("CAST(HASHBYTES('SHA2_256', [Query]) AS binary(32))", stored: false);
+        _ = builder.Entity<Search>().HasIndex(s => new { s.QueryHash, s.ApplicationUserId });
 
         _ = builder.Entity<UsageLog>().Property(u => u.UsageId).IsRequired();
         _ = builder.Entity<UsageLog>().Property(u => u.UsageId).HasMaxLength(m4dModels.UsageLog.UsageIdLength);

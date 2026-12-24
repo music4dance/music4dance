@@ -230,7 +230,10 @@ public class SongSearch(SongFilter filter, string userName, bool isPremium, Song
                     using var scope = serviceScopeFactory.CreateScope();
                     var context = scope.ServiceProvider.GetRequiredService<DanceMusicContext>();
 
-                    var old = await context.Searches.FirstOrDefaultAsync(s => s.ApplicationUserId == userId && s.Query == filterString, cancellationToken: cancellationToken);
+                    // Seeks IX_Searches_QueryHash_ApplicationUserId rather than scanning the
+                    // table, which every logged search did before (#504)
+                    var old = await context.Searches.FirstOrDefaultAsync(
+                        m4dModels.Search.SameSearch(userId, filterString), cancellationToken);
 
                     if (old != null)
                     {
@@ -248,6 +251,9 @@ public class SongSearch(SongFilter filter, string userName, bool isPremium, Song
                             {
                                 ApplicationUserId = userId,
                                 Query = filterString,
+                                // SQL Server computes it and ignores this; the in-memory
+                                // provider the tests use doesn't, and stores it as given
+                                QueryHash = m4dModels.Search.HashQuery(filterString),
                                 Count = 1,
                                 Created = now,
                                 Modified = now,

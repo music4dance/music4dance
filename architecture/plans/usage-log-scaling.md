@@ -2,7 +2,7 @@
 
 **Type:** Plan
 **Status:** Proposed (the owner's decisions recorded 2026-12-22; see [Decisions](#decisions))
-**Last verified:** 2026-12-22
+**Last verified:** 2026-12-24
 **Code:** `m4d/Controllers/UsageLogController.cs` (admin pages), `m4d/APIControllers/UsageLogController.cs`
 (batch endpoint), `m4d/Controllers/DMController.cs` (legacy server-side path), `m4d/Utilities/UsageLogTsv.cs`,
 `m4d/Areas/Admin/Controllers/BackupsController.cs` (local loaders), `m4d/Services/LogFileUploader.cs`,
@@ -315,11 +315,30 @@ the database's 35,377 CPU-seconds** in 77,000 executions, scanning the table eve
 bots (done: `LogSearch` skips `SpiderManager.IsCrawler` requests), and index the lookup through a
 hashed computed column. Do it before C1's purge, so the purge doesn't compete with those scans.
 
+**Measured 2026-12-24, a day after #506 and #507 deployed (2026-12-23 01:50 UTC):**
+
+- DTU averaged about 33% (down from 66%), with 100% peaks still. The `Searches` lookup was still
+  the only significant query: about 2,000 runs per 6 hours instead of 3,500 to 5,400, each still
+  about 3.5 s.
+- Since the deploy, about 40,000 search requests: 15,400 from AI crawlers (mostly Meta), 10,500
+  from search engines (mostly PetalBot), 12,600 from browser user agents. 1,300 of those came from
+  PetalBot's range (`114.119.x`) with an Android 8 Galaxy S8 user agent, and the rest from 7,700
+  addresses. So what still gets logged is mostly people. The index, not more bot filtering, is
+  the fix.
+- The `/UsageLog` index page failed once (2026-12-24 03:58 UTC) at the new 60 s timeout. Its plan
+  was right: a clustered seek, 697 logical reads, 1.2 s of CPU. It spent 20.8 s waiting for CPU
+  while the lookups held DTU at 100%.
+- Usage rows since the deploy: about 200 a day, as before; all with browser user agents taken from
+  the request. One AI agent (`Claude-Agent/1.0`, 6 rows) got through.
+
+Part 2, the hash index, is migration `20261224220807_SearchesQueryHash`, built by hand in
+production first ([runbook](../runbooks/searches-query-hash-index.md)).
+
 ## Phasing
 
 | Step | Kind | What | Depends on |
 | --- | --- | --- | --- |
-| 0 | Issue | [#504](https://github.com/music4dance/music4dance/issues/504): skip bot searches, index the `Searches` lookup | none |
+| 0 | Issue | [#504](https://github.com/music4dance/music4dance/issues/504): skip bot searches (shipped, #506), index the `Searches` lookup (migration + [runbook](../runbooks/searches-query-hash-index.md)) | none |
 | 1 | PR ([#507](https://github.com/music4dance/music4dance/pull/507)) | A1 windowing by `Id` binary search, 60 s timeout, shared bot pattern list; C3 items 1–3; the unload-handler fix from [Why only about 600 rows a day](#why-only-about-600-rows-a-day) | none |
 | 2 | Ops + runbook | C1 backfill: point-in-time copy, export to `usage-logs/archive/`, verify, delete copy | B1 script |
 | 3 | Ops | C1 purge of production rows older than 13 months; index rebuild; add `IX_UsageLog_Date` (migration) | 0, 2 verified |

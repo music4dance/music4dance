@@ -627,7 +627,10 @@ public class SongFilter
     {
         var clone = Clone();
 
-        if (string.Equals(clone.Action, "index", StringComparison.OrdinalIgnoreCase))
+        // One spelling, so a logged search's text (and the case-sensitive hash LogSearch seeks on,
+        // #504) is the same however the filter in the URL cased its action
+        if (string.Equals(clone.Action, "index", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(clone.Action, "advanced", StringComparison.OrdinalIgnoreCase))
         {
             clone.Action = "Advanced";
         }

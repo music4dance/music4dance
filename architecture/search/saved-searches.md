@@ -2,7 +2,7 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-12-22 (logging skip conditions); 2026-10-05 (import/export section re-traced; rest code references only)
+**Last verified:** 2026-12-24 (`QueryHash` lookup); 2026-12-22 (logging skip conditions); 2026-10-05 (import/export section re-traced; rest code references only)
 **Code:** `m4dModels/Search.cs`, `m4d/Controllers/SearchesController.cs`
 
 ## Overview
@@ -26,6 +26,7 @@ Saved searches allow authenticated (and optionally anonymous) users to have thei
 | `Created`           | `DateTime`              | Timestamp of first visit                                                      |
 | `Modified`          | `DateTime`              | Timestamp of most recent visit                                                |
 | `MostRecentPage`    | `int?` (nullable)       | Last page the authenticated user was on; `null` or `1` → start from beginning |
+| `QueryHash`         | `byte[]`, `binary(32)`  | SHA-256 of `Query`, computed by the database (not persisted); indexed with `ApplicationUserId`. See [The lookup](#the-lookup-queryhash) |
 
 **Non-mapped (runtime) properties**:
 
@@ -43,7 +44,8 @@ The `Query` field is the business identity for a saved search. Two searches are 
 
 Normalization is performed by `SongFilter.Normalize(userName)` ([SongFilter.cs](../../m4dModels/SongFilter.cs)):
 
-1. Action is set to `"Advanced"` if it was `"index"`.
+1. Action is set to `"Advanced"` if it was `"index"` or `"advanced"` in any case. URLs carry the action
+   in either case, and [the lookup](#the-lookup-queryhash) is case-sensitive.
 2. The user field is handled based on `UserQuery.IsDefault(userName)`:
    - **Stripped (set to null)** only when the filter is the default "exclude my don't-liked songs" pattern — i.e., the modifier is `h` (hate/don't-like) **and** the username is either `"me"` or matches the current user. This is the baseline filter applied to every logged-in session (`SongFilter.GetDefault`) and carries no meaningful intent worth saving.
    - **Preserved as-is** for every other user-specific filter: likes (`l`), votes (`d`/`x`), any-opinion (`a`), filters referencing other users' usernames, etc. These represent real intentional filters and must survive normalization so the saved search continues to work correctly.
@@ -51,6 +53,29 @@ Normalization is performed by `SongFilter.Normalize(userName)` ([SongFilter.cs](
 3. **`Page` is set to `null`** — page number is intentionally excluded from the identity key so that browsing page 3 of a search produces the same saved-search record as browsing page 1.
 
 The lookup key in the database is always `(ApplicationUserId, Query)`.
+
+### The lookup: `QueryHash`
+
+`Query` is `nvarchar(max)`, so it can't be an index key, and matching on it alone scanned the
+whole table. Every logged search did that, and in December 2026 it was 99.9% of the production
+database's CPU ([#504](https://github.com/music4dance/music4dance/issues/504)). So `Searches` has a
+computed column, `QueryHash = CAST(HASHBYTES('SHA2_256', [Query]) AS binary(32))`, which isn't
+persisted, and the index `IX_Searches_QueryHash_ApplicationUserId`.
+
+Every lookup by query uses `Search.SameSearch(applicationUserId, query)`:
+`QueryHash == Search.HashQuery(query) && ApplicationUserId == applicationUserId && Query == query`.
+`HashQuery` is `SHA256.HashData(Encoding.Unicode.GetBytes(query))`, the same bytes `HASHBYTES`
+produces over `nvarchar` (UTF-16LE). Comparing `Query` too keeps the match exact if two queries
+ever share a hash. It's used by `LogSearch`, and by the anonymize step of both deletes below.
+
+- **Case.** The hash is case-sensitive; the database's collation isn't. Before the hash, two
+  queries that differed only in case shared a row. Now they get a row each. Normalization gives
+  the action one spelling, which covers the common case (about 5% of rows were `v2-advanced-…`).
+  Free text that differs only in case (`Marry You`, `marry you`) is counted separately.
+- **In-memory tests.** The in-memory provider doesn't compute the column. `LogSearch` and the test
+  helpers set `QueryHash` on new rows; SQL Server ignores the value and computes its own.
+- **SET options.** Writers need `QUOTED_IDENTIFIER ON` (and the other ANSI defaults) because of
+  the index on a computed column. SqlClient's defaults are right; the ODBC `sqlcmd` needs `-I`.
 
 ---
 
@@ -73,7 +98,8 @@ Logging is triggered inside `SongSearch.LogSearch()` ([SongSearch.cs](../../m4d/
 
 1. Capture the current page from the filter before normalization (for `MostRecentPage` tracking).
 2. Normalize the filter (strips page, resolves identity).
-3. Look up an existing `Search` row by `(ApplicationUserId, normalized Query)`.
+3. Look up an existing `Search` row by `(ApplicationUserId, normalized Query)`, seeking `QueryHash`
+   ([The lookup](#the-lookup-queryhash)).
 4. **If found**: increment `Count`, update `Modified` to now, and set `MostRecentPage` to the captured page (stored as `null` when page ≤ 1 or absent).
 5. **If not found**: insert a new row with `Count = 1`, `Created = now`, `Modified = now`, `MostRecentPage = null`.
 6. All database writes are enqueued to `IBackgroundTaskQueue` to avoid blocking the HTTP request.
@@ -197,6 +223,11 @@ applies pending migrations synchronously at startup. See
 [data-layer § Migrations](../infrastructure/data-layer.md#migrations) for the commands, the full
 migration list and rollback.
 
+The exception is `20261224220807_SearchesQueryHash`. In production its column and index were
+built by hand before the deploy ([runbook](../runbooks/searches-query-hash-index.md)), because the
+startup migration's 60 s timeout is too short for an index build on a busy S0. Its SQL skips
+whatever already exists, so at startup it only recorded itself.
+
 ---
 
 ## Key Files Reference
@@ -219,7 +250,8 @@ migration list and rollback.
 
 Both `DeleteConfirmed` (single item) and `DeleteAllConfirmed` (bulk "Clear My Search History") use the same pattern rather than hard-deleting rows:
 
-1. For each user-owned `Search` row, look for an anonymous row (`ApplicationUserId = null`) with the same `Query`.
+1. For each user-owned `Search` row, look for an anonymous row (`ApplicationUserId = null`) with the same `Query`
+   (`Search.SameSearch(null, query)`, an index seek).
 2. **Match found** — merge into the anonymous row:
    - `anon.Count += search.Count`
    - `anon.Created = Min(anon.Created, search.Created)`

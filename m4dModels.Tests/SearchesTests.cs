@@ -12,6 +12,18 @@ public class SearchesTests
     }
 
     [TestMethod]
+    public void HashQuery_MatchesSqlServerHashBytes()
+    {
+        // From SQL Server: SELECT HASHBYTES('SHA2_256', N'<the query below>'). LogSearch seeks
+        // the computed Searches.QueryHash with this value, so they must agree to the byte (#504),
+        // including outside ASCII
+        const string query = "v2-Advanced-SWZ-.-Café Ñandú 💃-.-.-.-84-90";
+        Assert.AreEqual(
+            "7A877E83E0F2DE139DC38400F984F88C0083B2E22EC022FBB548852809E5C28A",
+            Convert.ToHexString(Search.HashQuery(query)));
+    }
+
+    [TestMethod]
     public async Task LoadSearches_LoadsAllRecords()
     {
         using var service = await DanceMusicTester.CreatePopulatedService("SearchesTests_LoadAll");

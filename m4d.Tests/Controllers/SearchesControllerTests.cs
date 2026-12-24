@@ -111,6 +111,8 @@ public class SearchesControllerTests
         {
             ApplicationUserId = userId,
             Query = query,
+            // The database computes it; the in-memory provider doesn't
+            QueryHash = Search.HashQuery(query),
             Count = count,
             Created = created,
             Modified = modified,

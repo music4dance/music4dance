@@ -46,7 +46,7 @@ and others. See [account-management](../users-admin/account-management.md).
 | `Dances` | `Dances` | `Id` max length 5 (the dance ID); `Info` ignored |
 | `DanceLinks` | `DanceLink` | `Id` is a client-generated `Guid` (`ValueGeneratedNever`); FK `DanceId` |
 | `TagGroups` | `TagGroups` | Key is `Key` (`value:Category`); self-referencing `PrimaryId` for tag rings; `Count`, `Value`, `Category`, `Children` ignored |
-| `Searches` | `Searches` | `Query` required, `Filter` ignored; FK to `ApplicationUser`. See [saved-searches](../search/saved-searches.md) |
+| `Searches` | `Searches` | `Query` required, `Filter` ignored; FK to `ApplicationUser`; `QueryHash` computed (`HASHBYTES`, not persisted) and indexed with `ApplicationUserId`. See [saved-searches](../search/saved-searches.md) |
 | `PlayLists` | `PlayLists` | See [playlist-management](../music-services/playlist-management.md) |
 | `ActivityLog` | `ActivityLog` | FK to `ApplicationUser` |
 | `UsageLog` | `UsageLog` | Length limits on `UsageId`, `Page`, `Query`, `Filter`, `Referrer`, `UserAgent`; indexes on `UserName` and `UsageId`. See [usage-tracking](../observability/usage-tracking.md) |
@@ -140,6 +140,7 @@ factory exists; `m4d` is the startup project.
 | `20261130002335_PartnerUnmatchedTracks` | `PartnerUnmatchedTracks` table ([partner-api](partner-api.md#reviewing-unmatched-ids)) |
 | `20261203201143_OffersAndCodes` | `Offers`, `OfferCodes` and `OfferClaims` tables ([offers-and-codes](../users-admin/offers-and-codes.md)) |
 | `20261206230925_PartnerUnmatchedFound` | No schema change: `PartnerUnmatchedTracks.Status` becomes a concurrency token, and pending fuzzy rows with no Apple Music or Spotify id move to `Found` |
+| `20261224220807_SearchesQueryHash` | `Searches.QueryHash` (non-persisted computed SHA-256 of `Query`) and `IX_Searches_QueryHash_ApplicationUserId`. Hand-written, idempotent SQL; built by hand in production before the deploy ([runbook](../runbooks/searches-query-hash-index.md)) |
 
 **Tooling.** `dotnet-ef` is a local tool pinned in `m4d/.config/dotnet-tools.json`. There's no
 manifest at the repo root, so run it from `m4d/`:
@@ -277,6 +278,10 @@ page; usage loading is covered in [usage-tracking](../observability/usage-tracki
   names partial backups after them; the broken `BackupTail` / `BackupDelta`, the one-off
   `FixupUser`, `RestoreDatabase` / `Reseed` and `SerializeSongs` removed; `CloneIdx` is a POST on
   the Search Index page.
+- 2026-12-24: `Searches.QueryHash` and `IX_Searches_QueryHash_ApplicationUserId` (#504). The first
+  migration whose index is built by hand in production before its deploy, because the startup
+  migration's 60 s timeout is too short on a busy S0
+  ([runbook](../runbooks/searches-query-hash-index.md)).
 
 ## Related
 

@@ -163,6 +163,17 @@ public class UserFilterTests
     }
 
     [TestMethod]
+    public void SongFilter_Normalize_SpellsAdvancedOneWay()
+    {
+        // URLs carry the action in any case; Searches.QueryHash is case-sensitive (#504)
+        foreach (var action in new[] { "advanced", "ADVANCED", "Advanced", "index", "Index" })
+        {
+            var filter = SongFilter.Create(false, $"v2-{action}-RMB-.-.-.-.-100-124");
+            Assert.AreEqual("v2-Advanced-RMB-.-.-.-.-100-124", filter.Normalize(null).ToString(), action);
+        }
+    }
+
+    [TestMethod]
     public void Description_Trivial_DropsTheLeadOfTheFirstClause()
     {
         Assert.AreEqual(" in charlie's favorites", UserFilter.Parse("+charlie|l").Description(trivial: true));
