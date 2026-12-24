@@ -71,7 +71,11 @@ ever share a hash. It's used by `LogSearch`, and by the anonymize step of both d
 - **Case.** The hash is case-sensitive; the database's collation isn't. Before the hash, two
   queries that differed only in case shared a row. Now they get a row each. Normalization gives
   the action one spelling, which covers the common case (about 5% of rows were `v2-advanced-…`).
-  Free text that differs only in case (`Marry You`, `marry you`) is counted separately.
+  Existing rows were respelled to match, and their duplicates merged, by
+  `scripts/searches-merge-action-case.sql` right after the deploy
+  ([runbook](../runbooks/searches-query-hash-index.md), step 5). On a copy of production, the
+  action was the only cell that differed from what `Normalize` writes only in case. Free text that
+  differs only in case (`Marry You`, `marry you`) is counted separately from now on.
 - **In-memory tests.** The in-memory provider doesn't compute the column. `LogSearch` and the test
   helpers set `QueryHash` on new rows; SQL Server ignores the value and computes its own.
 - **SET options.** Writers need `QUOTED_IDENTIFIER ON` (and the other ANSI defaults) because of
