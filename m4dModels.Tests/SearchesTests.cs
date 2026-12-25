@@ -12,6 +12,36 @@ public class SearchesTests
     }
 
     [TestMethod]
+    public void QueryKey_IgnoresCase()
+    {
+        CollectionAssert.AreEqual(
+            Search.QueryKey("v2-Advanced-FXT-.-Marry You"),
+            Search.QueryKey("v2-advanced-fxt-.-MARRY YOU"));
+        CollectionAssert.AreNotEqual(
+            Search.QueryKey("v2-Advanced-FXT-.-Marry You"),
+            Search.QueryKey("v2-Advanced-FXT-.-Marry Me"));
+    }
+
+    [TestMethod]
+    public void SameSearch_HashesTheParameterInTheDatabase()
+    {
+        // .NET's ToUpperInvariant and SQL Server's UPPER disagree on hundreds of characters, so
+        // the lookup has to uppercase and hash the query the way the computed column does: in SQL
+        // (#504). ToQueryString doesn't connect.
+        var options = new DbContextOptionsBuilder<DanceMusicContext>()
+            .UseSqlServer("Server=(localdb)\\none;Database=none").Options;
+        using var context = new DanceMusicContext(options);
+
+        var sql = context.Searches.Where(Search.SameSearch(null, "v2-Advanced-FXT-.-Marry You"))
+            .ToQueryString();
+
+        StringAssert.Contains(sql, "WHERE [s].[QueryHash] = CAST(HASHBYTES('SHA2_256', UPPER(@");
+        StringAssert.Contains(sql, "[s].[ApplicationUserId] IS NULL");
+        Assert.AreEqual(Search.QueryKeySql, context.Model.FindEntityType(typeof(Search))
+            .FindProperty(nameof(Search.QueryHash)).GetComputedColumnSql());
+    }
+
+    [TestMethod]
     public async Task LoadSearches_LoadsAllRecords()
     {
         using var service = await DanceMusicTester.CreatePopulatedService("SearchesTests_LoadAll");

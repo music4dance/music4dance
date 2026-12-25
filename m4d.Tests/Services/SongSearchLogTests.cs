@@ -153,6 +153,58 @@ public class SongSearchLogTests
     }
 
     [TestMethod]
+    public async Task LogSearch_ActionCasedDifferently_IncrementsTheSameRow()
+    {
+        // URLs vary the action's case; it's one search, stored in the one spelling Normalize gives
+        const string dbName = "SongSearchLogTests_ActionCase";
+        var lower = SongFilter.Create(false, "v2-advanced-RMB-.-.-.-.-100-124");
+        var upper = SongFilter.Create(false, "v2-Advanced-RMB-.-.-.-.-100-124");
+        var (songSearch, queue, taskProvider) =
+            await CreateSongSearchAsync(dbName, "", lower);
+
+        await songSearch.LogSearch(lower);
+        await queue.ExecuteAllAsync(taskProvider);
+        await songSearch.LogSearch(upper);
+        await queue.ExecuteAllAsync(taskProvider);
+
+        var verifyOpts = new DbContextOptionsBuilder<DanceMusicContext>()
+            .UseInMemoryDatabase(dbName).Options;
+        using var verifyCtx = new DanceMusicContext(verifyOpts);
+
+        var searches = verifyCtx.Searches.ToList();
+        Assert.AreEqual(1, searches.Count, "One Search row for both spellings");
+        Assert.AreEqual(2, searches[0].Count);
+        Assert.AreEqual("v2-Advanced-RMB-.-.-.-.-100-124", searches[0].Query);
+        CollectionAssert.AreEqual(m4dModels.Search.QueryKey(searches[0].Query), searches[0].QueryHash);
+    }
+
+    [TestMethod]
+    public async Task LogSearch_TextCasedDifferently_IncrementsTheFirstSpellingsRow()
+    {
+        // The lookup ignores case (#504), as the collation it matched on before the hash did, so
+        // the row keeps the spelling first logged
+        const string dbName = "SongSearchLogTests_TextCase";
+        var first = SongFilter.Create(false, "v2-Advanced-FXT-.-Marry You");
+        var second = SongFilter.Create(false, "v2-Advanced-FXT-.-MARRY you");
+        var (songSearch, queue, taskProvider) =
+            await CreateSongSearchAsync(dbName, "", first);
+
+        await songSearch.LogSearch(first);
+        await queue.ExecuteAllAsync(taskProvider);
+        await songSearch.LogSearch(second);
+        await queue.ExecuteAllAsync(taskProvider);
+
+        var verifyOpts = new DbContextOptionsBuilder<DanceMusicContext>()
+            .UseInMemoryDatabase(dbName).Options;
+        using var verifyCtx = new DanceMusicContext(verifyOpts);
+
+        var searches = verifyCtx.Searches.ToList();
+        Assert.AreEqual(1, searches.Count, "One Search row for both spellings");
+        Assert.AreEqual(2, searches[0].Count);
+        Assert.AreEqual("v2-Advanced-FXT-.-Marry You", searches[0].Query);
+    }
+
+    [TestMethod]
     public async Task LogSearch_PageOne_StoresSearchRow()
     {
         // Page 1 is logged and creates a row with MostRecentPage = null.

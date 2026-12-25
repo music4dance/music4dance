@@ -245,7 +245,9 @@ internal async Task LogSearch(SongFilter filter)
 ```
 
 Fire-and-forget background task (`IBackgroundTaskQueue`) that upserts a `Searches` row keyed by
-`(ApplicationUserId, Query)`, where `Query` is `filter.Normalize(UserName).ToString()`. Increments
+`(ApplicationUserId, Query)`, where `Query` is `filter.Normalize(UserName).ToString()`. It finds the
+row with `Search.SameSearch`, which ignores case, an index seek on the computed `QueryHash` (see
+[saved-searches § The lookup](saved-searches.md#the-lookup-queryhash)). Increments
 `Count` and updates `Modified`/`MostRecentPage` on repeat visits, or inserts a new row. Skipped
 entirely when the request is anonymous and the `SongSearch` was built with `isCrawler: true`
 (`SongController` passes `SpiderManager.IsCrawler` for the request's user agent; a signed-in

@@ -627,7 +627,10 @@ public class SongFilter
     {
         var clone = Clone();
 
-        if (string.Equals(clone.Action, "index", StringComparison.OrdinalIgnoreCase))
+        // One spelling, so a logged search reads the same however the filter in the URL cased its
+        // action. Matching doesn't need it: the Searches lookup ignores case (#504)
+        if (string.Equals(clone.Action, "index", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(clone.Action, "advanced", StringComparison.OrdinalIgnoreCase))
         {
             clone.Action = "Advanced";
         }

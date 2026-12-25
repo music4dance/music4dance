@@ -1048,9 +1048,16 @@ namespace m4dModels.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<byte[]>("QueryHash")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("binary(32)")
+                        .HasComputedColumnSql("CAST(HASHBYTES('SHA2_256', UPPER([Query])) AS binary(32))", false);
+
                     b.HasKey("Id");
 
                     b.HasIndex("ApplicationUserId");
+
+                    b.HasIndex("QueryHash", "ApplicationUserId");
 
                     b.ToTable("Searches", (string)null);
                 });

@@ -226,7 +226,7 @@ public class SearchesController : ContentController
 
             // Anonymize rather than hard-delete so the data is preserved for site statistics
             var anon = await Database.Searches
-                .FirstOrDefaultAsync(s => s.ApplicationUserId == null && s.Query == search.Query);
+                .FirstOrDefaultAsync(Search.SameSearch(null, search.Query));
 
             if (anon != null)
             {
@@ -287,7 +287,7 @@ public class SearchesController : ContentController
             {
                 // Look for an existing anonymous entry with the same normalized query
                 var anon = await Database.Searches
-                    .FirstOrDefaultAsync(s => s.ApplicationUserId == null && s.Query == search.Query);
+                    .FirstOrDefaultAsync(Search.SameSearch(null, search.Query));
 
                 if (anon != null)
                 {

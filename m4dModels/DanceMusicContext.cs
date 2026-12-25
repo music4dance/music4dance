@@ -2,8 +2,12 @@ using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.InMemory.Infrastructure.Internal;
+using Microsoft.EntityFrameworkCore.Query.SqlExpressions;
+using Microsoft.EntityFrameworkCore.Storage;
 
+using System.Data;
 using System.Diagnostics;
+using System.Linq.Expressions;
 
 namespace m4dModels;
 
@@ -90,6 +94,31 @@ public class DanceMusicContext(DbContextOptions<DanceMusicContext> options) : Id
 
         _ = builder.Entity<Search>().Property(u => u.Query).IsRequired();
         _ = builder.Entity<Search>().Ignore(u => u.Filter);
+        // Non-persisted, so adding it rewrites no rows; HASHBYTES and UPPER are deterministic, so
+        // the index can still key on it (#504). The SearchesQueryHash migration creates both by
+        // hand (an online index build where the edition allows it), so the index isn't
+        // IsCreatedOnline here
+        _ = builder.Entity<Search>().Property(s => s.QueryHash)
+            .HasColumnType("binary(32)")
+            .HasComputedColumnSql(Search.QueryKeySql, stored: false);
+        _ = builder.Entity<Search>().HasIndex(s => new { s.QueryHash, s.ApplicationUserId });
+        // Search.QueryKey(@query) runs in the database, as Search.QueryKeySql does over the column,
+        // so both sides of the lookup uppercase the same way. A function of the parameter only,
+        // so the lookup still seeks the index.
+        _ = builder.HasDbFunction(typeof(Search).GetMethod(nameof(Search.QueryKey), [typeof(string)]))
+            .HasTranslation(args => new SqlUnaryExpression(
+                ExpressionType.Convert,
+                new SqlFunctionExpression(
+                    "HASHBYTES",
+                    [
+                        new SqlFragmentExpression("'SHA2_256'"),
+                        new SqlFunctionExpression("UPPER", [args[0]], nullable: true,
+                            argumentsPropagateNullability: [true], typeof(string), args[0].TypeMapping),
+                    ],
+                    nullable: true, argumentsPropagateNullability: [false, true], typeof(byte[]),
+                    new ByteArrayTypeMapping("varbinary(8000)", DbType.Binary, size: 8000)),
+                typeof(byte[]),
+                new ByteArrayTypeMapping("binary(32)", DbType.Binary, size: 32)));
 
         _ = builder.Entity<UsageLog>().Property(u => u.UsageId).IsRequired();
         _ = builder.Entity<UsageLog>().Property(u => u.UsageId).HasMaxLength(m4dModels.UsageLog.UsageIdLength);
