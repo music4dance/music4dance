@@ -2,7 +2,7 @@
 
 **Type:** Runbook
 **Status:** Current
-**Last verified:** 2026-12-25 (rehearsed against `music4dance_test`; see [Run log](#run-log))
+**Last verified:** 2026-12-25 (every step rehearsed on a copy of `music4dance_test`; see [Run log](#run-log))
 **Code:** `scripts/usage-log-export.cs`, `m4d/Utilities/UsageLogTsv.cs` (the format)
 
 ## When to use
@@ -32,8 +32,8 @@ the nightly export (step 4) replaces it.
 ## Steps
 
 1. **Restore a point-in-time copy** of `music4dance_db` as a serverless General Purpose
-   database. This doesn't touch production. A restore takes 10 to 30 minutes for the 4.3 GB
-   database. The copy is billed per vCore-second while it runs and pauses itself after an hour
+   database. This doesn't touch production. The command waits until the copy is online: 10
+   minutes for a copy of `music4dance_test`, and likely longer for production's 4.3 GB. The copy is billed per vCore-second while it runs and pauses itself after an hour
    idle, so it costs about a dollar for the evening it exists.
 
    ```bash
@@ -69,12 +69,16 @@ the nightly export (step 4) replaces it.
 
    `m4dlogs` has a lifecycle rule that deletes logs after 30 days, but only under the three log
    containers' prefixes. Don't add `usage-logs` to it: the archive is kept indefinitely.
-4. **Check the upload.** The names and sizes in the container match the local files:
+4. **Check the upload.** Every blob's MD5, which `upload-batch` stores, matches its local
+   file's. No output from `diff` means they all match:
 
    ```bash
    az storage blob list --account-name m4dlogs --auth-mode login -c usage-logs --prefix archive/ \
-     --query "[].[name, properties.contentLength]" -o tsv
-   ls -l local/logs/usage/archive
+     --num-results 1000 --query "[].[name, properties.contentSettings.contentMd5]" -o tsv \
+     | sed 's#^archive/##' | tr -d '\r' | sort > remote-md5.txt
+   (cd local/logs/usage/archive && for f in usage-*.tsv.gz; do
+      printf '%s\t%s\n' "$f" "$(openssl dgst -md5 -binary "$f" | base64)"; done) | sort > local-md5.txt
+   diff local-md5.txt remote-md5.txt
    ```
 
 5. **Delete the copy:**
@@ -116,4 +120,5 @@ az storage blob delete-batch --account-name m4dlogs --auth-mode login -s usage-l
 
 | When (UTC) | Source | Rows | Files | Time | Notes |
 | --- | --- | ---: | ---: | --- | --- |
-| 2026-12-25 | `music4dance_test` (rehearsal; its copy of production's rows ends in May 2026) | 5,251,057 | 34 (318 MB) | export 2:37, checks 3:10 | `OK`. Run from a laptop against the serverless test database. |
+| 2026-12-25 | `music4dance_test` (rehearsal; its copy of production's rows ends in May 2026) | 5,251,057 | 34 (318 MB) | export 2:37, checks 3:10 | `OK`. Export only, run from a laptop straight against the serverless test database. |
+| 2026-12-25 19:32 | Point-in-time copy of `music4dance_test` (full rehearsal of steps 1 to 5) | 5,251,057 | 34 (317 MB) | restore 10:16, export and checks 3:52, upload 0:09 | `OK`; all 34 MD5s matched. Uploaded to a throwaway `usage-logs-test` container, deleted along with the copy. |
