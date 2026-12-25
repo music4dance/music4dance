@@ -1,7 +1,7 @@
 # Usage Log at Scale: Admin Pages, Local Copies and Trimming
 
 **Type:** Plan
-**Status:** Partially implemented (steps 0 and 1 shipped; the owner's decisions recorded 2026-12-22, see [Decisions](#decisions))
+**Status:** Partially implemented (steps 0 to 2 done; the owner's decisions recorded 2026-12-22, see [Decisions](#decisions))
 **Last verified:** 2026-12-25
 **Code:** `m4d/Controllers/UsageLogController.cs` (admin pages), `m4d/APIControllers/UsageLogController.cs`
 (batch endpoint), `m4d/Controllers/DMController.cs` (legacy server-side path), `m4d/Utilities/UsageLogTsv.cs`,
@@ -228,7 +228,10 @@ as the archive that C1 needs before anything can be deleted.
    few cents for the hours it exists.
 2. **Export `UsageLog` from the copy** into the same container, one file per month:
    `archive/usage-<yyyy-MM>-<firstId>-<lastId>.tsv.gz`. Use B1's script, pointed at the copy. Check
-   that the row counts per file add up to the copy's count.
+   that the row counts per file add up to the copy's count. The script is
+   `scripts/usage-log-export.cs` and does that check itself; the steps are in
+   [runbooks/usage-log-archive](../runbooks/usage-log-archive.md). B2's watermark must take the
+   archive's highest `lastId` into account, not only the `daily/` names.
 3. **Delete the temporary database.**
 4. **Purge production** of rows older than the retention cutoff, in batches:
    `DELETE TOP (5000) FROM dbo.UsageLog WHERE Id < @cutoffId`. That's about 1,050 batches, with a
@@ -344,7 +347,7 @@ quiet to show anything.
 | --- | --- | --- | --- |
 | 0 | Issue (done) | [#504](https://github.com/music4dance/music4dance/issues/504): skip bot searches (#506), index the `Searches` lookup (#509 + [runbook](../runbooks/searches-query-hash-index.md)); in production 2026-12-25 | none |
 | 1 | PR ([#507](https://github.com/music4dance/music4dance/pull/507), done) | A1 windowing by `Id` binary search, 60 s timeout, shared bot pattern list; C3 items 1–3; the unload-handler fix from [Why only about 600 rows a day](#why-only-about-600-rows-a-day) | none |
-| 2 | Ops + runbook | C1 backfill: point-in-time copy, export to `usage-logs/archive/`, verify, delete copy | B1 script |
+| 2 | Ops + runbook (done) | C1 backfill: point-in-time copy, export to `usage-logs/archive/`, verify, delete copy ([runbook](../runbooks/usage-log-archive.md); B1 is `scripts/usage-log-export.cs`, which writes files rather than loading LocalDB); archived through `Id` 5,384,553 on 2026-12-25 | B1 script |
 | 3 | Ops | C1 purge of production rows older than 13 months; index rebuild; add `IX_UsageLog_Date` (migration) | 0, 2 verified |
 | 4 | PR | B2: `UsageLogExportService`, local **Pull usage from production**, "keep Id" loading, `fetch_logs.py usage` and the Mac mini job; rewrite the export section of [runbooks/analyze-usage-logs](../runbooks/analyze-usage-logs.md) | none (can run alongside 2–3) |
 | 5 | PR | Ongoing 13-month retention in the export service; A1 switches to the `Date` index | 3, 4 |
