@@ -1051,7 +1051,7 @@ namespace m4dModels.Migrations
                     b.Property<byte[]>("QueryHash")
                         .ValueGeneratedOnAddOrUpdate()
                         .HasColumnType("binary(32)")
-                        .HasComputedColumnSql("CAST(HASHBYTES('SHA2_256', [Query]) AS binary(32))", false);
+                        .HasComputedColumnSql("CAST(HASHBYTES('SHA2_256', UPPER([Query])) AS binary(32))", false);
 
                     b.HasKey("Id");
 

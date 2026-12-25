@@ -151,7 +151,7 @@ into `runbooks/` as its area is consolidated.
 | Upload / download files on the App Service (Kudu; FTP is off) | [runbooks/transfer-files-to-app-service](runbooks/transfer-files-to-app-service.md) |
 | Capture memory diagnostics / dumps | [runbooks/capture-memory-diagnostics](runbooks/capture-memory-diagnostics.md) |
 | Analyze usage logs | [runbooks/analyze-usage-logs](runbooks/analyze-usage-logs.md) |
-| Build the `Searches` query-hash index by hand before its migration's production deploy, and respell and merge the existing rows after it (#504) | [runbooks/searches-query-hash-index](runbooks/searches-query-hash-index.md) |
+| Build the `Searches` query-hash index by hand before its migration's production deploy (#504) | [runbooks/searches-query-hash-index](runbooks/searches-query-hash-index.md) |
 | Add a new dance type | [runbooks/add-a-dance](runbooks/add-a-dance.md) |
 | Run tempo validation over the existing catalog | [runbooks/validate-catalog-tempo](runbooks/validate-catalog-tempo.md) |
 | Import a Dancing with the Stars season (Wikipedia to Upload Catalog) | [runbooks/import-dwts-season](runbooks/import-dwts-season.md) |

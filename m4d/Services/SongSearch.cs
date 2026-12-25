@@ -253,7 +253,7 @@ public class SongSearch(SongFilter filter, string userName, bool isPremium, Song
                                 Query = filterString,
                                 // SQL Server computes it and ignores this; the in-memory
                                 // provider the tests use doesn't, and stores it as given
-                                QueryHash = m4dModels.Search.HashQuery(filterString),
+                                QueryHash = m4dModels.Search.QueryKey(filterString),
                                 Count = 1,
                                 Created = now,
                                 Modified = now,

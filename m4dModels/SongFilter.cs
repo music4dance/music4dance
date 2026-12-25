@@ -627,8 +627,8 @@ public class SongFilter
     {
         var clone = Clone();
 
-        // One spelling, so a logged search's text (and the case-sensitive hash LogSearch seeks on,
-        // #504) is the same however the filter in the URL cased its action
+        // One spelling, so a logged search reads the same however the filter in the URL cased its
+        // action. Matching doesn't need it: the Searches lookup ignores case (#504)
         if (string.Equals(clone.Action, "index", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(clone.Action, "advanced", StringComparison.OrdinalIgnoreCase))
         {

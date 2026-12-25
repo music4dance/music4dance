@@ -34,32 +34,38 @@ public sealed class Search
     public int? MostRecentPage { get; set; }
 
     /// <summary>
-    /// SHA-256 of <see cref="Query"/>, a non-persisted computed column the database fills in.
-    /// <c>Query</c> is <c>nvarchar(max)</c> and can't be an index key, so the lookup in
-    /// <c>SongSearch.LogSearch</c> seeks <c>IX_Searches_QueryHash_ApplicationUserId</c> instead
-    /// of scanning the table (#504). Compute the value to look up with <see cref="HashQuery"/>.
+    /// SHA-256 of <see cref="Query"/> uppercased (<see cref="QueryKeySql"/>), a non-persisted
+    /// computed column the database fills in. <c>Query</c> is <c>nvarchar(max)</c> and can't be
+    /// an index key, so the lookup in <c>SongSearch.LogSearch</c> seeks
+    /// <c>IX_Searches_QueryHash_ApplicationUserId</c> instead of scanning the table (#504).
     /// </summary>
     public byte[] QueryHash { get; set; }
 
     /// <summary>
-    /// The same bytes as the database's <c>HASHBYTES('SHA2_256', [Query])</c>: over
-    /// <c>nvarchar</c> that hashes the UTF-16LE text, which is what <see cref="Encoding.Unicode"/>
-    /// produces.
+    /// The computed column's definition. Uppercased so that, like the case-insensitive collation
+    /// the lookup matched on before the hash, two queries that differ only in case are one search.
     /// </summary>
-    public static byte[] HashQuery(string query) =>
-        SHA256.HashData(Encoding.Unicode.GetBytes(query));
+    public const string QueryKeySql = "CAST(HASHBYTES('SHA2_256', UPPER([Query])) AS binary(32))";
 
     /// <summary>
-    /// The row for <paramref name="query"/> owned by <paramref name="applicationUserId"/> (null:
-    /// the anonymous row), found by seeking the hash. Comparing <c>Query</c> too keeps the match
-    /// exact if two queries ever share a hash. The hash is case-sensitive where the database's
-    /// collation isn't, so <c>SongFilter.Normalize</c> gives the action one spelling.
+    /// <see cref="QueryHash"/> for <paramref name="query"/>. In a query against SQL Server the
+    /// database computes it (DanceMusicContext maps this as a function translated to the same SQL
+    /// as <see cref="QueryKeySql"/>), because .NET's <c>ToUpperInvariant</c> and SQL Server's
+    /// <c>UPPER</c> disagree on hundreds of characters (<c>ș</c>, <c>ı</c>, <c>µ</c> among them).
+    /// This body runs only outside such a query: in the in-memory provider the tests use, and for
+    /// the value <c>LogSearch</c> sets on a new row, which SQL Server ignores.
     /// </summary>
-    public static Expression<Func<Search, bool>> SameSearch(string applicationUserId, string query)
-    {
-        var hash = HashQuery(query);
-        return s => s.QueryHash == hash && s.ApplicationUserId == applicationUserId && s.Query == query;
-    }
+    public static byte[] QueryKey(string query) =>
+        SHA256.HashData(Encoding.Unicode.GetBytes(query.ToUpperInvariant()));
+
+    /// <summary>
+    /// The row for <paramref name="query"/>, in any case, owned by
+    /// <paramref name="applicationUserId"/> (null: the anonymous row), found by seeking the hash.
+    /// The hash is the identity: SHA-256 doesn't collide in practice, and comparing <c>Query</c>
+    /// as well would compare case-sensitively in the in-memory provider.
+    /// </summary>
+    public static Expression<Func<Search, bool>> SameSearch(string applicationUserId, string query) =>
+        s => s.QueryHash == QueryKey(query) && s.ApplicationUserId == applicationUserId;
 
     [NotMapped]
     public SongFilter Filter => SongFilter.Create(false, Query);

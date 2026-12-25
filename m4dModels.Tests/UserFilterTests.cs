@@ -165,7 +165,7 @@ public class UserFilterTests
     [TestMethod]
     public void SongFilter_Normalize_SpellsAdvancedOneWay()
     {
-        // URLs carry the action in any case; Searches.QueryHash is case-sensitive (#504)
+        // URLs carry the action in any case; a logged search reads the same whichever it was
         foreach (var action in new[] { "advanced", "ADVANCED", "Advanced", "index", "Index" })
         {
             var filter = SongFilter.Create(false, $"v2-{action}-RMB-.-.-.-.-100-124");

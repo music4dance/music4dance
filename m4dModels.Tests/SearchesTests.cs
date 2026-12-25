@@ -12,15 +12,33 @@ public class SearchesTests
     }
 
     [TestMethod]
-    public void HashQuery_MatchesSqlServerHashBytes()
+    public void QueryKey_IgnoresCase()
     {
-        // From SQL Server: SELECT HASHBYTES('SHA2_256', N'<the query below>'). LogSearch seeks
-        // the computed Searches.QueryHash with this value, so they must agree to the byte (#504),
-        // including outside ASCII
-        const string query = "v2-Advanced-SWZ-.-Café Ñandú 💃-.-.-.-84-90";
-        Assert.AreEqual(
-            "7A877E83E0F2DE139DC38400F984F88C0083B2E22EC022FBB548852809E5C28A",
-            Convert.ToHexString(Search.HashQuery(query)));
+        CollectionAssert.AreEqual(
+            Search.QueryKey("v2-Advanced-FXT-.-Marry You"),
+            Search.QueryKey("v2-advanced-fxt-.-MARRY YOU"));
+        CollectionAssert.AreNotEqual(
+            Search.QueryKey("v2-Advanced-FXT-.-Marry You"),
+            Search.QueryKey("v2-Advanced-FXT-.-Marry Me"));
+    }
+
+    [TestMethod]
+    public void SameSearch_HashesTheParameterInTheDatabase()
+    {
+        // .NET's ToUpperInvariant and SQL Server's UPPER disagree on hundreds of characters, so
+        // the lookup has to uppercase and hash the query the way the computed column does: in SQL
+        // (#504). ToQueryString doesn't connect.
+        var options = new DbContextOptionsBuilder<DanceMusicContext>()
+            .UseSqlServer("Server=(localdb)\\none;Database=none").Options;
+        using var context = new DanceMusicContext(options);
+
+        var sql = context.Searches.Where(Search.SameSearch(null, "v2-Advanced-FXT-.-Marry You"))
+            .ToQueryString();
+
+        StringAssert.Contains(sql, "WHERE [s].[QueryHash] = CAST(HASHBYTES('SHA2_256', UPPER(@");
+        StringAssert.Contains(sql, "[s].[ApplicationUserId] IS NULL");
+        Assert.AreEqual(Search.QueryKeySql, context.Model.FindEntityType(typeof(Search))
+            .FindProperty(nameof(Search.QueryHash)).GetComputedColumnSql());
     }
 
     [TestMethod]

@@ -2,7 +2,7 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-12-24 (`QueryHash` lookup); 2026-12-22 (logging skip conditions); 2026-10-05 (import/export section re-traced; rest code references only)
+**Last verified:** 2026-12-24 (`QueryHash` lookup, case-insensitive); 2026-12-22 (logging skip conditions); 2026-10-05 (import/export section re-traced; rest code references only)
 **Code:** `m4dModels/Search.cs`, `m4d/Controllers/SearchesController.cs`
 
 ## Overview
@@ -44,38 +44,46 @@ The `Query` field is the business identity for a saved search. Two searches are 
 
 Normalization is performed by `SongFilter.Normalize(userName)` ([SongFilter.cs](../../m4dModels/SongFilter.cs)):
 
-1. Action is set to `"Advanced"` if it was `"index"` or `"advanced"` in any case. URLs carry the action
-   in either case, and [the lookup](#the-lookup-queryhash) is case-sensitive.
+1. Action is set to `"Advanced"` if it was `"index"` or `"advanced"` in any case, so a logged
+   search reads the same whichever case its URL used. ([The lookup](#the-lookup-queryhash)
+   ignores case anyway.)
 2. The user field is handled based on `UserQuery.IsDefault(userName)`:
    - **Stripped (set to null)** only when the filter is the default "exclude my don't-liked songs" pattern — i.e., the modifier is `h` (hate/don't-like) **and** the username is either `"me"` or matches the current user. This is the baseline filter applied to every logged-in session (`SongFilter.GetDefault`) and carries no meaningful intent worth saving.
    - **Preserved as-is** for every other user-specific filter: likes (`l`), votes (`d`/`x`), any-opinion (`a`), filters referencing other users' usernames, etc. These represent real intentional filters and must survive normalization so the saved search continues to work correctly.
    - This design is correct: user-vote/like filters are meaningful and would produce nonsensical results with the wrong or absent username, so they are never stripped.
 3. **`Page` is set to `null`** — page number is intentionally excluded from the identity key so that browsing page 3 of a search produces the same saved-search record as browsing page 1.
 
-The lookup key in the database is always `(ApplicationUserId, Query)`.
+The lookup key in the database is always `(ApplicationUserId, Query)`, ignoring case in `Query`.
 
 ### The lookup: `QueryHash`
 
 `Query` is `nvarchar(max)`, so it can't be an index key, and matching on it alone scanned the
 whole table. Every logged search did that, and in December 2026 it was 99.9% of the production
 database's CPU ([#504](https://github.com/music4dance/music4dance/issues/504)). So `Searches` has a
-computed column, `QueryHash = CAST(HASHBYTES('SHA2_256', [Query]) AS binary(32))`, which isn't
-persisted, and the index `IX_Searches_QueryHash_ApplicationUserId`.
+computed column, `QueryHash = CAST(HASHBYTES('SHA2_256', UPPER([Query])) AS binary(32))`
+(`Search.QueryKeySql`), which isn't persisted, and the index
+`IX_Searches_QueryHash_ApplicationUserId`.
 
 Every lookup by query uses `Search.SameSearch(applicationUserId, query)`:
-`QueryHash == Search.HashQuery(query) && ApplicationUserId == applicationUserId && Query == query`.
-`HashQuery` is `SHA256.HashData(Encoding.Unicode.GetBytes(query))`, the same bytes `HASHBYTES`
-produces over `nvarchar` (UTF-16LE). Comparing `Query` too keeps the match exact if two queries
-ever share a hash. It's used by `LogSearch`, and by the anonymize step of both deletes below.
+`QueryHash == Search.QueryKey(query) && ApplicationUserId == applicationUserId`. It's used by
+`LogSearch`, and by the anonymize step of both deletes below. Against SQL Server, `QueryKey` is a
+database function (`HasDbFunction` in `DanceMusicContext`) that EF translates to the column's
+expression over the parameter, so the database uppercases and hashes both sides. That's still an
+index seek. The hash alone is the identity; SHA-256 doesn't collide in practice.
 
-- **Case.** The hash is case-sensitive; the database's collation isn't. Before the hash, two
-  queries that differed only in case shared a row. Now they get a row each. Normalization gives
-  the action one spelling, which covers the common case (about 5% of rows were `v2-advanced-…`).
-  Existing rows were respelled to match, and their duplicates merged, by
-  `scripts/searches-merge-action-case.sql` right after the deploy
-  ([runbook](../runbooks/searches-query-hash-index.md), step 5). On a copy of production, the
-  action was the only cell that differed from what `Normalize` writes only in case. Free text that
-  differs only in case (`Marry You`, `marry you`) is counted separately from now on.
+- **Case.** Two queries that differ only in case are one search, kept in the spelling first
+  logged. That's how the lookup worked before the hash too: it compared `Query` under the
+  database's case-insensitive collation. Nothing in the filter string needs a case of its own to
+  match: the action, dances, sort, purchase codes and user names are parsed case-insensitively,
+  and the search text goes through Azure's lowercasing analyzer. Where case does change results
+  (the `Artist:(…)` field syntax, tags in OData `eq` filters, raw admin filters), it did before
+  as well; those searches are rare. Lowercasing the stored string instead would break those
+  cells and change what My Searches shows.
+- **Why `UPPER` runs in SQL.** .NET's `ToUpperInvariant` and SQL Server's `UPPER` (under
+  `SQL_Latin1_General_CP1_CI_AS`) disagree on 546 characters of the Basic Multilingual Plane,
+  among them `ș`, `ț`, `ı` and `µ`. A key computed in C# would miss the row for any query
+  containing one. `QueryKey`'s C# body runs only in the in-memory provider and for the value
+  `LogSearch` sets on a new row, which SQL Server ignores.
 - **In-memory tests.** The in-memory provider doesn't compute the column. `LogSearch` and the test
   helpers set `QueryHash` on new rows; SQL Server ignores the value and computes its own.
 - **SET options.** Writers need `QUOTED_IDENTIFIER ON` (and the other ANSI defaults) because of

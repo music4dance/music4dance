@@ -5,7 +5,7 @@
 namespace m4dModels.Migrations
 {
     /// <summary>
-    /// Adds <c>Searches.QueryHash</c>, a non-persisted computed SHA-256 of <c>Query</c>, and
+    /// Adds <c>Searches.QueryHash</c>, a non-persisted computed SHA-256 of <c>UPPER(Query)</c>, and
     /// <c>IX_Searches_QueryHash_ApplicationUserId</c>, so <c>SongSearch.LogSearch</c> seeks instead
     /// of scanning the table on every logged search (#504).
     ///
@@ -36,7 +36,7 @@ namespace m4dModels.Migrations
             // Non-persisted, so this is a metadata-only change that rewrites no rows
             migrationBuilder.Sql("""
                 IF COL_LENGTH('dbo.Searches', 'QueryHash') IS NULL
-                    ALTER TABLE dbo.Searches ADD QueryHash AS CAST(HASHBYTES('SHA2_256', [Query]) AS binary(32));
+                    ALTER TABLE dbo.Searches ADD QueryHash AS CAST(HASHBYTES('SHA2_256', UPPER([Query])) AS binary(32));
                 """);
 
             // EngineEdition: 3 Enterprise/Developer, 5 Azure SQL Database, 8 Managed Instance. The
