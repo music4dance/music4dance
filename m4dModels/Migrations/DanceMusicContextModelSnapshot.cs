@@ -1213,6 +1213,8 @@ namespace m4dModels.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("Date");
+
                     b.HasIndex("UsageId");
 
                     b.HasIndex("UserName");
