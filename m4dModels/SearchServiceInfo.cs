@@ -256,9 +256,19 @@ public class SearchServiceInfo(string id, int version, string name,
     /// </summary>
     public static TimeSpan SchemaReadTimeout { get; set; } = TimeSpan.FromSeconds(10);
 
+    /// <summary>
+    /// How long after its last successful read a schema may still stand in for a failed read. Caps
+    /// the staleness: a reset made elsewhere (another instance, the portal) never clears this
+    /// instance's cache, so an outage mustn't keep a field alive indefinitely.
+    /// </summary>
+    public static TimeSpan MaxStaleSchemaAge { get; set; } = TimeSpan.FromMinutes(20);
+
     private static readonly TimeSpan SchemaFailureCacheDuration = TimeSpan.FromMinutes(1);
 
-    private readonly ConcurrentDictionary<string, (HashSet<string> Fields, DateTime ExpiresAt)> _schemaCache = new();
+    private readonly ConcurrentDictionary<string, (HashSet<string> Fields, DateTime ExpiresAt, DateTime ReadAt)> _schemaCache = new();
+    private readonly ConcurrentDictionary<string, Lazy<Task<HashSet<string>>>> _schemaReads = new();
+    private readonly object _schemaLock = new();
+    private int _schemaGeneration;
 
     /// <summary>
     /// True when the live index has a top-level field with this name. Lets code roll out additive
@@ -273,36 +283,84 @@ public class SearchServiceInfo(string id, int version, string name,
             return cached.Fields.Contains(fieldName);
         }
 
+        var generation = Volatile.Read(ref _schemaGeneration);
         try
         {
-            using var timeout = new CancellationTokenSource(SchemaReadTimeout);
-            var index = await GetIndexAsync(isNext, timeout.Token);
-            var fields = index.Fields.Select(f => f.Name).ToHashSet(StringComparer.Ordinal);
-            _schemaCache[indexName] = (fields, DateTime.UtcNow + SchemaCacheDuration);
+            var fields = await ReadSchemaAsync(indexName, isNext);
+            var now = DateTime.UtcNow;
+            _ = StoreSchema(indexName, generation, (fields, now + SchemaCacheDuration, now));
             return fields.Contains(fieldName);
         }
         catch (Exception ex)
         {
             Trace.WriteLine($"HasFieldAsync({indexName}, {fieldName}) failed: {ex.Message}");
-            // The last schema actually read is a better answer than "no fields": a field only
-            // goes away when the index is reset, and that clears this cache. Trust it for the
-            // failure interval so an outage costs one slow read a minute, not one a request
-            if (cached.Fields is { Count: > 0 })
+            var now = DateTime.UtcNow;
+            // The last schema actually read is a better answer than "no fields", for a while: a
+            // field only goes away when the index is reset. Not after a 404 (the index is gone),
+            // not past MaxStaleSchemaAge (a reset elsewhere doesn't clear this cache), and not if
+            // this cache was cleared while the read ran (a reset here)
+            if (cached.Fields is { Count: > 0 } && now < cached.ReadAt + MaxStaleSchemaAge
+                && ex is not RequestFailedException { Status: 404 }
+                && StoreSchema(indexName, generation, (cached.Fields, now + SchemaFailureCacheDuration, cached.ReadAt)))
             {
-                _schemaCache[indexName] = (cached.Fields, DateTime.UtcNow + SchemaFailureCacheDuration);
                 return cached.Fields.Contains(fieldName);
             }
-            // A throttled read is transient, so the next caller asks again rather than trusting
-            // "no fields" for a minute: an upload built from that drops fields the index has
-            if (ex is not RequestFailedException { Status: 503 or 429 })
+            // A throttled or timed-out read is transient, so the next caller asks again rather
+            // than trusting "no fields" for a minute: an upload built from that drops fields the
+            // index has
+            if (ex is not (RequestFailedException { Status: 503 or 429 } or OperationCanceledException))
             {
-                _schemaCache[indexName] = ([], DateTime.UtcNow + SchemaFailureCacheDuration);
+                _ = StoreSchema(indexName, generation, ([], now + SchemaFailureCacheDuration, DateTime.MinValue));
             }
             return false;
         }
     }
 
-    public void InvalidateSchemaCache() => _schemaCache.Clear();
+    // One read per index at a time: callers that arrive while it runs share it, so an outage costs
+    // each of them at most one SchemaReadTimeout, not a read of their own
+    private async Task<HashSet<string>> ReadSchemaAsync(string indexName, bool isNext)
+    {
+        var read = _schemaReads.GetOrAdd(indexName, _ => new Lazy<Task<HashSet<string>>>(async () =>
+        {
+            using var timeout = new CancellationTokenSource(SchemaReadTimeout);
+            var index = await GetIndexAsync(isNext, timeout.Token);
+            return index.Fields.Select(f => f.Name).ToHashSet(StringComparer.Ordinal);
+        }));
+        try
+        {
+            return await read.Value;
+        }
+        finally
+        {
+            _ = _schemaReads.TryRemove(new KeyValuePair<string, Lazy<Task<HashSet<string>>>>(indexName, read));
+        }
+    }
+
+    // Writes only if nothing cleared the cache since the read began: a read that started before a
+    // reset mustn't put the pre-reset schema back
+    private bool StoreSchema(string indexName, int generation,
+        (HashSet<string> Fields, DateTime ExpiresAt, DateTime ReadAt) entry)
+    {
+        lock (_schemaLock)
+        {
+            if (generation != _schemaGeneration)
+            {
+                return false;
+            }
+            _schemaCache[indexName] = entry;
+            return true;
+        }
+    }
+
+    public void InvalidateSchemaCache()
+    {
+        lock (_schemaLock)
+        {
+            _schemaGeneration++;
+            _schemaCache.Clear();
+            _schemaReads.Clear();
+        }
+    }
 
     /// <summary>
     /// When this instance will next re-read the live index schema, or null if it holds no cached

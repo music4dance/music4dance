@@ -18,17 +18,19 @@ namespace m4dModels.Tests;
 // built from that drops the field (the individual-artists §7.4 trap), so how long a failure is
 // trusted matters
 [TestClass]
-[DoNotParallelize] // Tests set SearchServiceInfo's process-wide SchemaCacheDuration and SchemaReadTimeout (restored after each)
+[DoNotParallelize] // Tests set SearchServiceInfo's process-wide SchemaCacheDuration, SchemaReadTimeout and MaxStaleSchemaAge (restored after each)
 public class SchemaCacheTests
 {
     private TimeSpan _cacheDuration;
     private TimeSpan _readTimeout;
+    private TimeSpan _maxStale;
 
     [TestInitialize]
     public void SaveSettings()
     {
         _cacheDuration = SearchServiceInfo.SchemaCacheDuration;
         _readTimeout = SearchServiceInfo.SchemaReadTimeout;
+        _maxStale = SearchServiceInfo.MaxStaleSchemaAge;
     }
 
     [TestCleanup]
@@ -36,18 +38,25 @@ public class SchemaCacheTests
     {
         SearchServiceInfo.SchemaCacheDuration = _cacheDuration;
         SearchServiceInfo.SchemaReadTimeout = _readTimeout;
+        SearchServiceInfo.MaxStaleSchemaAge = _maxStale;
     }
 
     private sealed class FakeIndexService : HttpMessageHandler
     {
         public HttpStatusCode Status { get; set; }
         public bool Hang { get; set; }
+        // When set, each request waits for it, then answers with Status as it is at that point
+        public TaskCompletionSource Gate { get; set; }
         public int Calls;
 
         protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            Calls++;
+            _ = Interlocked.Increment(ref Calls);
+            if (Gate != null)
+            {
+                await Gate.Task.WaitAsync(cancellationToken);
+            }
             if (Hang)
             {
                 await Task.Delay(Timeout.Infinite, cancellationToken);
@@ -111,6 +120,7 @@ public class SchemaCacheTests
     [TestMethod]
     [DataRow(HttpStatusCode.ServiceUnavailable)]
     [DataRow(HttpStatusCode.Forbidden)]
+    [DataRow(HttpStatusCode.InternalServerError)]
     public async Task FailedRead_KeepsTheLastSchemaRead(HttpStatusCode status)
     {
         SearchServiceInfo.SchemaCacheDuration = TimeSpan.Zero; // every call reads the schema
@@ -137,5 +147,79 @@ public class SchemaCacheTests
 
         Assert.AreSame(read, finished, "the read should be cancelled, not left to hang");
         Assert.IsFalse(await read);
+    }
+
+    // The timeout is transient like a 503: caching "no fields" would drop fields from uploads
+    [TestMethod]
+    public async Task TimedOutRead_IsNotCached()
+    {
+        SearchServiceInfo.SchemaReadTimeout = TimeSpan.FromMilliseconds(200);
+        var info = Info();
+        _service.Hang = true;
+        Assert.IsFalse(await info.HasFieldAsync(Song.ArtistsField, isNext: false));
+
+        _service.Hang = false;
+        _service.Status = HttpStatusCode.OK;
+        Assert.IsTrue(await info.HasFieldAsync(Song.ArtistsField, isNext: false));
+        Assert.AreEqual(2, _service.Calls);
+    }
+
+    [TestMethod]
+    public async Task NotFound_DoesNotKeepTheLastSchema()
+    {
+        SearchServiceInfo.SchemaCacheDuration = TimeSpan.Zero;
+        var info = Info();
+        _service.Status = HttpStatusCode.OK;
+        Assert.IsTrue(await info.HasFieldAsync(Song.ArtistsField, isNext: false));
+
+        _service.Status = HttpStatusCode.NotFound;
+        Assert.IsFalse(await info.HasFieldAsync(Song.ArtistsField, isNext: false));
+    }
+
+    [TestMethod]
+    public async Task StaleSchema_IsNotKeptPastMaxAge()
+    {
+        SearchServiceInfo.SchemaCacheDuration = TimeSpan.Zero;
+        SearchServiceInfo.MaxStaleSchemaAge = TimeSpan.Zero;
+        var info = Info();
+        _service.Status = HttpStatusCode.OK;
+        Assert.IsTrue(await info.HasFieldAsync(Song.ArtistsField, isNext: false));
+
+        _service.Status = HttpStatusCode.ServiceUnavailable;
+        Assert.IsFalse(await info.HasFieldAsync(Song.ArtistsField, isNext: false));
+    }
+
+    // A read that began before a reset mustn't put the pre-reset schema back
+    [TestMethod]
+    public async Task InvalidateDuringRead_DoesNotRestoreTheOldSchema()
+    {
+        SearchServiceInfo.SchemaCacheDuration = TimeSpan.Zero;
+        var info = Info();
+        _service.Status = HttpStatusCode.OK;
+        Assert.IsTrue(await info.HasFieldAsync(Song.ArtistsField, isNext: false));
+
+        _service.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _service.Status = HttpStatusCode.Forbidden;
+        var read = info.HasFieldAsync(Song.ArtistsField, isNext: false);
+        info.InvalidateSchemaCache();
+        _service.Gate.SetResult();
+        Assert.IsFalse(await read);
+        Assert.IsNull(info.SchemaCacheExpiry(isNext: false), "nothing cached from the pre-reset read");
+    }
+
+    [TestMethod]
+    public async Task ConcurrentCallers_ShareOneRead()
+    {
+        var info = Info();
+        _service.Status = HttpStatusCode.OK;
+        _service.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var reads = Enumerable.Range(0, 5)
+            .Select(_ => info.HasFieldAsync(Song.ArtistsField, isNext: false)).ToList();
+        _service.Gate.SetResult();
+        var results = await Task.WhenAll(reads);
+
+        Assert.IsTrue(results.All(r => r));
+        Assert.AreEqual(1, _service.Calls);
     }
 }
