@@ -31,6 +31,9 @@ There is no export endpoint in the app; the export is done directly against the 
 database.
 
 > **TODO:** document the export procedure (tool, query and output settings).
+>
+> Until then, `scripts/usage-log-export.cs` writes this format, gzip-compressed, one file per
+> month (see [usage-log-archive](usage-log-archive.md)). Unzip a file before loading it.
 
 Whatever tool is used, the output must match the file format below.
 
