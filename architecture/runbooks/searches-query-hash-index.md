@@ -2,7 +2,7 @@
 
 **Type:** Runbook
 **Status:** Current
-**Last verified:** 2026-12-24 (against LocalDB; the production steps are written from the measurements in #504)
+**Last verified:** 2026-12-25 (run on `music4dance_test` and `music4dance_db`; see [Run log](#run-log))
 **Code:** `m4dModels/Migrations/20261224220807_SearchesQueryHash.cs`, `m4dModels/Search.cs`,
 `m4d/Services/SongSearch.cs` (`LogSearch`)
 
@@ -11,6 +11,9 @@
 Once, around the first production deploy that contains migration
 `20261224220807_SearchesQueryHash` (part 2 of [#504](https://github.com/music4dance/music4dance/issues/504)):
 build the column and index before the deploy.
+
+**Done in production on 2026-12-25.** Keep this for a database that's missing the index and too busy
+for the startup migration to build it, and for the rollback.
 
 That migration adds `Searches.QueryHash`, a non-persisted computed SHA-256 of `UPPER(Query)`, and
 `IX_Searches_QueryHash_ApplicationUserId`. Before it, every logged search looked up its row by
@@ -77,7 +80,7 @@ there. It's built online on Azure SQL and offline on LocalDB, which is Express a
 
    ```sql
    -- 2. Online: inserts and updates carry on while it builds. It reads the table once (about
-   --    445,000 rows, 145 MB) and should take well under a minute.
+   --    447,000 rows, 145 MB): 85 s on production, with DTU at 90-100% for the duration.
    SET LOCK_TIMEOUT 15000;
    IF NOT EXISTS (SELECT 1 FROM sys.indexes
                   WHERE name = 'IX_Searches_QueryHash_ApplicationUserId'
@@ -132,9 +135,10 @@ An hour or more after the production deploy:
   (`... WHERE [s].[QueryHash] = CAST(HASHBYTES('SHA2_256', UPPER(@query)) AS binary(32)) ...`)
   should average about a millisecond and a few logical reads. The old one
   (`... [s].[ApplicationUserId] ... AND [s].[Query] = @filterString` with no `QueryHash`) should
-  stop appearing. Before: about 3.5 s and about 10,500 logical reads per run, roughly 2,000 runs per 6 hours.
+  stop appearing. Before (the 24 hours to the deploy): 3,183 runs, 3.1 s and about 9,500 logical
+  reads each, 1,290 CPU-seconds in all.
 - **DTU** for `music4dance_db` should fall to low single digits on average, and the 100% spikes
-  should stop.
+  should stop. Before: hourly averages up to 48%, and 100% at some point in 12 of the 24 hours.
 - **`/UsageLog`** loads with the default 30-day window. It failed at the 60 s timeout on
   2026-12-24, waiting for CPU.
 
@@ -152,3 +156,12 @@ An hour or more after the production deploy:
   The old code works with the column and index in place, so leave them. Drop them only if you
   also mean to remove the migration, and only once that code is gone. The new code selects
   `QueryHash`, so it fails without the column.
+
+## Run log
+
+| When (UTC) | Database | What happened |
+| --- | --- | --- |
+| 2026-12-24 | `music4dance_test` | Built by hand (281,921 rows): column 39 ms, index 13 s. Then deployed; checks in step 1 passed. |
+| 2026-12-25 01:21 | `music4dance_db` | Built by hand (447,076 rows) at DTU near 0%: column 48 ms, index 85 s, during which DTU ran at 90-100%. 0 duplicate groups. |
+| 2026-12-25 01:34 | `music4dance_db` | Deployed; the migration recorded itself. A search repeated in capitals raised the existing row's `Count` instead of adding a row. The old lookup last ran at 01:31. |
+| pending | `music4dance_db` | The hour-after checks (Query Store, DTU, `/UsageLog`). Traffic was too light on the night of the deploy to show anything. |

@@ -1,8 +1,8 @@
 # Usage Log at Scale: Admin Pages, Local Copies and Trimming
 
 **Type:** Plan
-**Status:** Proposed (the owner's decisions recorded 2026-12-22; see [Decisions](#decisions))
-**Last verified:** 2026-12-24
+**Status:** Partially implemented (steps 0 and 1 shipped; the owner's decisions recorded 2026-12-22, see [Decisions](#decisions))
+**Last verified:** 2026-12-25
 **Code:** `m4d/Controllers/UsageLogController.cs` (admin pages), `m4d/APIControllers/UsageLogController.cs`
 (batch endpoint), `m4d/Controllers/DMController.cs` (legacy server-side path), `m4d/Utilities/UsageLogTsv.cs`,
 `m4d/Areas/Admin/Controllers/BackupsController.cs` (local loaders), `m4d/Services/LogFileUploader.cs`,
@@ -331,15 +331,19 @@ hashed computed column. Do it before C1's purge, so the purge doesn't compete wi
 - Usage rows since the deploy: about 200 a day, as before; all with browser user agents taken from
   the request. One AI agent (`Claude-Agent/1.0`, 6 rows) got through.
 
-Part 2, the hash index, is migration `20261224220807_SearchesQueryHash`, built by hand in
-production first ([runbook](../runbooks/searches-query-hash-index.md)).
+Part 2, the hash index, is migration `20261224220807_SearchesQueryHash` (#509). It was built by
+hand in production first and deployed on 2026-12-25 at 01:34 UTC
+([runbook](../runbooks/searches-query-hash-index.md), whose run log has the timings). In the 24
+hours before that deploy, the old lookup ran 3,183 times at 3.1 s each, and DTU hit 100% in 12 of
+the 24 hours. The after-deploy measurements are still to come; the night of the deploy was too
+quiet to show anything.
 
 ## Phasing
 
 | Step | Kind | What | Depends on |
 | --- | --- | --- | --- |
-| 0 | Issue | [#504](https://github.com/music4dance/music4dance/issues/504): skip bot searches (shipped, #506), index the `Searches` lookup (migration + [runbook](../runbooks/searches-query-hash-index.md)) | none |
-| 1 | PR ([#507](https://github.com/music4dance/music4dance/pull/507)) | A1 windowing by `Id` binary search, 60 s timeout, shared bot pattern list; C3 items 1–3; the unload-handler fix from [Why only about 600 rows a day](#why-only-about-600-rows-a-day) | none |
+| 0 | Issue (done) | [#504](https://github.com/music4dance/music4dance/issues/504): skip bot searches (#506), index the `Searches` lookup (#509 + [runbook](../runbooks/searches-query-hash-index.md)); in production 2026-12-25 | none |
+| 1 | PR ([#507](https://github.com/music4dance/music4dance/pull/507), done) | A1 windowing by `Id` binary search, 60 s timeout, shared bot pattern list; C3 items 1–3; the unload-handler fix from [Why only about 600 rows a day](#why-only-about-600-rows-a-day) | none |
 | 2 | Ops + runbook | C1 backfill: point-in-time copy, export to `usage-logs/archive/`, verify, delete copy | B1 script |
 | 3 | Ops | C1 purge of production rows older than 13 months; index rebuild; add `IX_UsageLog_Date` (migration) | 0, 2 verified |
 | 4 | PR | B2: `UsageLogExportService`, local **Pull usage from production**, "keep Id" loading, `fetch_logs.py usage` and the Mac mini job; rewrite the export section of [runbooks/analyze-usage-logs](../runbooks/analyze-usage-logs.md) | none (can run alongside 2–3) |
