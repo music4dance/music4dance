@@ -2,7 +2,7 @@
 
 **Type:** Runbook
 **Status:** Current
-**Last verified:** 2026-12-25 (every step rehearsed on a copy of `music4dance_test`; see [Run log](#run-log))
+**Last verified:** 2026-12-25 (run on production; see [Run log](#run-log))
 **Code:** `scripts/usage-log-export.cs`, `m4d/Utilities/UsageLogTsv.cs` (the format)
 
 ## When to use
@@ -14,6 +14,9 @@ point-in-time copy of the database, so production's S0 does none of the work.
 
 Use the same script for any later one-off export, such as a slice for local analysis, until
 the nightly export (step 4) replaces it.
+
+**Done on 2026-12-25:** `usage-logs/archive/` holds every row up to `Id` 5,384,553, the
+archive's watermark.
 
 ## Prerequisites / access
 
@@ -122,3 +125,4 @@ az storage blob delete-batch --account-name m4dlogs --auth-mode login -s usage-l
 | --- | --- | ---: | ---: | --- | --- |
 | 2026-12-25 | `music4dance_test` (rehearsal; its copy of production's rows ends in May 2026) | 5,251,057 | 34 (318 MB) | export 2:37, checks 3:10 | `OK`. Export only, run from a laptop straight against the serverless test database. |
 | 2026-12-25 19:32 | Point-in-time copy of `music4dance_test` (full rehearsal of steps 1 to 5) | 5,251,057 | 34 (317 MB) | restore 10:16, export and checks 3:52, upload 0:09 | `OK`; all 34 MD5s matched. Uploaded to a throwaway `usage-logs-test` container, deleted along with the copy. |
+| 2026-12-25 20:16 | Point-in-time copy of `music4dance_db` (restored to 20:06) | 5,350,871 | 34 (320 MB) | restore 7:12, export and checks 3:22, upload 0:09 | `OK`; all 34 MD5s matched; copy deleted 20:28. **Watermark: `Id` 5,384,553.** |
