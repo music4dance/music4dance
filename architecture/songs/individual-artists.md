@@ -286,8 +286,11 @@ Two Azure behaviours this design depends on, both confirmed against current docs
 
 `SearchServiceInfo.HasFieldAsync(fieldName, isNext)` reads the live schema and caches the field-name
 set for **10 minutes** (`SchemaCacheDuration`), so every instance notices a newly added field without
-a restart. A failed read caches "absent" for one minute — the safe direction, since omitting a field
-is harmless and writing an unknown one fails the whole batch.
+a restart. A read gives up after `SchemaReadTimeout` (10 s), since the artist page waits on it. A
+failed read keeps the last schema actually read for one minute: a field only goes away when the
+index is reset, which clears the cache. With nothing read yet, a failed read caches "absent" for one
+minute (a throttled `503`/`429` isn't cached at all) — the safe direction, since omitting a field is
+harmless and writing an unknown one fails the whole batch.
 
 The upload paths (`UpdateAzureIndex`, `UploadIndex`) read every optional field once a batch through
 `SongIndex.GetCapabilitiesAsync`, which returns an `IndexCapabilities` record (`Artists`,

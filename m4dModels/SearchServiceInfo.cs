@@ -220,10 +220,10 @@ public class SearchServiceInfo(string id, int version, string name,
     private SearchIndexClient GetSearchIndexClient(bool isNext) =>
         clientIndexFactory.CreateClient("SongIndex");
 
-    public async Task<SearchIndex> GetIndexAsync(bool isNext)
+    public async Task<SearchIndex> GetIndexAsync(bool isNext, CancellationToken cancellationToken = default)
     {
         return await GetSearchIndexClient(isNext)
-            .GetIndexAsync(GetVersionedName(isNext));
+            .GetIndexAsync(GetVersionedName(isNext), cancellationToken);
     }
 
     public SearchIndex BuildIndex(
@@ -248,6 +248,14 @@ public class SearchServiceInfo(string id, int version, string name,
     /// </summary>
     public static TimeSpan SchemaCacheDuration { get; set; } = TimeSpan.FromMinutes(10);
 
+    /// <summary>
+    /// The longest one schema read may take, retries included. The read runs on page requests
+    /// (the artist page asks whether the index has Artists), and the SearchIndexClient has no
+    /// circuit breaker and keeps the SDK's 100 s attempts: in the 2026-12-25 Search outage, artist
+    /// pages waited 405 s for it while every query failed fast.
+    /// </summary>
+    public static TimeSpan SchemaReadTimeout { get; set; } = TimeSpan.FromSeconds(10);
+
     private static readonly TimeSpan SchemaFailureCacheDuration = TimeSpan.FromMinutes(1);
 
     private readonly ConcurrentDictionary<string, (HashSet<string> Fields, DateTime ExpiresAt)> _schemaCache = new();
@@ -267,7 +275,8 @@ public class SearchServiceInfo(string id, int version, string name,
 
         try
         {
-            var index = await GetIndexAsync(isNext);
+            using var timeout = new CancellationTokenSource(SchemaReadTimeout);
+            var index = await GetIndexAsync(isNext, timeout.Token);
             var fields = index.Fields.Select(f => f.Name).ToHashSet(StringComparer.Ordinal);
             _schemaCache[indexName] = (fields, DateTime.UtcNow + SchemaCacheDuration);
             return fields.Contains(fieldName);
@@ -275,6 +284,14 @@ public class SearchServiceInfo(string id, int version, string name,
         catch (Exception ex)
         {
             Trace.WriteLine($"HasFieldAsync({indexName}, {fieldName}) failed: {ex.Message}");
+            // The last schema actually read is a better answer than "no fields": a field only
+            // goes away when the index is reset, and that clears this cache. Trust it for the
+            // failure interval so an outage costs one slow read a minute, not one a request
+            if (cached.Fields is { Count: > 0 })
+            {
+                _schemaCache[indexName] = (cached.Fields, DateTime.UtcNow + SchemaFailureCacheDuration);
+                return cached.Fields.Contains(fieldName);
+            }
             // A throttled read is transient, so the next caller asks again rather than trusting
             // "no fields" for a minute: an upload built from that drops fields the index has
             if (ex is not RequestFailedException { Status: 503 or 429 })

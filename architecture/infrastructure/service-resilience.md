@@ -132,7 +132,11 @@ the next wave through.
 Two index operations are guarded against transient failures. `SongIndex.GetSearchIndex` recreates
 the index only when reading it returns `404`, never on throttling or an outage. And
 `SearchServiceInfo.HasFieldAsync` doesn't cache a throttled schema read, so a "no Artists field"
-answer from a `503` can't drive uploads that drop the field for the next minute.
+answer from a `503` can't drive uploads that drop the field for the next minute. Since that read
+has no breaker and the SDK's 4 × 100 s attempts, it also has its own 10 s limit
+(`SchemaReadTimeout`), and a failed read keeps the last schema it read. In the 2026-12-25 Search
+outage, artist pages that came due for a schema read waited 405 s for it while every query was
+failing fast.
 
 **Database.**
 - If `UserMetadata.Create` throws, `DMController.OnActionExecutionAsync` marks the database

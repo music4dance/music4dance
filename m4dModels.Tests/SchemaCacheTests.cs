@@ -18,17 +18,40 @@ namespace m4dModels.Tests;
 // built from that drops the field (the individual-artists §7.4 trap), so how long a failure is
 // trusted matters
 [TestClass]
+[DoNotParallelize] // Tests set SearchServiceInfo's process-wide SchemaCacheDuration and SchemaReadTimeout (restored after each)
 public class SchemaCacheTests
 {
+    private TimeSpan _cacheDuration;
+    private TimeSpan _readTimeout;
+
+    [TestInitialize]
+    public void SaveSettings()
+    {
+        _cacheDuration = SearchServiceInfo.SchemaCacheDuration;
+        _readTimeout = SearchServiceInfo.SchemaReadTimeout;
+    }
+
+    [TestCleanup]
+    public void RestoreSettings()
+    {
+        SearchServiceInfo.SchemaCacheDuration = _cacheDuration;
+        SearchServiceInfo.SchemaReadTimeout = _readTimeout;
+    }
+
     private sealed class FakeIndexService : HttpMessageHandler
     {
         public HttpStatusCode Status { get; set; }
+        public bool Hang { get; set; }
         public int Calls;
 
-        protected override Task<HttpResponseMessage> SendAsync(
+        protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Calls++;
+            if (Hang)
+            {
+                await Task.Delay(Timeout.Infinite, cancellationToken);
+            }
             var body = Status == HttpStatusCode.OK
                 ? """
                   {"name":"songs-test-4","fields":[
@@ -36,10 +59,10 @@ public class SchemaCacheTests
                     {"name":"Artists","type":"Collection(Edm.String)"}]}
                   """
                 : "{}";
-            return Task.FromResult(new HttpResponseMessage(Status)
+            return new HttpResponseMessage(Status)
             {
                 Content = new StringContent(body, Encoding.UTF8, "application/json")
-            });
+            };
         }
     }
 
@@ -83,5 +106,36 @@ public class SchemaCacheTests
         _service.Status = HttpStatusCode.OK;
         Assert.IsFalse(await info.HasFieldAsync(Song.ArtistsField, isNext: false));
         Assert.AreEqual(1, _service.Calls);
+    }
+
+    [TestMethod]
+    [DataRow(HttpStatusCode.ServiceUnavailable)]
+    [DataRow(HttpStatusCode.Forbidden)]
+    public async Task FailedRead_KeepsTheLastSchemaRead(HttpStatusCode status)
+    {
+        SearchServiceInfo.SchemaCacheDuration = TimeSpan.Zero; // every call reads the schema
+        var info = Info();
+        _service.Status = HttpStatusCode.OK;
+        Assert.IsTrue(await info.HasFieldAsync(Song.ArtistsField, isNext: false));
+
+        _service.Status = status;
+        Assert.IsTrue(await info.HasFieldAsync(Song.ArtistsField, isNext: false));
+        Assert.IsFalse(await info.HasFieldAsync("NoSuchField", isNext: false));
+        Assert.AreEqual(2, _service.Calls, "the kept schema is trusted for the failure interval");
+    }
+
+    // 2026-12-25: a Search outage held artist pages for 405 s in this read (the SDK's 4 x 100 s)
+    [TestMethod]
+    public async Task HungRead_GivesUpAtTheTimeout()
+    {
+        SearchServiceInfo.SchemaReadTimeout = TimeSpan.FromMilliseconds(200);
+        var info = Info();
+        _service.Hang = true;
+
+        var read = info.HasFieldAsync(Song.ArtistsField, isNext: false);
+        var finished = await Task.WhenAny(read, Task.Delay(TimeSpan.FromSeconds(10)));
+
+        Assert.AreSame(read, finished, "the read should be cancelled, not left to hang");
+        Assert.IsFalse(await read);
     }
 }
