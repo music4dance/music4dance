@@ -2,9 +2,10 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-11-28
+**Last verified:** 2026-12-26
 **Code:** `.github/workflows/ci-server.yaml`, `.github/workflows/ci-client.yaml`,
 `.github/workflows/dco.yml`, `.github/workflows/e2e.yaml`, `.github/workflows/page-index.yaml`,
+`.github/workflows/error-check.yaml`,
 `azure-pipelines.yml`,
 `scripts/verify-line-endings.ps1`
 
@@ -19,7 +20,7 @@ in [runbooks/deploy](../runbooks/deploy.md). This doc doesn't repeat them.
 | | GitHub Actions | Azure DevOps |
 | --- | --- | --- |
 | Definition | `.github/workflows/*` | `azure-pipelines.yml` (the only pipeline file) |
-| Job | Build, lint, test, sign-off check, nightly e2e, weekly page index | Build and deploy to `m4d-test` or `msc4dnc` |
+| Job | Build, lint, test, sign-off check, nightly e2e, weekly page index, test-site error check | Build and deploy to `m4d-test` or `msc4dnc` |
 | Runs | Automatically on PRs and pushes to `main`; e2e nightly; page index weekly | Manually, with runtime parameters |
 | Touches Azure | Only the Page index workflow, through a keyless federated credential whose one role is writing the `pages` search index. No secrets, no service connections | Yes, through the `m4d-release` service connection |
 
@@ -35,6 +36,7 @@ GitHub check results or run any tests itself.
 | DCO | `dco.yml` | PR to `main`, manual | `ubuntu-latest` | Every commit in the PR has a `Signed-off-by:` trailer |
 | E2E | `e2e.yaml` | Nightly at 10:00 UTC, manual | `ubuntu-latest` | Playwright suite against `m4d.Sandbox` |
 | Page index | `page-index.yaml` | Mondays at 11:00 UTC, manual | `windows-latest` | Not a check: crawls the production origin and refreshes the `pages` search index |
+| Error check | `error-check.yaml` | Manual only | `windows-latest` | The pages on the `m4d-test` site map load without browser console errors |
 
 ### CI-SERVER
 
@@ -44,8 +46,8 @@ GitHub check results or run any tests itself.
   which appear when a CVE is published against an unchanged dependency, can't fail an unrelated
   PR at build time.
 - **Tests.** Runs every test project in `music4dance.sln` except `SelfCrawler`, which needs a
-  browser and the live site. (The Page index workflow runs one `SelfCrawler` test, the
-  indexer.) Results are written as `.trx` to `./TestResults` but aren't uploaded or published.
+  browser and a running site. (The Page index and Error check workflows each run specific
+  `SelfCrawler` tests.) Results are written as `.trx` to `./TestResults` but aren't uploaded or published.
 - Runs on Windows. The client is not built here; the server build doesn't need it.
 
 ### CI-CLIENT
@@ -128,6 +130,19 @@ the checks work is in [search/page-search](../search/page-search.md); running it
   days with no repository activity, and says so only by email. Re-enable it from the Actions
   tab.
 
+### Error check
+
+Runs `ErrorChecker.CheckTestSiteForErrors` headless against `https://m4d-test.azurewebsites.net`:
+it loads the site map and each content page linked from it, and fails if Chrome's console logs
+anything not in the checker's known-messages list. It reads the log two seconds after each page
+loads, so a slower failure is reported against the next page, or missed on the last one. The failed pages and their messages are in the test
+step's log. It needs no Azure access or secrets.
+
+Run it from the Actions tab (or `gh workflow run error-check.yaml`) after deploying to
+`m4d-test`; nothing starts it automatically, since deploys happen in Azure DevOps. The test site
+is on the F1 plan, so the first page can be slow while the app starts, and repeated runs count
+against the plan's daily CPU quota.
+
 ### Other automation (repository settings, no workflow file)
 
 These run as GitHub-managed dynamic workflows and have nothing in `.github/workflows/`:
@@ -199,7 +214,7 @@ Things worth knowing that aren't covered there:
 3. **Review and merge.** One approval, squash merge.
 4. **Post-merge.** CI-SERVER and CI-CLIENT run again on the push to `main`. E2E runs that night.
 5. **Test.** Run the Azure DevOps pipeline with `environment: test` to deploy to `m4d-test`, and
-   verify it there. A contributor who wants their PR on the test site asks in the PR; see
+   verify it there (the [Error check](#error-check) workflow covers console errors). A contributor who wants their PR on the test site asks in the PR; see
    [contributor-test-environments](../dev-testing/contributor-test-environments.md).
 6. **Production.** Run the pipeline again with `environment: production` on the same commit.
 7. **Rollback.** Re-run the pipeline on the last good commit. Details in

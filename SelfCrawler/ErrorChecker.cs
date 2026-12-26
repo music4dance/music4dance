@@ -6,6 +6,11 @@ namespace SelfCrawler;
 [TestClass]
 public class ErrorChecker : PageChecker, IDisposable
 {
+    private const string UserAgentTag = "m4d-error-checker";
+
+    // Time for requests a page starts after loading to finish and log any failure
+    private static readonly TimeSpan SettleTime = TimeSpan.FromSeconds(2);
+
     private readonly string[] _knownLogs =
     [
         @"Ads paused",
@@ -40,13 +45,22 @@ public class ErrorChecker : PageChecker, IDisposable
     [TestMethod]
     public void CheckTestSiteForErrors()
     {
-        Assert.IsTrue(CheckSite(new Crawler<bool>(_testUrl)));
+        Assert.IsTrue(CheckSite(StartTestCrawler()));
     }
 
     [TestMethod]
     public void CheckTestPageForErrors()
     {
-        Assert.IsTrue(CheckPage(new Crawler<bool>(_testUrl)));
+        Assert.IsTrue(CheckPage(StartTestCrawler()));
+    }
+
+    // M4D_CRAWL_HEADLESS applies here so the Error check workflow can run without a window
+    private Crawler<bool> StartTestCrawler()
+    {
+        // Assigned first, so Dispose closes Chrome if tagging fails
+        Crawler = new Crawler<bool>(_testUrl, CrawlerSettings.Headless);
+        Crawler.TagUserAgent(UserAgentTag);
+        return Crawler;
     }
 
     protected override bool CrawlPage(string relativePath, string root, IWebDriver driver)
@@ -55,9 +69,13 @@ public class ErrorChecker : PageChecker, IDisposable
         return CheckLogs(relativePath, driver);
     }
 
+    protected override bool CheckSiteMap(IWebDriver driver) => CheckLogs("/home/sitemap", driver);
+
     // TODO: Do we wnat to make LinkChecker also check logs?
     private bool CheckLogs(string relativePath, IWebDriver driver)
     {
+        // GetLog empties the log, so anything logged after this is charged to the next page
+        Thread.Sleep(SettleTime);
         var logs = driver.Manage().Logs;
         var logEntries = logs.GetLog(LogType.Browser).Where(l => !IsKnownLog(l.Message)).ToList();
 

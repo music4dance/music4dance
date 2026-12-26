@@ -13,7 +13,9 @@ Web app matching music to competitive/social ballroom dance styles based on mete
   - `SelfCrawler/` — manual-only web crawling tests. Never run them as part of a routine local
     test run or a CI check; run them only when explicitly asked. Some of them write to the live
     `pages` search index. (The weekly Page index workflow, `.github/workflows/page-index.yaml`,
-    runs the indexer against production on its own; nothing else should run them automatically.)
+    runs the indexer against production on its own; nothing else should run them automatically. The Error check workflow,
+    `.github/workflows/error-check.yaml`, is started by hand and runs the error checker against
+    `m4d-test`.)
 - **Frontend**: Vue 3 + TypeScript, Vite, Vitest, Bootstrap 5 + SCSS
 - **Package manager**: Yarn (not npm)
 

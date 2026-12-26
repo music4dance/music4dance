@@ -26,10 +26,10 @@ public static class DriverHelpers
 }
 
 /// <summary>
-/// The indexer's crawler settings from environment variables, so an unattended run (the
-/// page-index job) can point it elsewhere without a code change. Unset, they give the manual
-/// defaults: the local dev server in a visible Chrome window. Only the Indexer reads them; the
-/// link and error checkers crawl the root they're given, or localhost.
+/// Crawler settings from environment variables, so an unattended run can change them without a
+/// code change. Unset, they give the manual defaults: the local dev server in a visible Chrome
+/// window. The Indexer reads all of them; the error checker's test-site runs read only
+/// <see cref="Headless"/>. The link checker crawls the root it's given, or localhost.
 /// </summary>
 public static class CrawlerSettings
 {
@@ -96,12 +96,14 @@ public class Crawler<T> : IDisposable
         _driver.Dispose();
     }
 
-    public List<T> CrawlPages(Func<string, string, IWebDriver, T> crawl)
+    public List<T> CrawlPages(Func<string, string, IWebDriver, T> crawl,
+        Action<IWebDriver>? siteMapLoaded = null)
     {
         _driver.Navigate().GoToUrl($"{_root}/home/sitemap");
 
         var elements = _driver.FindElements(By.CssSelector("a.m4d-content"));
         Assert.IsNotNull(elements);
+        siteMapLoaded?.Invoke(_driver);
 
         var references = new List<string>();
 

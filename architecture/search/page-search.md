@@ -107,7 +107,8 @@ class, so it's run with `dotnet test`).
 | `SinglePage` | Crawl and upload one hard-coded URL (`/home/readinglist`); deletes nothing |
 
 The indexer is configured by environment variables. Unset, they give the manual defaults. The
-link and error checkers in `SelfCrawler` ignore them and crawl localhost or their test URL.
+link and error checkers in `SelfCrawler` crawl localhost or their test URL; only the error
+checker's test-site runs read one of them, `M4D_CRAWL_HEADLESS`.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
