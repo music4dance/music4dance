@@ -98,7 +98,7 @@ Every send is `sendBeacon` to `POST /api/usagelog/batch`, as `FormData` containi
 - `Id`
 - `UsageId`: the tracking GUID, indexed
 - `UserName`: indexed
-- `Date`
+- `Date`: the client's event time, indexed (`IX_UsageLog_Date`, since 2026-12-25)
 - `Page`: the path
 - `Query`: the query string
 - `Filter`: the serialized `SongFilter`, if any
@@ -120,18 +120,19 @@ Every send is `sendBeacon` to `POST /api/usagelog/batch`, as `FormData` containi
 | `UserLog(user)`, `IdLog(usageId)` | Raw rows by user or by tracking ID. Both columns are indexed, so these read only the matching rows and aren't windowed |
 
 **Windows.** Every page except `UserLog` and `IdLog` reads a date window: the last 7, 30 (the
-default), 90 or 365 days, or everything outside Production. There's no index on `Date`, so
-`UsageLogWindow.LowerIdBound` turns the window's start into an `Id`. `Id` is an identity column
-and rises with insert time, so a binary search over it (about 25 small seeks) finds the first row
-inserted around the start. Each probe takes the latest `Date` among 500 consecutive rows, because
-`Date` is the client's event time and rows may have waited days in a visitor's queue. Late rows
-arrive in runs (one visitor's queue, sent together, holds at most 100 events), so the probe is
-several runs long. The search starts 3 days before the window (`Slack`), and every query keeps its
-own `Date >= @from`, so the result is exact and only the window's clustered range is read.
-`DayLog` also bounds the top: `UsageLogWindow.UpperIdBound` finds the first probe holding a
-`Date` 3 days past the day's end. Every row after that probe was written later than that, since
-`LogBatch` never dates an event after it was written, so a day long past reads its own rows and
-not every later day's.
+default), 90 or 365 days, or everything outside Production. `UsageLogWindow.IdRange` turns the
+window into the smallest and largest `Id` of the rows dated in it, with one seek on
+`IX_UsageLog_Date` (which holds `Id` as its row locator, so it covers the query). Each query then
+adds `Id >= @lo` (and, for `DayLog`, `Id <= @hi`) to its own `Date` condition and reads only that
+clustered range. The range is exact, including rows that waited days in a visitor's queue and
+were written long after their `Date`.
+
+The seek carries an index hint, `WITH (INDEX(IX_UsageLog_Date))`, and it's needed. Without it SQL
+Server may answer `MIN(Id) WHERE Date >= @from` by reading the clustered index in `Id` order until
+a row matches, costed as though matching rows were spread evenly. They're all at the end, so
+that plan reads nearly the whole table: on a 300,000-row LocalDB copy it read 13,244 pages
+instead of 72. The two summary queries also carry `OPTION (RECOMPILE)`, because the best plan
+for a week (a seek on the Date index) is the wrong one for a year (the clustered range).
 
 **Limits.** Commands time out after 60 seconds. The two summary queries (`Index`, `Pages`) never
 run concurrently, and after one fails, they pause for 15 minutes; the page says so and offers
@@ -171,7 +172,24 @@ archive. Production keeps 13 months; the files keep everything. Planned in
   lifecycle rule deletes them. If another instance wrote the same name first, the run stops; the
   next run starts after that file. Two instances could still write overlapping ranges; loading
   skips the `Id`s it already has.
-- **Failures** are a `[UsageExport] Export failed` warning, retried at the next run. Each run logs
+- **Retention.** After each nightly run's export (not the run at startup, which can come at a
+  busy time), `TrimAsync` deletes rows dated more than `UsageLog:RetentionMonths` (13) months
+  ago. It only deletes rows that are in a file. `ExportedThrough` takes the files' ranges in
+  order from `Id` 1 and stops at the first gap. If there is one, it logs `[UsageExport] The files
+  skip Id N` and keeps every row past the gap until it's filled. It picks the oldest 500 rows at
+  a time from the Date index (hinted, as for the windows), so a late-sent row with an old `Date`
+  is found, and the newer rows are never scanned. Each row deleted costs a random page read in
+  `IX_UsageLog_UsageId`, which the S0 manages about 100 times a second
+  ([runbooks/usage-log-purge](../runbooks/usage-log-purge.md)). So it waits at least as long as
+  each batch took (and at least a second) before the next, and stops after 45 minutes; the next
+  night carries on. Each night logs `[UsageExport] Trimmed N rows dated before <date> in B
+  batch(es)`. The purge cut at a month boundary (the start of November 2025), so the first
+  nights catch up on most of a month of crawler-era rows, about 400,000 of November's 431,000.
+  At about 9 s a batch with its wait, a night deletes about 150,000, so that takes three or four
+  nights. After that, until about March 2027, it deletes the day 13 months back: 21,000 a night
+  through December, 41,000 through January (the archive's monthly counts), then a few hundred.
+- **Failures** are a `[UsageExport] Export or trim failed` warning, retried at the next run. A
+  failed export skips that night's trim. Each run logs
   `[UsageExport] Exported N rows in F file(s), through Id X` or `Nothing new past Id X`.
 - **Reading it:** `fetch_logs.py usage` downloads new files into `local/logs/usage/`, and the
   local Backup & Restore page's **Pull usage from production** loads them
@@ -180,11 +198,13 @@ archive. Production keeps 13 months; the files keep everything. Planned in
 | Key | Default | Notes |
 | --- | --- | --- |
 | `UsageLog:ExportContainer` | none | `https://m4dlogs.blob.core.windows.net/usage-logs`, `Production` label only. Unset, nothing is exported. Read at startup |
+| `UsageLog:RetentionMonths` | 13 | Production only (it takes effect only where the export runs). Rows older than this are deleted once exported; 0 keeps every row. Anything but a whole number keeps every row and prints `[UsageExport] WARNING: rows kept indefinitely, ...` at startup. Read at startup |
 | `UsageLog:PullContainer` | `https://m4dlogs.blob.core.windows.net/usage-logs` | Local only: where the pull lists and downloads |
 | `UsageLog:LocalFolder` | `local/logs/usage` beside `m4d/` | Local only: where the pull looks for files first, and downloads to |
 
 A bad `ExportContainer` turns the export off with `[UsageExport] WARNING: export disabled, ...`;
-when it's on, startup prints `[UsageExport] New usage rows copied nightly to ...`.
+when it's on, startup prints `[UsageExport] New usage rows copied nightly to ...; rows older
+than 13 months deleted once exported`.
 
 **One-time setup** (PowerShell, as an Owner of `m4d-Web`). The container already exists (the
 archive is in it). Only production sets the key, so the test site and local runs never write
@@ -218,25 +238,24 @@ derived from personal data. Rows for signed-in users do carry `UserName`.
   `UsageLogApiControllerTests_Clean.cs`, which looks like a near-duplicate worth consolidating):
   validation, enqueueing, authentication detection, the bot check, and that rows take the user
   and user agent from the request.
-- `m4d.Tests/Utilities/UsageLogWindowTests.cs` (the `Id` binary search, including late-sent rows)
+- `m4d.Tests/Utilities/UsageLogWindowTests.cs` (`IdRange`, including late-sent rows; it runs on
+  the in-memory provider, so not the hinted SQL, which was checked by hand on LocalDB) and
+  `m4d.Tests/Services/UsageLogExportTests.cs` (the export, the trim and `ExportedThrough`, and
+  the local pull),
   and `m4d.Tests/Utilities/BotUserAgentsTests.cs`. These use the `DanceMusicTester`
   integration pattern from [testing-patterns](../dev-testing/testing-patterns.md).
 
 ## Known issues
 
 - **No rate limiting on `/api/usagelog/batch`.** Today the background queue is the only throttle.
-- **No ongoing retention yet.** Rows older than 13 months were archived and deleted once
-  (2026-12-25, [runbooks/usage-log-purge](../runbooks/usage-log-purge.md)), but nothing deletes
-  newer rows as they age. That's step 5 of
-  [plans/usage-log-scaling](../plans/usage-log-scaling.md), in the export service. An earlier
-  version of this doc claimed 90-day retention and a `usageTrackingOptOut` switch; neither exists.
+- **No user opt-out.** An earlier version of this doc claimed a `usageTrackingOptOut` switch; it
+  doesn't exist.
 - **`m4d/APIControllers/UsageLogApiController.cs` is an empty file.**
 
 ## Future improvements
 
-- **Fix the known issues above:** add per-IP or per-`usageId` limits, add a retention job, and
-  delete the empty file. The limits and the retention job are planned in
-  [plans/usage-log-scaling](../plans/usage-log-scaling.md).
+- **Fix the known issues above:** add per-IP or per-`usageId` limits, and delete the empty file.
+  The limits are planned in [plans/usage-log-scaling](../plans/usage-log-scaling.md).
 - **A user opt-out**, if it's ever wanted. Add it to the composable, and make it honor Do Not Track
   or Global Privacy Control.
 - **Playwright coverage** of the Navigation API and unload behavior.
@@ -261,6 +280,8 @@ derived from personal data. Rows for signed-in users do carry `UserName`.
   months were deleted from production (3.9 to 1.95 GB).
 - 2026-12-26: `UsageLogExportService` (nightly export to `usage-logs/daily/`), **Pull usage from
   production** and **Keep Ids** on the local Backup & Restore page, and `fetch_logs.py usage`.
+- 2026-12-26: 13-month retention in the nightly export (`UsageLog:RetentionMonths`), and the
+  admin pages' windows found by a seek on `IX_UsageLog_Date` instead of the `Id` binary search.
 - 2026-09-14: **Root cause of those 400s.** Persisted Warning logs showed 20 of 24 failures were
   "required antiforgery cookie ... is not present" with the form token present. The token itself
   was fine; the cookie was missing. The mechanism:

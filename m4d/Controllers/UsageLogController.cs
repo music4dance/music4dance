@@ -66,7 +66,8 @@ public class PageUsageModel
 }
 
 // Internal usage reporting only: admin-only. Every query reads a date window of the table (an Id
-// range found by UsageLogWindow), never all of it, except "all" outside Production.
+// range found from the Date index by UsageLogWindow), never all of it, except "all" outside
+// Production.
 [Authorize(Roles = DanceMusicCoreService.SiteAdminRole)]
 public class UsageLogController : DanceMusicController
 {
@@ -126,7 +127,7 @@ public class UsageLogController : DanceMusicController
             return ("WHERE 1=1", []);
         }
 
-        var lo = await UsageLogWindow.LowerIdBound(Context.UsageLog, from.Value);
+        var lo = await WindowStart(from.Value);
         return ($"WHERE {prefix}[Id] >= @lo AND {prefix}[Date] >= @from",
             [new SqlParameter("@lo", lo), new SqlParameter("@from", from.Value)]);
     }
@@ -140,10 +141,14 @@ public class UsageLogController : DanceMusicController
             return log;
         }
 
-        var lo = await UsageLogWindow.LowerIdBound(log, from.Value);
+        var lo = await WindowStart(from.Value);
         var start = from.Value;
         return log.Where(l => l.Id >= lo && l.Date >= start);
     }
+
+    // The first Id in the window, or past every Id when it's empty.
+    private async Task<long> WindowStart(DateTimeOffset from) =>
+        (await UsageLogWindow.IdRange(Context, from))?.Lo ?? long.MaxValue;
 
     /// <summary>
     /// Runs a summary query unless one is already running or one failed within the cooldown, in
@@ -208,6 +213,7 @@ public class UsageLogController : DanceMusicController
                 GROUP BY [UsageId]
                 HAVING COUNT(*) > 5
                 ORDER BY Hits DESC
+                OPTION (RECOMPILE)
                 """;
             return await Context.Database.SqlQueryRaw<UsageSummary>(sql, parameters).ToListAsync();
         });
@@ -232,14 +238,13 @@ public class UsageLogController : DanceMusicController
         var dayEnd = dayStart.AddDays(1);
         // Both ends: without the upper bound, a day long past is found by reading down through
         // every later day's rows.
-        var lo = await UsageLogWindow.LowerIdBound(Context.UsageLog, dayStart);
-        var hi = await UsageLogWindow.UpperIdBound(Context.UsageLog, dayEnd);
+        var (lo, hi) = await UsageLogWindow.IdRange(Context, dayStart, dayEnd) ?? (1, 0);
 
         ViewData["day"] = day;
         ViewData["dayStart"] = dayStart;
 
         return View(await Context.UsageLog
-            .Where(l => l.Id >= lo && l.Id < hi && l.Date >= dayStart && l.Date < dayEnd)
+            .Where(l => l.Id >= lo && l.Id <= hi && l.Date >= dayStart && l.Date < dayEnd)
             .OrderByDescending(l => l.Id)
             .Take(5000)
             .ToListAsync());
@@ -343,7 +348,9 @@ public class UsageLogController : DanceMusicController
             };
 
             // SqlQueryRaw because the SQL is built from constants (not user input); the window
-            // values are parameters.
+            // values are parameters. RECOMPILE, here and in Index, because the best plan depends
+            // on the window: a seek on the Date index for a week, a range of the clustered index
+            // for a year. A cached plan for one would be reused for the other.
             var sql = $"""
                 SELECT
                     {pageExpression} as Page,
@@ -356,6 +363,7 @@ public class UsageLogController : DanceMusicController
                 GROUP BY {pageExpression}
                 HAVING COUNT(*) >= {minHits}
                 ORDER BY Hits DESC
+                OPTION (RECOMPILE)
                 """;
             return await Context.Database.SqlQueryRaw<PageSummary>(sql, parameters).ToListAsync();
         });

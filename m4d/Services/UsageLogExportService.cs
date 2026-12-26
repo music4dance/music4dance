@@ -8,6 +8,7 @@ using m4d.Utilities;
 
 using m4dModels;
 
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace m4d.Services;
@@ -86,6 +87,9 @@ public sealed class BlobUsageLogFileStore(BlobContainerClient container) : IUsag
 /// files (each reading a different MAX(Id)); the local pull skips the Ids it already has.</item>
 /// <item>Nothing a run throws escapes: a failure is a warning, retried at the next run. An
 /// exception out of a BackgroundService stops the host by default.</item>
+/// <item>After a nightly run's export succeeds, <see cref="TrimAsync"/> deletes the rows older than
+/// <see cref="RetentionMonths"/>, but only those the files cover: <see cref="ExportedThrough"/>.
+/// Not after the run at startup, which can be at a busy time.</item>
 /// </list>
 /// See architecture/observability/usage-tracking.md (Export to blob storage).
 /// </summary>
@@ -102,15 +106,35 @@ public class UsageLogExportService(
     public int ChunkRows { get; init; } = 5000;
     public int FileRows { get; init; } = 100_000;
 
+    /// <summary>How long rows stay in the table, in months; 0 keeps them all (UsageLog:RetentionMonths).</summary>
+    public int RetentionMonths { get; init; }
+
+    /// <summary>
+    /// Rows per DELETE. Each deleted row costs a random page read in IX_UsageLog_UsageId, and the
+    /// S0 manages about 100 of those a second (architecture/runbooks/usage-log-purge.md), so a
+    /// batch takes a few seconds at most.
+    /// </summary>
+    public int DeleteRows { get; init; } = 500;
+
+    /// <summary>
+    /// The least wait between DELETEs. Each wait is at least as long as the batch before it took,
+    /// so the deletes have the database's IO at most half the time.
+    /// </summary>
+    public TimeSpan DeletePause { get; init; } = TimeSpan.FromSeconds(1);
+
+    /// <summary>How long a run deletes for, at most; the next run carries on.</summary>
+    public TimeSpan DeleteBudget { get; init; } = TimeSpan.FromMinutes(45);
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         try
         {
             await Task.Delay(FirstDelay, timeProvider, stoppingToken);
+            await TryExportAsync(trim: false, stoppingToken);
             while (true)
             {
-                await TryExportAsync(stoppingToken);
                 await Task.Delay(UntilNextRun(timeProvider.GetUtcNow()), timeProvider, stoppingToken);
+                await TryExportAsync(trim: true, stoppingToken);
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -126,17 +150,26 @@ public class UsageLogExportService(
         return (next > now ? next : next.AddDays(1)) - now;
     }
 
-    /// <summary><see cref="ExportAsync"/> on a scope of its own, with any failure other than shutdown logged.</summary>
-    public async Task TryExportAsync(CancellationToken stoppingToken)
+    /// <summary>
+    /// <see cref="ExportAsync"/>, then <see cref="TrimAsync"/> if <paramref name="trim"/>, on a
+    /// scope of its own, with any failure other than shutdown logged. A failed export skips the
+    /// trim.
+    /// </summary>
+    public async Task TryExportAsync(bool trim, CancellationToken stoppingToken)
     {
         try
         {
             using var scope = scopeFactory.CreateScope();
-            _ = await ExportAsync(scope.ServiceProvider.GetRequiredService<DanceMusicContext>(), stoppingToken);
+            var context = scope.ServiceProvider.GetRequiredService<DanceMusicContext>();
+            _ = await ExportAsync(context, stoppingToken);
+            if (trim)
+            {
+                _ = await TrimAsync(context, stoppingToken);
+            }
         }
         catch (Exception e) when (!stoppingToken.IsCancellationRequested)
         {
-            logger.LogWarning(e, "[UsageExport] Export failed; retrying at the next run");
+            logger.LogWarning(e, "[UsageExport] Export or trim failed; retrying at the next run");
         }
     }
 
@@ -184,6 +217,111 @@ public class UsageLogExportService(
         logger.LogInformation("[UsageExport] Exported {Rows} rows in {Files} file(s), through Id {Last}",
             total, files, after);
         return total;
+    }
+
+    /// <summary>
+    /// The highest Id such that every Id from 1 to it is in a stored file: the files' ranges,
+    /// archive and daily, taken in order until the first gap. Overlapping ranges (two instances'
+    /// files) are fine.
+    /// </summary>
+    public static long ExportedThrough(IEnumerable<string> names)
+    {
+        var through = 0L;
+        foreach (var file in names.Select(UsageLogFileName.Parse).Where(f => f != null).OrderBy(f => f.FirstId))
+        {
+            if (file.FirstId > through + 1)
+            {
+                break;
+            }
+            through = Math.Max(through, file.LastId);
+        }
+        return through;
+    }
+
+    /// <summary>
+    /// Deletes the rows dated more than <see cref="RetentionMonths"/> ago whose Ids are in the
+    /// stored files (<see cref="ExportedThrough"/>), oldest first, <see cref="DeleteRows"/> at a
+    /// time, for up to <see cref="DeleteBudget"/>. Returns the number deleted.
+    /// </summary>
+    public async Task<long> TrimAsync(DanceMusicContext context, CancellationToken cancellationToken)
+    {
+        if (RetentionMonths <= 0)
+        {
+            return 0;
+        }
+
+        var names = await store.ListAsync(cancellationToken);
+        var through = ExportedThrough(names);
+        var watermark = names.Select(UsageLogFileName.Parse).Where(f => f != null)
+            .Select(f => f.LastId).DefaultIfEmpty(0).Max();
+        if (through < watermark)
+        {
+            logger.LogWarning(
+                "[UsageExport] The files skip Id {Gap} (the highest is {Watermark}): rows past Id {Through} are kept until it's filled",
+                through + 1, watermark, through);
+        }
+
+        var cutoff = timeProvider.GetUtcNow().AddMonths(-RetentionMonths);
+        var started = timeProvider.GetTimestamp();
+        long total = 0;
+        var batches = 0;
+        while (true)
+        {
+            var batchStarted = timeProvider.GetTimestamp();
+            var deleted = await DeleteOldestAsync(context, through, cutoff, cancellationToken);
+            total += deleted;
+            batches++;
+            if (deleted < DeleteRows)
+            {
+                break;
+            }
+            if (timeProvider.GetElapsedTime(started) >= DeleteBudget)
+            {
+                logger.LogInformation("[UsageExport] Trim stopped after {Budget}; the next run carries on", DeleteBudget);
+                break;
+            }
+            var took = timeProvider.GetElapsedTime(batchStarted);
+            await Task.Delay(took > DeletePause ? took : DeletePause, timeProvider, cancellationToken);
+        }
+        logger.LogInformation(
+            "[UsageExport] Trimmed {Rows} rows dated before {Cutoff:yyyy-MM-dd} in {Batches} batch(es), in {Elapsed}",
+            total, cutoff, batches, timeProvider.GetElapsedTime(started));
+        return total;
+    }
+
+    private const string DeleteOldestSql =
+        "DELETE u FROM dbo.UsageLog AS u " +
+        "JOIN (SELECT TOP (@rows) [Id] FROM dbo.UsageLog WITH (INDEX(" + UsageLogWindow.DateIndex + ")) " +
+        "WHERE [Date] < @cutoff AND [Id] <= @through ORDER BY [Date]) AS old ON old.[Id] = u.[Id]";
+
+    /// <summary>
+    /// Deletes up to <see cref="DeleteRows"/> of the oldest rows dated before
+    /// <paramref name="cutoff"/> with Ids at most <paramref name="through"/>, and returns how many.
+    /// </summary>
+    private async Task<int> DeleteOldestAsync(DanceMusicContext context, long through, DateTimeOffset cutoff,
+        CancellationToken cancellationToken)
+    {
+        if (context.Database.IsSqlServer())
+        {
+            // The rows are picked from the Date index, oldest first, so a client that sent a
+            // long-held queue late doesn't send the search through the rest of the table. The
+            // hint keeps it there: SQL Server may otherwise scan the clustered index for the first
+            // matches, assuming they're spread evenly (see UsageLogWindow.IdRange).
+            return await context.Database.ExecuteSqlRawAsync(DeleteOldestSql,
+                [new SqlParameter("@rows", DeleteRows), new SqlParameter("@cutoff", cutoff),
+                    new SqlParameter("@through", through)],
+                cancellationToken);
+        }
+
+        // Other providers (the tests' in-memory database) have no raw SQL.
+        var old = await context.UsageLog
+            .Where(u => u.Date < cutoff && u.Id <= through)
+            .OrderBy(u => u.Date)
+            .Take(DeleteRows)
+            .ToListAsync(cancellationToken);
+        context.UsageLog.RemoveRange(old);
+        _ = await context.SaveChangesAsync(cancellationToken);
+        return old.Count;
     }
 
     /// <summary>

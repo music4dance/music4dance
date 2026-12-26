@@ -195,8 +195,8 @@ public class UsageLogController(
     private static readonly long MinTimestamp = DateTimeOffset.MinValue.ToUnixTimeMilliseconds();
     private static readonly long MaxTimestamp = DateTimeOffset.MaxValue.ToUnixTimeMilliseconds();
 
-    // A client whose clock runs fast would date an event in the future. The admin pages' DayLog
-    // relies on no row being dated after it was written (UsageLogWindow.UpperIdBound).
+    // A client whose clock runs fast would date an event in the future, where the admin pages'
+    // windows (which end now) never show it.
     private static DateTime NotAfterNow(DateTimeOffset timestamp)
     {
         var now = DateTimeOffset.UtcNow;
