@@ -2,7 +2,7 @@
 
 **Type:** Runbook
 **Status:** Current
-**Last verified:** 2026-12-22
+**Last verified:** 2026-12-26
 
 ## When to use
 
@@ -22,66 +22,107 @@ crawler patterns. How the data is recorded, and what the pages show, is in
 ## Saving and loading usage data
 
 Usage analysis is normally run locally against a copy of the production `UsageLog` table. The
-round trip is: export the table from production to a TSV file, then load that file into the local
-database through the admin page.
+production app exports new rows to blob storage every night, and **Pull usage from production**
+on the local Backup & Restore page loads whatever the local table doesn't have yet.
 
-### Saving (export from production)
+### Saving (the export from production)
 
-There is no export endpoint in the app; the export is done directly against the production
-database.
+Nothing to do by hand. `UsageLogExportService` writes new rows every night (10:00 UTC, and 10
+minutes after the app starts) to container `usage-logs` in `m4dlogs`, as
+`daily/usage-<yyyy-MM-dd>-<firstId>-<lastId>.tsv.gz`. Rows before the export started are in
+`archive/usage-<yyyy-MM>-<firstId>-<lastId>.tsv.gz`, one file per month, written once by
+[usage-log-archive](usage-log-archive.md). Both are kept indefinitely. How the export works, its
+settings and its one-time setup are in
+[usage-tracking § Export to blob storage](../observability/usage-tracking.md#export-to-blob-storage).
 
-> **TODO:** document the export procedure (tool, query and output settings).
->
-> Until then, `scripts/usage-log-export.cs` writes this format, gzip-compressed, one file per
-> month (see [usage-log-archive](usage-log-archive.md)). Unzip a file before loading it.
+To have the files on disk (the Mac mini's daily job does this every morning):
 
-Whatever tool is used, the output must match the file format below.
+```powershell
+python -I .claude/skills/analyze-logs/fetch_logs.py usage    # --daily-only skips the 320 MB archive
+```
+
+They go to `local/logs/usage/archive/` and `local/logs/usage/daily/`. Only files that aren't
+already there are downloaded; the files never change.
 
 ### File format
 
-- Tab-separated, UTF-8, one row per `UsageLog` record
+- Gzip-compressed, tab-separated, UTF-8 without a byte order mark, LF line ends, one row per
+  `UsageLog` record
 - First row is a header whose column names match the `UsageLog` properties
   ([UsageLog.cs](../../m4dModels/UsageLog.cs)): `Id`, `UsageId`, `UserName`, `Date`, `Page`,
   `Query`, `Filter`, `Referrer`, `UserAgent`
-- `Id` values in the file are ignored — the loader resets each to 0 so the local table assigns
-  fresh identity values
-- Read by [UsageLogTsv.cs](../../m4d/Utilities/UsageLogTsv.cs) (CsvHelper, tab separator,
-  `CsvMode.NoEscape`) — fields are **not** quoted or escaped, so a tab or newline inside a value
-  will break the row. Columns are matched by header name, so order doesn't matter and extra
-  columns are ignored; a missing column or an unparseable `Id`/`Date` fails the load. Covered by
-  `m4d.Tests/Utilities/UsageLogTsvTests.cs`
+- `Id` is production's. Each file holds the rows with Ids from the first to the last in its
+  name, in order (with the gaps an identity column has). The files' ranges touch end to end
+  (each starts one past the previous file's last `Id`), so a gap between two files means a file
+  is missing. `Date` is round-trip format
+  (`2026-12-26T01:02:03.1234567-08:00`); a null is an empty field.
+- Written by `UsageLogTsv.Write` and `scripts/usage-log-export.cs` (the same format), read by
+  [UsageLogTsv.cs](../../m4d/Utilities/UsageLogTsv.cs) (CsvHelper, tab separator,
+  `CsvMode.NoEscape`). Fields are **not** quoted or escaped, so the writers turn tabs, carriage
+  returns and newlines inside a value into spaces. Columns are matched by header name, so order
+  doesn't matter and extra columns are ignored; a missing column or an unparseable `Id`/`Date`
+  fails the load. Covered by `m4d.Tests/Utilities/UsageLogTsvTests.cs`
 
 ### Loading (import into a local database)
 
-Both loaders live on the admin **Backup & Restore** page
-([Backups.cshtml](../../m4d/Views/Admin/Backups.cshtml), "Load usage data" section),
-require the `siteAdmin` role, and are hidden when the environment is Production. Both insert in
-batches (default 5,000, allowed range 100–50,000), clearing the EF change tracker between batches
-to keep memory flat. Progress shows in the admin task monitor.
+The loaders live on the admin **Backup & Restore** page (`/Admin/Backups`, "Load usage data"),
+require the `siteAdmin` role, and are hidden when the environment is Production. Progress shows
+in the admin task monitor.
 
-| Option                 | Action                                  | Use when                                       | Existing rows        |
-| ---------------------- | --------------------------------------- | ---------------------------------------------- | -------------------- |
-| **Load (Incremental)** | `Admin/LoadUsage` (browser file upload) | Small files, appending a newer slice           | Kept (appended)      |
-| **Load from AppData**  | `Admin/LoadUsageFromAppData`            | Full reloads; files too large to upload (>2GB) | Truncated by default |
+| Option | Action | Use when | Ids | Existing rows |
+| --- | --- | --- | --- | --- |
+| **Pull usage from production** | `Admin/Backups/PullUsage` | Normally: brings the local table up to date | Production's | Kept; only rows above the highest production `Id` loaded are added |
+| **Load (incremental)** | `Admin/Backups/LoadUsage` (browser file upload) | One file, by hand | New, or production's with **Keep Ids** | Kept (appended) |
+| **Load from AppData** | `Admin/Backups/LoadUsageFromAppData` | Files too large to upload (>2 GB) | New, or production's with **Keep Ids** | Truncated by default |
+
+**Pull usage from production:**
+
+1. Sign in with `az login` as an account with **Storage Blob Data Reader** (or Contributor) on
+   `m4dlogs`. The pull uses that sign-in (or Visual Studio's or VS Code's), not the app's
+   service principal.
+2. On `/Admin/Backups`, click **Pull usage from production**. The first time, if the local table
+   was loaded by the older loaders (new Ids), or has rows the local site wrote before this pull
+   existed, check **Truncate the table first**: otherwise its highest `Id` means nothing.
+3. It lists the files in `local/logs/usage/` and in the container, reads the ones with rows
+   above the local `MAX(Id)` in Id order, downloads into `local/logs/usage/` any that aren't on
+   disk, and bulk-inserts the new rows (`SqlBulkCopy` with `KeepIdentity`). The task monitor
+   ends with the row count and the Id range. If the container can't be listed (signed out, no
+   network), it loads the files on disk and says so.
+   - If no file has the Ids after the last one loaded (say only `daily/` is on disk and the
+     container can't be listed), it stops there and names the missing Ids rather than load past
+     them: the next pull starts after the highest `Id` loaded, so skipped Ids would never come in.
+   - Rows the local site writes itself (`UsageLogging` is on in Development) get Ids from
+     1,000,000,000,000 up: each pull, and each **Keep Ids** load, moves the table's identity there
+     first. So they never take an `Id` a later pull needs, and the pull starts after the highest
+     `Id` below that.
+4. The first full pull is about 5.4 million rows (the whole archive) and takes a while. After
+   that, a pull adds a few hundred rows a day.
+
+`UsageLog:LocalFolder` and `UsageLog:PullContainer` override the folder (default
+`local/logs/usage` beside `m4d/`) and the container URL.
 
 **Load from AppData steps:**
 
-1. Copy the TSV into the app's `AppData` folder (created at startup): `m4d/wwwroot/AppData/`
-   locally, or `/home/data/m4d/AppData/` on an App Service (see
+1. Copy the file (`.tsv`, or `.tsv.gz`) into the app's `AppData` folder (created at startup):
+   `m4d/wwwroot/AppData/` locally, or `/home/data/m4d/AppData/` on an App Service (see
    [transfer-files-to-app-service](transfer-files-to-app-service.md)). The default file name is
    `usage.tsv`; any plain file name in that folder is accepted.
-2. On the Backup & Restore page (`/Admin/Backups`), set the file name and batch size, and leave **Truncate table first**
-   checked for a full reload (it runs `TRUNCATE TABLE UsageLog`).
+2. Set the file name and batch size. Leave **Truncate the table first** checked for a full
+   reload (it runs `TRUNCATE TABLE UsageLog`). Check **Keep Ids** for an export file.
 3. Submit and watch the task monitor for the final record count.
-4. Open the Usage Log pages. Nothing is cached, so they show the new data right away. Pick the
-   **All** window to see rows older than a year.
+
+Then open the Usage Log pages. Nothing is cached, so they show the new data right away. Pick the
+**All** window to see rows older than a year.
 
 **Caveats:**
 
 - Locally, `dotnet clean` runs `m4d`'s `clean-client` target, which deletes all of `wwwroot`,
-  including `wwwroot/AppData`. Re-copy the file after a clean.
-- The incremental loader does not de-duplicate. Loading a file that overlaps existing rows
-  produces duplicates; use a full truncate-and-load instead when in doubt.
+  including `wwwroot/AppData`. Re-copy the file after a clean. (`local/logs/usage` isn't touched.)
+- Without **Keep Ids**, the loaders don't de-duplicate: loading a file that overlaps existing
+  rows produces duplicates. With it (and in the pull), rows at or below the table's highest
+  production `Id` are skipped, so a rerun adds nothing.
+- Don't mix the two on one table: a row loaded with a new Id can sit above production's Ids and
+  hide them from the next pull. Truncate and pull again if that happens.
 - For a large local table, add the [local performance indexes](#local-performance-indexes) after
   loading, not before — inserts are much faster without them.
 

@@ -63,6 +63,9 @@ python -I .claude/skills/analyze-logs/fetch_logs.py requests --hours 48
 python -I .claude/skills/analyze-logs/fetch_logs.py app-log --days 7      # older app log days
 ```
 
+(`fetch_logs.py usage` fetches the UsageLog export files into `local/logs/usage/`; this skill
+doesn't use them. See architecture/runbooks/analyze-usage-logs.md.)
+
 `/home` only keeps 7 day files of the app log. `app-log` fills in older days (up to 30) from
 the hourly copy in container `app-diagnostic-logs`, into the same `msc4dnc/LogFiles/Application/`
 folder, once `AppLog:UploadContainer` is set in production.

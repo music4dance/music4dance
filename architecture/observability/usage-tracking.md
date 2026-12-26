@@ -2,11 +2,13 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-12-22
+**Last verified:** 2026-12-26
 **Code:** `m4d/ClientApp/src/composables/useUsageTracking.ts`, `m4d/ClientApp/src/config/usageTracking.ts`,
 `m4d/APIControllers/UsageLogController.cs`, `m4d/Controllers/DMController.cs` (`OnActionExecutionAsync`),
 `m4d/Controllers/UsageLogController.cs` (admin analysis), `m4d/Utilities/UsageLogWindow.cs`,
-`m4d/Utilities/BotUserAgents.cs`, `m4dModels/UsageLog.cs`, `m4d/Views/Shared/_head.cshtml`
+`m4d/Utilities/BotUserAgents.cs`, `m4dModels/UsageLog.cs`, `m4d/Views/Shared/_head.cshtml`,
+`m4d/Services/UsageLogExportService.cs`, `m4d/Configuration/UsageLogExportSetup.cs`, `m4d/Services/UsageLogPull.cs`,
+`m4d/Utilities/UsageLogTsv.cs`
 
 music4dance records one `UsageLog` row per page view. The data feeds the admin usage-analysis
 pages and the per-user `LastActive` / `HitCount` values, which the engagement system uses (see
@@ -141,6 +143,67 @@ apply at write time. Rows written since that check went in hold no known bots; t
 rows. How to read the results, and the indexes worth adding locally, are in
 [runbooks/analyze-usage-logs](../runbooks/analyze-usage-logs.md).
 
+## Export to blob storage
+
+New rows are copied to blob storage every night, for local analysis and as the permanent
+archive. Production keeps 13 months; the files keep everything. Planned in
+[plans/usage-log-scaling](../plans/usage-log-scaling.md) (B2, step 4).
+
+- **What:** `UsageLogExportService`, a hosted service registered only when
+  `UsageLog:ExportContainer` is set. It runs 10 minutes after the app starts and then every day
+  at 10:00 UTC.
+- **Where:** container `usage-logs` in `m4dlogs`, as
+  `daily/usage-<yyyy-MM-dd>-<firstId>-<lastId>.tsv.gz` (the run's UTC date). `firstId` is one
+  past the previous file's `lastId`, not the first row's `Id`, so the files' ranges touch end to
+  end even across an identity jump, as the archive's do: a gap between them is a missing file,
+  and the local pull stops there. The one-time
+  backfill of everything through `Id` 5,384,553 is in `archive/`, one file per month
+  ([runbooks/usage-log-archive](../runbooks/usage-log-archive.md)). The format is in
+  [runbooks/analyze-usage-logs § File format](../runbooks/analyze-usage-logs.md#file-format).
+- **No state.** The watermark is the highest last `Id` in the container's file names, `archive/`
+  included, so a missed or failed night is caught up by the next run. It reads `MAX(Id)`, waits
+  a minute (so an insert that already took an `Id` below it has committed), then reads the rows
+  above the watermark by clustered range, 5,000 at a time: a run reads only the new rows. A file
+  holds at most 100,000 rows. Each chunk is written into the gzip stream as it's read, so a run
+  holds one chunk's rows and the compressed file (a few MB) in memory, not the whole file's rows:
+  the B1 plan is short of memory.
+- **Never replaces a file** (the upload is conditioned on the name not existing), and no
+  lifecycle rule deletes them. If another instance wrote the same name first, the run stops; the
+  next run starts after that file. Two instances could still write overlapping ranges; loading
+  skips the `Id`s it already has.
+- **Failures** are a `[UsageExport] Export failed` warning, retried at the next run. Each run logs
+  `[UsageExport] Exported N rows in F file(s), through Id X` or `Nothing new past Id X`.
+- **Reading it:** `fetch_logs.py usage` downloads new files into `local/logs/usage/`, and the
+  local Backup & Restore page's **Pull usage from production** loads them
+  ([runbooks/analyze-usage-logs](../runbooks/analyze-usage-logs.md#saving-and-loading-usage-data)).
+
+| Key | Default | Notes |
+| --- | --- | --- |
+| `UsageLog:ExportContainer` | none | `https://m4dlogs.blob.core.windows.net/usage-logs`, `Production` label only. Unset, nothing is exported. Read at startup |
+| `UsageLog:PullContainer` | `https://m4dlogs.blob.core.windows.net/usage-logs` | Local only: where the pull lists and downloads |
+| `UsageLog:LocalFolder` | `local/logs/usage` beside `m4d/` | Local only: where the pull looks for files first, and downloads to |
+
+A bad `ExportContainer` turns the export off with `[UsageExport] WARNING: export disabled, ...`;
+when it's on, startup prints `[UsageExport] New usage rows copied nightly to ...`.
+
+**One-time setup** (PowerShell, as an Owner of `m4d-Web`). The container already exists (the
+archive is in it). Only production sets the key, so the test site and local runs never write
+to the archive. It takes effect at the next restart or deploy:
+
+```powershell
+$app = az webapp identity show -n msc4dnc -g m4d-Web --query principalId -o tsv
+$account = az storage account show -n m4dlogs -g m4d-Web --query id -o tsv
+az role assignment create --assignee-object-id $app --assignee-principal-type ServicePrincipal `
+  --role "Storage Blob Data Contributor" `
+  --scope "$account/blobServices/default/containers/usage-logs"
+az appconfig kv set -n music4dance --label Production --key UsageLog:ExportContainer `
+  --value https://m4dlogs.blob.core.windows.net/usage-logs --yes
+```
+
+After the restart, the app log shows the first run's `[UsageExport]` line about 10 minutes
+later, and `az storage blob list --account-name m4dlogs -c usage-logs --prefix daily/
+--auth-mode login -o table` lists the file.
+
 ## Privacy
 
 `usageId` is a random GUID in `localStorage` (client path) or a cookie (server path). It isn't
@@ -162,15 +225,18 @@ derived from personal data. Rows for signed-in users do carry `UserName`.
 ## Known issues
 
 - **No rate limiting on `/api/usagelog/batch`.** Today the background queue is the only throttle.
-- **No retention or cleanup.** Rows accumulate indefinitely. An earlier version of this doc claimed
-  90-day retention and a `usageTrackingOptOut` switch; neither exists.
+- **No ongoing retention yet.** Rows older than 13 months were archived and deleted once
+  (2026-12-25, [runbooks/usage-log-purge](../runbooks/usage-log-purge.md)), but nothing deletes
+  newer rows as they age. That's step 5 of
+  [plans/usage-log-scaling](../plans/usage-log-scaling.md), in the export service. An earlier
+  version of this doc claimed 90-day retention and a `usageTrackingOptOut` switch; neither exists.
 - **`m4d/APIControllers/UsageLogApiController.cs` is an empty file.**
 
 ## Future improvements
 
 - **Fix the known issues above:** add per-IP or per-`usageId` limits, add a retention job, and
-  delete the empty file. The limits, the retention job and a nightly export are planned in
-  plans/usage-log-scaling (PR #505).
+  delete the empty file. The limits and the retention job are planned in
+  [plans/usage-log-scaling](../plans/usage-log-scaling.md).
 - **A user opt-out**, if it's ever wanted. Add it to the composable, and make it honor Do Not Track
   or Global Privacy Control.
 - **Playwright coverage** of the Navigation API and unload behavior.
@@ -191,6 +257,10 @@ derived from personal data. Rows for signed-in users do carry `UserName`.
   the request's `User-Agent` and stores that header and the signed-in user instead of the
   client's claims, and dates no event in the future. `BotUserAgents`, built on `SpiderManager`'s crawler
   list, replaces the admin pages' own pattern list. The unload send no longer stops after a `replaceState`.
+- 2026-12-25: The whole table was archived to `usage-logs/archive/`, and rows older than 13
+  months were deleted from production (3.9 to 1.95 GB).
+- 2026-12-26: `UsageLogExportService` (nightly export to `usage-logs/daily/`), **Pull usage from
+  production** and **Keep Ids** on the local Backup & Restore page, and `fetch_logs.py usage`.
 - 2026-09-14: **Root cause of those 400s.** Persisted Warning logs showed 20 of 24 failures were
   "required antiforgery cookie ... is not present" with the form token present. The token itself
   was fine; the cookie was missing. The mechanism:

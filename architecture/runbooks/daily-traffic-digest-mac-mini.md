@@ -23,6 +23,7 @@ for them. Design and thresholds: [site-monitoring-and-alerting § 3](../plans/si
 | Path | What |
 | --- | --- |
 | `local/logs/requests/`, `local/logs/http/`, `local/logs/msc4dnc/LogFiles/Application/` | Downloaded logs (gitignored; kept by `fetch_logs.py`) |
+| `local/logs/usage/archive/`, `local/logs/usage/daily/` | The UsageLog export files (`fetch_logs.py usage`; new files only, kept indefinitely). The first run downloads the 320 MB archive. A failed fetch is noted in the digest, not a failed job |
 | `local/logs/reports/traffic-<date>.md` | The full daily report (the analyzer's Markdown) |
 | `local/logs/reports/traffic-<date>.json` | The counts the digest compares (no IPs, no query strings) |
 | `local/logs/reports/digest-<date>.txt` | The email as it was built, whether or not it was sent |

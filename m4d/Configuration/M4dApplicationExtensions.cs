@@ -187,6 +187,10 @@ public static class M4dApplicationExtensions
         // retention on /home.
         services.AddM4dAppLogUpload(configuration, azureCredential);
 
+        // Usage log: new rows copied nightly to blob storage when UsageLog:ExportContainer is set
+        // (production), for the local Pull usage from production and the archive.
+        services.AddM4dUsageLogExport(configuration, azureCredential);
+
         // Manual-testing escape hatch: write the Azure Search Properties field uncompressed.
         // Reads always handle both formats (see SongPropertyCompression.IsCompressed), so this only
         // affects what gets written going forward. Default on; flip off via a launch profile

@@ -1,0 +1,308 @@
+using System.IO.Compression;
+
+using m4d.Services;
+using m4d.Utilities;
+
+using m4dModels;
+
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace m4d.Tests.Services;
+
+[TestClass]
+public class UsageLogExportTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 12, 27, 10, 0, 0, TimeSpan.Zero);
+
+    private sealed class FixedTime(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+
+    private sealed class FakeStore : IUsageLogFileStore
+    {
+        public Dictionary<string, byte[]> Files { get; } = [];
+        public bool FailList { get; set; }
+        public List<string> Downloads { get; } = [];
+
+        /// <summary>Files another instance wrote after this one listed the store.</summary>
+        public HashSet<string> Unlisted { get; } = [];
+
+        public Task<IReadOnlyList<string>> ListAsync(CancellationToken cancellationToken) =>
+            FailList
+                ? throw new InvalidOperationException("signed out")
+                : Task.FromResult<IReadOnlyList<string>>([.. Files.Keys.Except(Unlisted)]);
+
+        public async Task DownloadAsync(string name, Stream destination, CancellationToken cancellationToken)
+        {
+            Downloads.Add(name);
+            await destination.WriteAsync(Files[name], cancellationToken);
+        }
+
+        public Task<bool> CreateAsync(string name, ReadOnlyMemory<byte> content, CancellationToken cancellationToken) =>
+            Task.FromResult(Files.TryAdd(name, content.ToArray()));
+    }
+
+    private sealed class ListSink : IUsageLogSink
+    {
+        public List<UsageLog> Rows { get; } = [];
+        public List<int> Batches { get; } = [];
+
+        public Task AddAsync(IReadOnlyList<UsageLog> rows, CancellationToken cancellationToken)
+        {
+            Rows.AddRange(rows);
+            Batches.Add(rows.Count);
+            return Task.CompletedTask;
+        }
+    }
+
+    private static UsageLog Row(long id) => new()
+    {
+        Id = id,
+        UsageId = $"u{id}",
+        Date = new DateTimeOffset(2026, 12, 26, 0, 0, 0, TimeSpan.Zero).AddMinutes(id),
+        Page = "/song",
+        UserAgent = "Mozilla/5.0",
+    };
+
+    private static DanceMusicContext Context(params long[] ids)
+    {
+        var context = new DanceMusicContext(new DbContextOptionsBuilder<DanceMusicContext>()
+            .UseInMemoryDatabase($"usage-export-{Guid.NewGuid()}").Options);
+        context.UsageLog.AddRange(ids.Select(Row));
+        _ = context.SaveChanges();
+        return context;
+    }
+
+    private static UsageLogExportService Service(FakeStore store, int chunkRows = 5000, int fileRows = 100_000) =>
+        new(store, new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
+            NullLogger<UsageLogExportService>.Instance, new FixedTime(Now))
+        {
+            SettleDelay = TimeSpan.Zero,
+            ChunkRows = chunkRows,
+            FileRows = fileRows,
+        };
+
+    private static byte[] Gzip(IEnumerable<UsageLog> rows)
+    {
+        using var buffer = new MemoryStream();
+        using (var gzip = new GZipStream(buffer, CompressionMode.Compress, leaveOpen: true))
+        using (var writer = new StreamWriter(gzip, UsageLogTsv.FileEncoding))
+        {
+            _ = UsageLogTsv.Write(writer, rows);
+        }
+        return buffer.ToArray();
+    }
+
+    private static List<UsageLog> Gunzip(byte[] content)
+    {
+        using var reader = new StreamReader(new GZipStream(new MemoryStream(content), CompressionMode.Decompress));
+        return [.. UsageLogTsv.Read(reader)];
+    }
+
+    // ---- export ---------------------------------------------------------------------------
+
+    [TestMethod]
+    public async Task Export_StartsAfterTheArchivesHighestId()
+    {
+        var store = new FakeStore();
+        store.Files["archive/usage-2026-11-1-3.tsv.gz"] = [];
+        store.Files["archive/usage-2026-12-4-5.tsv.gz"] = [];
+        // An identity jump: no rows 6 and 7
+        using var context = Context(1, 2, 3, 4, 5, 8, 9, 11);
+
+        var exported = await Service(store).ExportAsync(context, CancellationToken.None);
+
+        Assert.AreEqual(3L, exported);
+        // Named from the watermark, so it starts where the archive ended
+        var name = "daily/usage-2026-12-27-6-11.tsv.gz";
+        Assert.IsTrue(store.Files.ContainsKey(name), string.Join(", ", store.Files.Keys));
+        var rows = Gunzip(store.Files[name]);
+        CollectionAssert.AreEqual(new long[] { 8, 9, 11 }, rows.Select(r => r.Id).ToArray());
+        Assert.AreEqual("u9", rows[1].UsageId);
+        Assert.AreEqual(Row(9).Date, rows[1].Date);
+    }
+
+    [TestMethod]
+    public async Task Export_WithNothingNew_WritesNothing()
+    {
+        var store = new FakeStore();
+        store.Files["daily/usage-2026-12-26-1-3.tsv.gz"] = [];
+        using var context = Context(1, 2, 3);
+
+        Assert.AreEqual(0L, await Service(store).ExportAsync(context, CancellationToken.None));
+        Assert.HasCount(1, store.Files);
+    }
+
+    [TestMethod]
+    public async Task Export_SplitsALongCatchUpIntoFiles()
+    {
+        var store = new FakeStore();
+        using var context = Context([.. Enumerable.Range(1, 7).Select(i => (long)i)]);
+
+        var exported = await Service(store, chunkRows: 2, fileRows: 3).ExportAsync(context, CancellationToken.None);
+
+        Assert.AreEqual(7L, exported);
+        CollectionAssert.AreEquivalent(
+            new[] { "daily/usage-2026-12-27-1-3.tsv.gz", "daily/usage-2026-12-27-4-6.tsv.gz", "daily/usage-2026-12-27-7-7.tsv.gz" },
+            store.Files.Keys.ToArray());
+        // Written a chunk at a time (2, then 1), with one header
+        CollectionAssert.AreEqual(new long[] { 4, 5, 6 },
+            Gunzip(store.Files["daily/usage-2026-12-27-4-6.tsv.gz"]).Select(r => r.Id).ToArray());
+    }
+
+    [TestMethod]
+    public async Task Export_StopsWhenTheFileAlreadyExists()
+    {
+        var store = new FakeStore();
+        using var context = Context(1, 2, 3, 4);
+        store.Files["daily/usage-2026-12-27-1-2.tsv.gz"] = [];
+        // Another instance wrote 3-4 after this one listed the store
+        store.Files["daily/usage-2026-12-27-3-4.tsv.gz"] = [1];
+        _ = store.Unlisted.Add("daily/usage-2026-12-27-3-4.tsv.gz");
+
+        Assert.AreEqual(0L, await Service(store, fileRows: 2).ExportAsync(context, CancellationToken.None));
+        CollectionAssert.AreEqual(new byte[] { 1 }, store.Files["daily/usage-2026-12-27-3-4.tsv.gz"]);
+    }
+
+    [TestMethod]
+    public void UntilNextRun_IsTheNextTenOClockUtc()
+    {
+        Assert.AreEqual(TimeSpan.FromHours(1),
+            UsageLogExportService.UntilNextRun(new DateTimeOffset(2026, 12, 27, 9, 0, 0, TimeSpan.Zero)));
+        Assert.AreEqual(TimeSpan.FromHours(23),
+            UsageLogExportService.UntilNextRun(new DateTimeOffset(2026, 12, 27, 11, 0, 0, TimeSpan.Zero)));
+        Assert.AreEqual(TimeSpan.FromDays(1),
+            UsageLogExportService.UntilNextRun(new DateTimeOffset(2026, 12, 27, 10, 0, 0, TimeSpan.Zero)));
+    }
+
+    // ---- loader ---------------------------------------------------------------------------
+
+    [TestMethod]
+    public async Task Loader_SkipsIdsAlreadyLoadedAndBatches()
+    {
+        var sink = new ListSink();
+        var (added, lastId) = await UsageLogLoader.LoadAsync(
+            [Row(2), Row(3), Row(4), Row(4), Row(1), Row(5), Row(6)], afterId: 2, sink, batchSize: 2, null,
+            CancellationToken.None);
+
+        Assert.AreEqual(4L, added);
+        Assert.AreEqual(6L, lastId);
+        CollectionAssert.AreEqual(new long[] { 3, 4, 5, 6 }, sink.Rows.Select(r => r.Id).ToArray());
+        CollectionAssert.AreEqual(new[] { 2, 2 }, sink.Batches);
+    }
+
+    // ---- pull -----------------------------------------------------------------------------
+
+    private string _folder = "";
+
+    [TestInitialize]
+    public void CreateFolder()
+    {
+        _folder = Path.Combine(Path.GetTempPath(), "m4d-usage-pull-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(_folder);
+    }
+
+    [TestCleanup]
+    public void DeleteFolder() => Directory.Delete(_folder, recursive: true);
+
+    private void WriteLocal(string name, params long[] ids)
+    {
+        var path = Path.Combine(_folder, name.Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllBytes(path, Gzip(ids.Select(Row)));
+    }
+
+    [TestMethod]
+    public async Task Pull_ReadsLocalFilesAndDownloadsTheRest()
+    {
+        var store = new FakeStore();
+        store.Files["archive/usage-2026-11-1-3.tsv.gz"] = Gzip([Row(1), Row(2), Row(3)]);
+        store.Files["archive/usage-2026-12-4-5.tsv.gz"] = Gzip([Row(4), Row(5)]);
+        store.Files["daily/usage-2026-12-27-6-8.tsv.gz"] = Gzip([Row(6), Row(8)]);
+        WriteLocal("archive/usage-2026-12-4-5.tsv.gz", 4, 5);
+        var sink = new ListSink();
+
+        var result = await new UsageLogPull(_folder, store).PullAsync(afterId: 2, sink, 1000, null, CancellationToken.None);
+
+        CollectionAssert.AreEqual(new long[] { 3, 4, 5, 6, 8 }, sink.Rows.Select(r => r.Id).ToArray());
+        CollectionAssert.AreEqual(new[] { "archive/usage-2026-11-1-3.tsv.gz", "daily/usage-2026-12-27-6-8.tsv.gz" },
+            store.Downloads);
+        Assert.AreEqual(new UsageLogPull.Result(3, 2, 5, 8, null, null), result);
+        Assert.IsTrue(File.Exists(Path.Combine(_folder, "daily", "usage-2026-12-27-6-8.tsv.gz")));
+    }
+
+    [TestMethod]
+    public async Task Pull_SkipsWhatOverlappingFilesRepeat()
+    {
+        var store = new FakeStore();
+        store.Files["daily/usage-2026-12-27-1-4.tsv.gz"] = Gzip([Row(1), Row(2), Row(4)]);
+        store.Files["daily/usage-2026-12-27-3-6.tsv.gz"] = Gzip([Row(3), Row(4), Row(6)]);
+        var sink = new ListSink();
+
+        var result = await new UsageLogPull(_folder, store).PullAsync(0, sink, 1000, null, CancellationToken.None);
+
+        CollectionAssert.AreEqual(new long[] { 1, 2, 4, 6 }, sink.Rows.Select(r => r.Id).ToArray());
+        Assert.AreEqual(6L, result.LastId);
+    }
+
+    [TestMethod]
+    public async Task Pull_WhenTheStoreFails_LoadsTheLocalFiles()
+    {
+        var store = new FakeStore { FailList = true };
+        WriteLocal("daily/usage-2026-12-27-1-2.tsv.gz", 1, 2);
+        var sink = new ListSink();
+
+        var result = await new UsageLogPull(_folder, store).PullAsync(0, sink, 1000, null, CancellationToken.None);
+
+        Assert.AreEqual(2L, result.Rows);
+        Assert.AreEqual("signed out", result.StoreError);
+    }
+
+    [TestMethod]
+    public async Task Pull_StopsBeforeIdsNoFileHas()
+    {
+        // Signed out, with the first archive file and a daily file on disk, but not the file between
+        var store = new FakeStore { FailList = true };
+        WriteLocal("archive/usage-2026-11-1-3.tsv.gz", 1, 2, 3);
+        WriteLocal("daily/usage-2026-12-27-6-8.tsv.gz", 6, 8);
+        var sink = new ListSink();
+
+        var result = await new UsageLogPull(_folder, store).PullAsync(0, sink, 1000, null, CancellationToken.None);
+
+        CollectionAssert.AreEqual(new long[] { 1, 2, 3 }, sink.Rows.Select(r => r.Id).ToArray());
+        Assert.AreEqual(3L, result.LastId);
+        Assert.IsNotNull(result.Gap);
+        StringAssert.Contains(result.Gap, "4 to 5");
+    }
+
+    [TestMethod]
+    public async Task Pull_ContinuesPastTheIdsAFileCoversWithoutRows()
+    {
+        // The first file's range ends at 4, but its last row is 3 (Id 4 was never used)
+        var store = new FakeStore();
+        store.Files["daily/usage-2026-12-26-1-4.tsv.gz"] = Gzip([Row(1), Row(3)]);
+        store.Files["daily/usage-2026-12-27-5-6.tsv.gz"] = Gzip([Row(5), Row(6)]);
+        var sink = new ListSink();
+
+        var result = await new UsageLogPull(_folder, store).PullAsync(0, sink, 1000, null, CancellationToken.None);
+
+        CollectionAssert.AreEqual(new long[] { 1, 3, 5, 6 }, sink.Rows.Select(r => r.Id).ToArray());
+        Assert.IsNull(result.Gap);
+    }
+
+    [TestMethod]
+    public async Task Pull_WithNothingNewer_LoadsNothing()
+    {
+        var store = new FakeStore();
+        store.Files["daily/usage-2026-12-27-1-2.tsv.gz"] = Gzip([Row(1), Row(2)]);
+        var sink = new ListSink();
+
+        var result = await new UsageLogPull(_folder, store).PullAsync(2, sink, 1000, null, CancellationToken.None);
+
+        Assert.AreEqual(0, result.Files);
+        Assert.IsEmpty(store.Downloads);
+    }
+}
