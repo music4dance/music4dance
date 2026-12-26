@@ -152,6 +152,7 @@ into `runbooks/` as its area is consolidated.
 | Capture memory diagnostics / dumps | [runbooks/capture-memory-diagnostics](runbooks/capture-memory-diagnostics.md) |
 | Analyze usage logs | [runbooks/analyze-usage-logs](runbooks/analyze-usage-logs.md) |
 | Archive the usage log to blob storage from a point-in-time copy (usage-log plan step 2) | [runbooks/usage-log-archive](runbooks/usage-log-archive.md) |
+| Delete archived usage-log rows, rebuild the indexes, build the Date index (usage-log plan step 3) | [runbooks/usage-log-purge](runbooks/usage-log-purge.md) |
 | Build the `Searches` query-hash index by hand before its migration's production deploy (#504) | [runbooks/searches-query-hash-index](runbooks/searches-query-hash-index.md) |
 | Add a new dance type | [runbooks/add-a-dance](runbooks/add-a-dance.md) |
 | Run tempo validation over the existing catalog | [runbooks/validate-catalog-tempo](runbooks/validate-catalog-tempo.md) |

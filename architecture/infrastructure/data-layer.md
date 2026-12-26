@@ -141,6 +141,7 @@ factory exists; `m4d` is the startup project.
 | `20261203201143_OffersAndCodes` | `Offers`, `OfferCodes` and `OfferClaims` tables ([offers-and-codes](../users-admin/offers-and-codes.md)) |
 | `20261206230925_PartnerUnmatchedFound` | No schema change: `PartnerUnmatchedTracks.Status` becomes a concurrency token, and pending fuzzy rows with no Apple Music or Spotify id move to `Found` |
 | `20261224220807_SearchesQueryHash` | `Searches.QueryHash` (non-persisted computed SHA-256 of `UPPER(Query)`) and `IX_Searches_QueryHash_ApplicationUserId`. Hand-written, idempotent SQL; built by hand in production before the deploy ([runbook](../runbooks/searches-query-hash-index.md)) |
+| `20261225212736_UsageLogDate` | `IX_UsageLog_Date`. Hand-written, idempotent SQL; built by hand in production and test before the deploy ([runbook](../runbooks/usage-log-purge.md)) |
 
 **Tooling.** `dotnet-ef` is a local tool pinned in `m4d/.config/dotnet-tools.json`. There's no
 manifest at the repo root, so run it from `m4d/`:

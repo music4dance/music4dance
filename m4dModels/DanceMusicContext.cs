@@ -131,6 +131,8 @@ public class DanceMusicContext(DbContextOptions<DanceMusicContext> options) : Id
 
         _ = builder.Entity<UsageLog>().HasIndex(u => u.UserName);
         _ = builder.Entity<UsageLog>().HasIndex(u => u.UsageId);
+        // Built by hand in production before the deploy; see the UsageLogDate migration
+        _ = builder.Entity<UsageLog>().HasIndex(u => u.Date);
 
         _ = builder.Entity<CheckoutSession>().HasKey(c => c.SessionId);
         _ = builder.Entity<CheckoutSession>().Property(c => c.SessionId).HasMaxLength(255);
