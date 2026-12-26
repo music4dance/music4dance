@@ -87,7 +87,9 @@ public class HealthController : ControllerBase
 
     /// <summary>
     /// Simple health check endpoint for load balancers
-    /// Returns 200 if application is running, 503 if critical services are down
+    /// Returns 200 if application is running, 503 if critical services are down. Both carry
+    /// <c>build</c>, the commit the running build was made from (see <see cref="BuildInfo"/>),
+    /// which the deploy pipeline's smoke test waits for.
     /// </summary>
     [HttpGet]
     [ProducesResponseType(StatusCodes.Status200OK)]
@@ -101,10 +103,11 @@ public class HealthController : ControllerBase
         var dbStatus = _serviceHealth.GetServiceStatus("Database");
         if (dbStatus?.Status == ServiceStatus.Unavailable)
         {
-            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { status = "unavailable", message = "Critical services unavailable" });
+            return StatusCode(StatusCodes.Status503ServiceUnavailable,
+                new { status = "unavailable", message = "Critical services unavailable", build = BuildInfo.Commit });
         }
 
-        return Ok(new { status = summary.IsFullyHealthy ? "healthy" : "degraded" });
+        return Ok(new { status = summary.IsFullyHealthy ? "healthy" : "degraded", build = BuildInfo.Commit });
     }
 
     /// <summary>

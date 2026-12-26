@@ -708,8 +708,9 @@ public static class M4dApplicationExtensions
         // checkout without a client build. Vite.AspNetCore's IViteManifest constructs a
         // PhysicalFileProvider over this path eagerly, throwing DirectoryNotFoundException
         // on the first rendered request if it's missing - create it so the no-client-build
-        // path (documented as ".NET SDK only") actually works.
-        Directory.CreateDirectory(
+        // path (documented as ".NET SDK only") actually works. On a deployed (read-only)
+        // package it fails with a message saying the client build is missing.
+        ClientBuildFolder.Ensure(
             Path.Combine(environment.WebRootPath, configuration["Vite:Base"] ?? "vclient"));
 
         services.AddViteServices();

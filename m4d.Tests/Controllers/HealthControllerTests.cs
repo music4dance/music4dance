@@ -5,6 +5,7 @@ using System.Text.Json;
 using m4d.Controllers;
 using m4d.Services;
 using m4d.Services.ServiceHealth;
+using m4d.Utilities;
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -98,5 +99,24 @@ public class HealthControllerTests
         Assert.AreEqual(nameof(HealthController.GetReport), gated[0].Name);
         Assert.AreEqual(HealthController.DetailRole, gated[0].GetCustomAttribute<AuthorizeAttribute>()!.Roles);
         Assert.IsNull(typeof(HealthController).GetCustomAttribute<AuthorizeAttribute>());
+    }
+
+    [TestMethod]
+    public void Health_ReportsTheRunningBuildsCommit()
+    {
+        // The deploy smoke test waits for this to name the commit it deployed.
+        var result = Controller().GetHealth();
+
+        var json = JsonSerializer.Serialize(((ObjectResult)result).Value);
+        using var doc = JsonDocument.Parse(json);
+        var build = doc.RootElement.GetProperty("build");
+        if (BuildInfo.Commit == null)
+        {
+            Assert.AreEqual(JsonValueKind.Null, build.ValueKind);
+        }
+        else
+        {
+            Assert.AreEqual(BuildInfo.Commit, build.GetString());
+        }
     }
 }
