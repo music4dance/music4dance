@@ -52,7 +52,9 @@ already there are downloaded; the files never change.
   ([UsageLog.cs](../../m4dModels/UsageLog.cs)): `Id`, `UsageId`, `UserName`, `Date`, `Page`,
   `Query`, `Filter`, `Referrer`, `UserAgent`
 - `Id` is production's. Each file holds the rows with Ids from the first to the last in its
-  name, in order (with the gaps an identity column has). `Date` is round-trip format
+  name, in order (with the gaps an identity column has). The files' ranges touch end to end
+  (each starts one past the previous file's last `Id`), so a gap between two files means a file
+  is missing. `Date` is round-trip format
   (`2026-12-26T01:02:03.1234567-08:00`); a null is an empty field.
 - Written by `UsageLogTsv.Write` and `scripts/usage-log-export.cs` (the same format), read by
   [UsageLogTsv.cs](../../m4d/Utilities/UsageLogTsv.cs) (CsvHelper, tab separator,
@@ -69,7 +71,7 @@ in the admin task monitor.
 
 | Option | Action | Use when | Ids | Existing rows |
 | --- | --- | --- | --- | --- |
-| **Pull usage from production** | `Admin/Backups/PullUsage` | Normally: brings the local table up to date | Production's | Kept; only rows above the local `MAX(Id)` are added |
+| **Pull usage from production** | `Admin/Backups/PullUsage` | Normally: brings the local table up to date | Production's | Kept; only rows above the highest production `Id` loaded are added |
 | **Load (incremental)** | `Admin/Backups/LoadUsage` (browser file upload) | One file, by hand | New, or production's with **Keep Ids** | Kept (appended) |
 | **Load from AppData** | `Admin/Backups/LoadUsageFromAppData` | Files too large to upload (>2 GB) | New, or production's with **Keep Ids** | Truncated by default |
 
@@ -79,13 +81,20 @@ in the admin task monitor.
    `m4dlogs`. The pull uses that sign-in (or Visual Studio's or VS Code's), not the app's
    service principal.
 2. On `/Admin/Backups`, click **Pull usage from production**. The first time, if the local table
-   was loaded by the older loaders (new Ids), check **Truncate the table first**: otherwise its
-   `MAX(Id)` means nothing.
+   was loaded by the older loaders (new Ids), or has rows the local site wrote before this pull
+   existed, check **Truncate the table first**: otherwise its highest `Id` means nothing.
 3. It lists the files in `local/logs/usage/` and in the container, reads the ones with rows
    above the local `MAX(Id)` in Id order, downloads into `local/logs/usage/` any that aren't on
    disk, and bulk-inserts the new rows (`SqlBulkCopy` with `KeepIdentity`). The task monitor
    ends with the row count and the Id range. If the container can't be listed (signed out, no
    network), it loads the files on disk and says so.
+   - If no file has the Ids after the last one loaded (say only `daily/` is on disk and the
+     container can't be listed), it stops there and names the missing Ids rather than load past
+     them: the next pull starts after the highest `Id` loaded, so skipped Ids would never come in.
+   - Rows the local site writes itself (`UsageLogging` is on in Development) get Ids from
+     1,000,000,000,000 up: each pull, and each **Keep Ids** load, moves the table's identity there
+     first. So they never take an `Id` a later pull needs, and the pull starts after the highest
+     `Id` below that.
 4. The first full pull is about 5.4 million rows (the whole archive) and takes a while. After
    that, a pull adds a few hundred rows a day.
 
@@ -110,8 +119,8 @@ Then open the Usage Log pages. Nothing is cached, so they show the new data righ
 - Locally, `dotnet clean` runs `m4d`'s `clean-client` target, which deletes all of `wwwroot`,
   including `wwwroot/AppData`. Re-copy the file after a clean. (`local/logs/usage` isn't touched.)
 - Without **Keep Ids**, the loaders don't de-duplicate: loading a file that overlaps existing
-  rows produces duplicates. With it (and in the pull), rows at or below the table's `MAX(Id)`
-  are skipped, so a rerun adds nothing.
+  rows produces duplicates. With it (and in the pull), rows at or below the table's highest
+  production `Id` are skipped, so a rerun adds nothing.
 - Don't mix the two on one table: a row loaded with a new Id can sit above production's Ids and
   hide them from the next pull. Truncate and pull again if that happens.
 - For a large local table, add the [local performance indexes](#local-performance-indexes) after

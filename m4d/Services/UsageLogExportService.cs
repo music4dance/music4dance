@@ -77,7 +77,10 @@ public sealed class BlobUsageLogFileStore(BlobContainerClient container) : IUsag
 /// <item>Rows are read by clustered Id range, <see cref="ChunkRows"/> at a time, so a run reads
 /// only the new rows. It takes MAX(Id), then waits <see cref="SettleDelay"/> before reading, so
 /// an insert that already had an Id below it has committed: an Id passed over is never exported.</item>
-/// <item>A file holds at most <see cref="FileRows"/> rows; a long catch-up writes several.</item>
+/// <item>A file holds at most <see cref="FileRows"/> rows; a long catch-up writes several. Each
+/// chunk goes into the gzip stream as it's read, so only one chunk's rows are held at a time.</item>
+/// <item>A file's first Id is one past the watermark, not its first row's, so the files' ranges
+/// touch end to end (as the archive's do): a gap between them is a missing file.</item>
 /// <item>Files are created, never replaced. If a second instance got there first, the run stops
 /// and the next one starts from that instance's file. Two instances can still write overlapping
 /// files (each reading a different MAX(Id)); the local pull skips the Ids it already has.</item>
@@ -158,57 +161,63 @@ public class UsageLogExportService(
         var files = 0;
         while (after < through)
         {
-            var rows = await ReadFileRowsAsync(context, after, through, cancellationToken);
-            if (rows.Count == 0)
+            using var buffer = new MemoryStream();
+            var (count, lastId) = await WriteFileAsync(context, after, through, buffer, cancellationToken);
+            if (count == 0)
             {
                 break;
             }
 
-            var name = UsageLogFileName.Daily(day, rows[0].Id, rows[^1].Id);
-            if (!await store.CreateAsync(name, Compress(rows), cancellationToken))
+            // Named from the watermark, not the first row, so the files' ranges touch end to end
+            // (as the archive's do) even across an identity jump: a gap in them is a missing file
+            var name = UsageLogFileName.Daily(day, after + 1, lastId);
+            var content = new ReadOnlyMemory<byte>(buffer.GetBuffer(), 0, (int)buffer.Length);
+            if (!await store.CreateAsync(name, content, cancellationToken))
             {
                 logger.LogWarning("[UsageExport] {Name} already exists (another instance?); stopping this run", name);
                 break;
             }
-            total += rows.Count;
+            total += count;
             files++;
-            after = rows[^1].Id;
+            after = lastId;
         }
         logger.LogInformation("[UsageExport] Exported {Rows} rows in {Files} file(s), through Id {Last}",
             total, files, after);
         return total;
     }
 
-    private async Task<List<UsageLog>> ReadFileRowsAsync(DanceMusicContext context, long after, long through,
-        CancellationToken cancellationToken)
+    /// <summary>
+    /// Writes up to <see cref="FileRows"/> rows after <paramref name="after"/> into
+    /// <paramref name="destination"/>, gzip-compressed, reading and writing <see cref="ChunkRows"/>
+    /// at a time so that only one chunk's rows and the compressed file are held in memory (the
+    /// production plan is short of it). Returns the rows written and the last one's Id.
+    /// </summary>
+    private async Task<(int count, long lastId)> WriteFileAsync(DanceMusicContext context, long after, long through,
+        Stream destination, CancellationToken cancellationToken)
     {
-        var rows = new List<UsageLog>();
-        while (rows.Count < FileRows)
+        var count = 0;
+        await using var gzip = new GZipStream(destination, CompressionLevel.Optimal, leaveOpen: true);
+        await using var writer = new StreamWriter(gzip, UsageLogTsv.FileEncoding);
+        UsageLogTsv.WriteHeader(writer);
+        while (count < FileRows)
         {
-            var take = Math.Min(ChunkRows, FileRows - rows.Count);
+            var take = Math.Min(ChunkRows, FileRows - count);
             var chunk = await context.UsageLog.AsNoTracking()
                 .Where(u => u.Id > after && u.Id <= through)
                 .OrderBy(u => u.Id)
                 .Take(take)
                 .ToListAsync(cancellationToken);
-            rows.AddRange(chunk);
+            if (chunk.Count == 0)
+            {
+                break;
+            }
+            count += UsageLogTsv.WriteRows(writer, chunk);
+            after = chunk[^1].Id;
             if (chunk.Count < take)
             {
                 break;
             }
-            after = chunk[^1].Id;
         }
-        return rows;
-    }
-
-    private static byte[] Compress(IEnumerable<UsageLog> rows)
-    {
-        using var buffer = new MemoryStream();
-        using (var gzip = new GZipStream(buffer, CompressionLevel.Optimal, leaveOpen: true))
-        using (var writer = new StreamWriter(gzip, UsageLogTsv.FileEncoding))
-        {
-            _ = UsageLogTsv.Write(writer, rows);
-        }
-        return buffer.ToArray();
+        return (count, after);
     }
 }

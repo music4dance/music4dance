@@ -110,17 +110,19 @@ public class UsageLogExportTests
         var store = new FakeStore();
         store.Files["archive/usage-2026-11-1-3.tsv.gz"] = [];
         store.Files["archive/usage-2026-12-4-5.tsv.gz"] = [];
-        using var context = Context(1, 2, 3, 4, 5, 6, 7, 9);
+        // An identity jump: no rows 6 and 7
+        using var context = Context(1, 2, 3, 4, 5, 8, 9, 11);
 
         var exported = await Service(store).ExportAsync(context, CancellationToken.None);
 
         Assert.AreEqual(3L, exported);
-        var name = "daily/usage-2026-12-27-6-9.tsv.gz";
+        // Named from the watermark, so it starts where the archive ended
+        var name = "daily/usage-2026-12-27-6-11.tsv.gz";
         Assert.IsTrue(store.Files.ContainsKey(name), string.Join(", ", store.Files.Keys));
         var rows = Gunzip(store.Files[name]);
-        CollectionAssert.AreEqual(new long[] { 6, 7, 9 }, rows.Select(r => r.Id).ToArray());
-        Assert.AreEqual("u7", rows[1].UsageId);
-        Assert.AreEqual(Row(7).Date, rows[1].Date);
+        CollectionAssert.AreEqual(new long[] { 8, 9, 11 }, rows.Select(r => r.Id).ToArray());
+        Assert.AreEqual("u9", rows[1].UsageId);
+        Assert.AreEqual(Row(9).Date, rows[1].Date);
     }
 
     [TestMethod]
@@ -146,6 +148,9 @@ public class UsageLogExportTests
         CollectionAssert.AreEquivalent(
             new[] { "daily/usage-2026-12-27-1-3.tsv.gz", "daily/usage-2026-12-27-4-6.tsv.gz", "daily/usage-2026-12-27-7-7.tsv.gz" },
             store.Files.Keys.ToArray());
+        // Written a chunk at a time (2, then 1), with one header
+        CollectionAssert.AreEqual(new long[] { 4, 5, 6 },
+            Gunzip(store.Files["daily/usage-2026-12-27-4-6.tsv.gz"]).Select(r => r.Id).ToArray());
     }
 
     [TestMethod]
@@ -225,7 +230,7 @@ public class UsageLogExportTests
         CollectionAssert.AreEqual(new long[] { 3, 4, 5, 6, 8 }, sink.Rows.Select(r => r.Id).ToArray());
         CollectionAssert.AreEqual(new[] { "archive/usage-2026-11-1-3.tsv.gz", "daily/usage-2026-12-27-6-8.tsv.gz" },
             store.Downloads);
-        Assert.AreEqual(new UsageLogPull.Result(3, 2, 5, 8, null), result);
+        Assert.AreEqual(new UsageLogPull.Result(3, 2, 5, 8, null, null), result);
         Assert.IsTrue(File.Exists(Path.Combine(_folder, "daily", "usage-2026-12-27-6-8.tsv.gz")));
     }
 
@@ -254,6 +259,38 @@ public class UsageLogExportTests
 
         Assert.AreEqual(2L, result.Rows);
         Assert.AreEqual("signed out", result.StoreError);
+    }
+
+    [TestMethod]
+    public async Task Pull_StopsBeforeIdsNoFileHas()
+    {
+        // Signed out, with the first archive file and a daily file on disk, but not the file between
+        var store = new FakeStore { FailList = true };
+        WriteLocal("archive/usage-2026-11-1-3.tsv.gz", 1, 2, 3);
+        WriteLocal("daily/usage-2026-12-27-6-8.tsv.gz", 6, 8);
+        var sink = new ListSink();
+
+        var result = await new UsageLogPull(_folder, store).PullAsync(0, sink, 1000, null, CancellationToken.None);
+
+        CollectionAssert.AreEqual(new long[] { 1, 2, 3 }, sink.Rows.Select(r => r.Id).ToArray());
+        Assert.AreEqual(3L, result.LastId);
+        Assert.IsNotNull(result.Gap);
+        StringAssert.Contains(result.Gap, "4 to 5");
+    }
+
+    [TestMethod]
+    public async Task Pull_ContinuesPastTheIdsAFileCoversWithoutRows()
+    {
+        // The first file's range ends at 4, but its last row is 3 (Id 4 was never used)
+        var store = new FakeStore();
+        store.Files["daily/usage-2026-12-26-1-4.tsv.gz"] = Gzip([Row(1), Row(3)]);
+        store.Files["daily/usage-2026-12-27-5-6.tsv.gz"] = Gzip([Row(5), Row(6)]);
+        var sink = new ListSink();
+
+        var result = await new UsageLogPull(_folder, store).PullAsync(0, sink, 1000, null, CancellationToken.None);
+
+        CollectionAssert.AreEqual(new long[] { 1, 3, 5, 6 }, sink.Rows.Select(r => r.Id).ToArray());
+        Assert.IsNull(result.Gap);
     }
 
     [TestMethod]

@@ -118,8 +118,9 @@
 
     <p>
         With <strong>Keep Ids</strong>, the loaders below keep the file's Ids (an export file's are
-        production's) and skip rows at or below the table's highest Id, so a rerun adds nothing
-        twice. Without it, every row gets a new Id. Either reads <code>.tsv.gz</code> files too.
+        production's) and skip rows at or below the table's highest production Id, so a rerun adds
+        nothing twice. Rows this site writes itself get Ids from 1,000,000,000,000 up after a pull or
+        a Keep Ids load, so they don't collide with production's. Without it, every row gets a new Id. Either reads <code>.tsv.gz</code> files too.
     </p>
     <p><strong>Incremental, from a file upload:</strong></p>
     @using (Html.BeginForm("LoadUsage", "Backups", FormMethod.Post, new { enctype = "multipart/form-data", @class = "mb-3" }))

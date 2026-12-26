@@ -592,12 +592,8 @@ public class BackupsController(
 
             await using var connection = new SqlConnection(dms.Context.Database.GetConnectionString());
             await connection.OpenAsync();
-            if (truncate)
-            {
-                AdminMonitor.UpdateTask("Truncating table");
-                await SqlUsageLogSink.TruncateAsync(connection, CancellationToken.None);
-            }
-            var afterId = await SqlUsageLogSink.MaxIdAsync(connection, CancellationToken.None);
+            AdminMonitor.UpdateTask(truncate ? "Truncating table" : "Reading the highest Id");
+            var afterId = await SqlUsageLogSink.StartLoadAsync(connection, truncate, CancellationToken.None);
             var result = await pull.PullAsync(afterId, new SqlUsageLogSink(connection), 5000,
                 (phase, rows) => AdminMonitor.UpdateTask(phase, (int)Math.Min(rows, int.MaxValue)),
                 CancellationToken.None);
@@ -606,9 +602,15 @@ public class BackupsController(
                 ? $"nothing newer than Id {afterId:N0}"
                 : $"{result.Rows:N0} rows from {result.Files} file(s) ({result.Downloaded} downloaded), "
                     + $"Id {afterId + 1:N0} to {result.LastId:N0}";
-            return result.StoreError == null
-                ? message
-                : $"{message}. Only the files in {folder} were read: couldn't list {container} ({result.StoreError})";
+            if (result.StoreError != null)
+            {
+                message += $". Only the files in {folder} were read: couldn't list {container} ({result.StoreError})";
+            }
+            if (result.Gap != null)
+            {
+                message += $". Stopped: {result.Gap}";
+            }
+            return message;
         });
     }
 
@@ -626,12 +628,8 @@ public class BackupsController(
     {
         await using var connection = new SqlConnection(Database.Context.Database.GetConnectionString());
         await connection.OpenAsync();
-        if (truncate)
-        {
-            AdminMonitor.UpdateTask("Truncating table");
-            await SqlUsageLogSink.TruncateAsync(connection, CancellationToken.None);
-        }
-        var afterId = await SqlUsageLogSink.MaxIdAsync(connection, CancellationToken.None);
+        AdminMonitor.UpdateTask(truncate ? "Truncating table" : "Reading the highest Id");
+        var afterId = await SqlUsageLogSink.StartLoadAsync(connection, truncate, CancellationToken.None);
         AdminMonitor.UpdateTask($"Loading records after Id {afterId:N0}");
         var (added, _) = await UsageLogLoader.LoadAsync(records, afterId, new SqlUsageLogSink(connection), batchSize,
             n => AdminMonitor.UpdateTask("Loading records", (int)Math.Min(n, int.MaxValue)), CancellationToken.None);

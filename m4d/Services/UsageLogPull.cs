@@ -54,16 +54,45 @@ public sealed class SqlUsageLogSink(SqlConnection connection) : IUsageLogSink
 
     private static object Null(string value) => string.IsNullOrEmpty(value) ? DBNull.Value : value;
 
-    /// <summary>The table's highest Id, or 0 when it's empty.</summary>
-    public static async Task<long> MaxIdAsync(SqlConnection connection, CancellationToken cancellationToken)
+    /// <summary>
+    /// The first Id of the rows a local site writes itself (with UsageLogging on), above any Id
+    /// production will reach (it was at 5.4 million in December 2026). Keeping them apart means a
+    /// local row never takes an Id a later pull needs, and never counts as a pulled row.
+    /// </summary>
+    public const long LocalIdBase = 1_000_000_000_000;
+
+    /// <summary>
+    /// Gets the table ready for a load that keeps production's Ids: empties it when
+    /// <paramref name="truncate"/> is set, and moves its identity up to <see cref="LocalIdBase"/>
+    /// (or past the local rows already above it), so that rows the local site writes from now on
+    /// land there. Loading lower Ids doesn't move it back down. Returns the highest production
+    /// Id in the table (below <see cref="LocalIdBase"/>), or 0, the Id to load after.
+    /// </summary>
+    public static async Task<long> StartLoadAsync(SqlConnection connection, bool truncate,
+        CancellationToken cancellationToken)
     {
-        await using var command = new SqlCommand("SELECT MAX(Id) FROM dbo.UsageLog", connection);
+        if (truncate)
+        {
+            await ExecuteAsync(connection, "TRUNCATE TABLE dbo.UsageLog", cancellationToken);
+        }
+        var local = await ScalarAsync(connection, $"SELECT MAX(Id) FROM dbo.UsageLog WHERE Id >= {LocalIdBase}",
+            cancellationToken);
+        // DBCC CHECKIDENT takes a constant; the value is a number this method computed
+        await ExecuteAsync(connection, $"DBCC CHECKIDENT ('dbo.UsageLog', RESEED, {Math.Max(local, LocalIdBase)})",
+            cancellationToken);
+        return await ScalarAsync(connection, $"SELECT MAX(Id) FROM dbo.UsageLog WHERE Id < {LocalIdBase}",
+            cancellationToken);
+    }
+
+    private static async Task<long> ScalarAsync(SqlConnection connection, string sql, CancellationToken cancellationToken)
+    {
+        await using var command = new SqlCommand(sql, connection);
         return await command.ExecuteScalarAsync(cancellationToken) is long id ? id : 0;
     }
 
-    public static async Task TruncateAsync(SqlConnection connection, CancellationToken cancellationToken)
+    private static async Task ExecuteAsync(SqlConnection connection, string sql, CancellationToken cancellationToken)
     {
-        await using var command = new SqlCommand("TRUNCATE TABLE dbo.UsageLog", connection);
+        await using var command = new SqlCommand(sql, connection);
         _ = await command.ExecuteNonQueryAsync(cancellationToken);
     }
 }
@@ -118,7 +147,11 @@ public static class UsageLogLoader
 /// </summary>
 public sealed class UsageLogPull(string localFolder, IUsageLogFileStore store)
 {
-    public sealed record Result(int Files, int Downloaded, long Rows, long LastId, string StoreError);
+    /// <summary>
+    /// What a pull loaded. <see cref="StoreError"/> says why the store couldn't be listed, and
+    /// <see cref="Gap"/> which Ids no file had, where the pull stopped; each is null when it didn't happen.
+    /// </summary>
+    public sealed record Result(int Files, int Downloaded, long Rows, long LastId, string StoreError, string Gap);
 
     /// <summary>The files with rows above <paramref name="afterId"/>, in Id order, and why the store couldn't be listed.</summary>
     public async Task<(IReadOnlyList<UsageLogFileName> files, string storeError)> FilesAfterAsync(long afterId,
@@ -148,11 +181,20 @@ public sealed class UsageLogPull(string localFolder, IUsageLogFileStore store)
         long rows = 0;
         var downloaded = 0;
         var loaded = 0;
+        string gap = null;
         foreach (var file in files)
         {
             if (file.LastId <= afterId)
             {
                 continue; // covered by a file that overlapped it
+            }
+            if (file.FirstId > afterId + 1)
+            {
+                // The files' ranges touch end to end, so no file has these Ids. Loading past them
+                // would leave them out for good: the next pull starts after the highest Id loaded.
+                gap = $"no file has Ids {afterId + 1:N0} to {file.FirstId - 1:N0}, so nothing from "
+                    + $"{file.Name} on was loaded";
+                break;
             }
             var path = LocalPath(file.Name);
             if (!File.Exists(path))
@@ -168,10 +210,11 @@ public sealed class UsageLogPull(string localFolder, IUsageLogFileStore store)
             var before = rows;
             (var added, afterId) = await UsageLogLoader.LoadAsync(UsageLogTsv.Read(reader), afterId, sink, batchSize,
                 n => progress?.Invoke($"Loading {file.Name}", before + n), cancellationToken);
+            afterId = Math.Max(afterId, file.LastId);
             rows += added;
             loaded++;
         }
-        return new Result(loaded, downloaded, rows, afterId, storeError);
+        return new Result(loaded, downloaded, rows, afterId, storeError, gap);
     }
 
     private IEnumerable<string> LocalNames() =>

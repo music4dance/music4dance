@@ -71,8 +71,20 @@ public static class UsageLogTsv
     /// </summary>
     public static int Write(TextWriter writer, IEnumerable<UsageLog> records)
     {
+        WriteHeader(writer);
+        return WriteRows(writer, records);
+    }
+
+    /// <summary>The header row of <see cref="Write"/>, for a file written a chunk at a time with <see cref="WriteRows"/>.</summary>
+    public static void WriteHeader(TextWriter writer)
+    {
         writer.Write(string.Join('\t', ColumnNames));
         writer.Write('\n');
+    }
+
+    /// <summary>The rows of <see cref="Write"/>, without the header. Returns the number written.</summary>
+    public static int WriteRows(TextWriter writer, IEnumerable<UsageLog> records)
+    {
         var count = 0;
         foreach (var r in records)
         {

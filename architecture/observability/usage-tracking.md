@@ -153,7 +153,10 @@ archive. Production keeps 13 months; the files keep everything. Planned in
   `UsageLog:ExportContainer` is set. It runs 10 minutes after the app starts and then every day
   at 10:00 UTC.
 - **Where:** container `usage-logs` in `m4dlogs`, as
-  `daily/usage-<yyyy-MM-dd>-<firstId>-<lastId>.tsv.gz` (the run's UTC date). The one-time
+  `daily/usage-<yyyy-MM-dd>-<firstId>-<lastId>.tsv.gz` (the run's UTC date). `firstId` is one
+  past the previous file's `lastId`, not the first row's `Id`, so the files' ranges touch end to
+  end even across an identity jump, as the archive's do: a gap between them is a missing file,
+  and the local pull stops there. The one-time
   backfill of everything through `Id` 5,384,553 is in `archive/`, one file per month
   ([runbooks/usage-log-archive](../runbooks/usage-log-archive.md)). The format is in
   [runbooks/analyze-usage-logs § File format](../runbooks/analyze-usage-logs.md#file-format).
@@ -161,7 +164,9 @@ archive. Production keeps 13 months; the files keep everything. Planned in
   included, so a missed or failed night is caught up by the next run. It reads `MAX(Id)`, waits
   a minute (so an insert that already took an `Id` below it has committed), then reads the rows
   above the watermark by clustered range, 5,000 at a time: a run reads only the new rows. A file
-  holds at most 100,000 rows.
+  holds at most 100,000 rows. Each chunk is written into the gzip stream as it's read, so a run
+  holds one chunk's rows and the compressed file (a few MB) in memory, not the whole file's rows:
+  the B1 plan is short of memory.
 - **Never replaces a file** (the upload is conditioned on the name not existing), and no
   lifecycle rule deletes them. If another instance wrote the same name first, the run stops; the
   next run starts after that file. Two instances could still write overlapping ranges; loading
