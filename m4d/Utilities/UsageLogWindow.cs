@@ -1,12 +1,14 @@
+using m4dModels;
+
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace m4d.Utilities;
 
 /// <summary>
-/// Turns a date range on UsageLog into an Id range, so the admin pages read a clustered range of
-/// the table instead of all of it. There's no index on Date, but Id is an identity column and so
-/// rises with insert time: a binary search over Id finds where the window starts in a few dozen
-/// small seeks.
+/// Turns a date range on UsageLog into the exact range of Ids its rows have, from a seek on
+/// <see cref="DateIndex"/>, so the admin pages read a clustered range of the table instead of all
+/// of it.
 /// </summary>
 public static class UsageLogWindow
 {
@@ -15,21 +17,8 @@ public static class UsageLogWindow
 
     public const int DefaultDays = 30;
 
-    /// <summary>
-    /// Date is the client's event time, and an anonymous visitor's queue can wait in localStorage
-    /// for days before it's sent. The search starts this much earlier than the window, and the
-    /// queries keep their own Date condition to be exact.
-    /// </summary>
-    public static readonly TimeSpan Slack = TimeSpan.FromDays(3);
-
-    /// <summary>
-    /// Each probe takes the latest Date among this many consecutive rows. A late-sent row has an
-    /// old Date, but rows sent around the same time sit next to it, so the maximum tracks insert
-    /// time. That holds while late rows come in runs shorter than this. A run is one client's
-    /// queue, sent together with consecutive Ids, and a queue holds at most 100 events (the
-    /// client's maxQueueSize and LogBatch's limit), so this leaves room for several at once.
-    /// </summary>
-    public const int ProbeRows = 500;
+    /// <summary>The index on UsageLog.Date (migration UsageLogDate).</summary>
+    public const string DateIndex = "IX_UsageLog_Date";
 
     /// <summary>
     /// A days value the pages accept: one of <see cref="DayChoices"/>, or 0 (everything) where
@@ -53,74 +42,55 @@ public static class UsageLogWindow
     }
 
     /// <summary>
-    /// An Id at or below the first row inserted on or after <paramref name="from"/> less
-    /// <see cref="Slack"/>. Every row whose Date is on or after <paramref name="from"/> has an Id
-    /// at least this large, unless its client sat on it for longer than the slack. Returns one past
-    /// the largest Id when no row is that recent, and 0 for an empty table.
+    /// The smallest and largest Id among the rows dated on or after <paramref name="from"/> and,
+    /// when given, before <paramref name="to"/>; null when there are none. Exact, late-sent rows
+    /// (a client's queue can wait days to be sent) included: a query that adds
+    /// <c>Id BETWEEN Lo AND Hi</c> to its own date condition reads a clustered range and misses
+    /// nothing.
     /// </summary>
-    public static Task<long> LowerIdBound(
-        IQueryable<UsageLog> log, DateTimeOffset from, CancellationToken cancellationToken = default)
+    public static async Task<(long Lo, long Hi)?> IdRange(DanceMusicContext context, DateTimeOffset from,
+        DateTimeOffset? to = null, CancellationToken cancellationToken = default)
     {
-        return FirstProbeReaching(log, from - Slack, cancellationToken);
-    }
-
-    /// <summary>
-    /// An Id above every row whose Date is before <paramref name="to"/>, unless its client sat on
-    /// it for longer than <see cref="Slack"/>: a query for a day long past then reads that day's
-    /// rows and not every later one. LogBatch keeps Dates from running ahead of the server's
-    /// clock, so a row's Date is never after its insert time, and every row past the probe that
-    /// found a Date of <paramref name="to"/> plus the slack was inserted later than that.
-    /// </summary>
-    public static async Task<long> UpperIdBound(
-        IQueryable<UsageLog> log, DateTimeOffset to, CancellationToken cancellationToken = default)
-    {
-        var first = await FirstProbeReaching(log, to + Slack, cancellationToken);
-
-        // The probe is ProbeRows rows, not Ids: identity values have gaps (SQL Server skips ahead
-        // after a restart), so end past the probe's last Id rather than at first + ProbeRows.
-        var last = await log
-            .Where(l => l.Id >= first)
-            .OrderBy(l => l.Id)
-            .Take(ProbeRows)
-            .MaxAsync(l => (long?)l.Id, cancellationToken);
-        return (last ?? first) + 1;
-    }
-
-    /// <summary>
-    /// The smallest Id whose probe (the ProbeRows rows from it on) holds a Date on or after
-    /// <paramref name="date"/>: one past the largest Id when none does, and 0 for an empty table.
-    /// </summary>
-    private static async Task<long> FirstProbeReaching(
-        IQueryable<UsageLog> log, DateTimeOffset date, CancellationToken cancellationToken)
-    {
-        var maxId = await log.MaxAsync(l => (long?)l.Id, cancellationToken);
-        if (maxId == null)
+        IdBounds bounds;
+        if (context.Database.IsSqlServer())
         {
-            return 0;
+            // The hint is needed. Without it SQL Server can answer MIN(Id) by reading the
+            // clustered index in Id order until a row matches, costed on the assumption that
+            // matches are spread evenly; they're all at the end, so that reads nearly the whole
+            // table. The Date index holds Id as its row locator, so the seek covers the query.
+            var sql = $"SELECT MIN([Id]) AS [Lo], MAX([Id]) AS [Hi] FROM dbo.UsageLog WITH (INDEX({DateIndex})) "
+                + "WHERE [Date] >= @from" + (to == null ? "" : " AND [Date] < @to");
+            var parameters = new List<SqlParameter> { new("@from", from) };
+            if (to != null)
+            {
+                parameters.Add(new SqlParameter("@to", to.Value));
+            }
+            bounds = (await context.Database.SqlQueryRaw<IdBounds>(sql, [.. parameters])
+                .ToListAsync(cancellationToken))[0];
+        }
+        else
+        {
+            // Other providers (the tests' in-memory database) have no hints, and no plans to fear.
+            var rows = context.UsageLog.Where(l => l.Date >= from);
+            if (to != null)
+            {
+                var end = to.Value;
+                rows = rows.Where(l => l.Date < end);
+            }
+            bounds = new IdBounds
+            {
+                Lo = await rows.MinAsync(l => (long?)l.Id, cancellationToken),
+                Hi = await rows.MaxAsync(l => (long?)l.Id, cancellationToken),
+            };
         }
 
-        var lo = await log.MinAsync(l => l.Id, cancellationToken);
-        var hi = maxId.Value + 1;
-        while (lo < hi)
-        {
-            // There's always a row at or after mid (mid <= maxId), so Max has something to read.
-            var mid = lo + (hi - lo) / 2;
-            var latest = await log
-                .Where(l => l.Id >= mid)
-                .OrderBy(l => l.Id)
-                .Take(ProbeRows)
-                .MaxAsync(l => l.Date, cancellationToken);
-
-            if (latest >= date)
-            {
-                hi = mid;
-            }
-            else
-            {
-                lo = mid + 1;
-            }
-        }
-
-        return lo;
+        return bounds.Lo == null ? null : (bounds.Lo.Value, bounds.Hi.Value);
     }
+}
+
+/// <summary>The row <see cref="UsageLogWindow.IdRange"/> reads; both null when no row matched.</summary>
+public sealed class IdBounds
+{
+    public long? Lo { get; set; }
+    public long? Hi { get; set; }
 }

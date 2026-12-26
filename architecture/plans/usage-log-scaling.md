@@ -1,11 +1,11 @@
 # Usage Log at Scale: Admin Pages, Local Copies and Trimming
 
 **Type:** Plan
-**Status:** Partially implemented (steps 0 to 3 done, step 4 built; the owner's decisions recorded 2026-12-22, see [Decisions](#decisions))
+**Status:** Partially implemented (steps 0 to 4 done, step 5 built; the owner's decisions recorded 2026-12-22, see [Decisions](#decisions))
 **Last verified:** 2026-12-26
-**Code:** `m4d/Controllers/UsageLogController.cs` (admin pages), `m4d/APIControllers/UsageLogController.cs`
+**Code:** `m4d/Controllers/UsageLogController.cs` (admin pages), `m4d/Utilities/UsageLogWindow.cs`, `m4d/APIControllers/UsageLogController.cs`
 (batch endpoint), `m4d/Controllers/DMController.cs` (legacy server-side path), `m4d/Utilities/UsageLogTsv.cs`,
-`m4d/Areas/Admin/Controllers/BackupsController.cs` (local loaders), `m4d/Services/LogFileUploader.cs`,
+`m4d/Areas/Admin/Controllers/BackupsController.cs` (local loaders), `m4d/Services/UsageLogExportService.cs` (export and retention), `m4d/Services/LogFileUploader.cs`,
 `.claude/skills/analyze-logs/fetch_logs.py`
 
 The `/UsageLog` admin pages time out in production, and the local-analysis route described in
@@ -149,7 +149,10 @@ Once C1 has deleted the old rows, add `IX_UsageLog_Date` (~600 inserts a day mak
 cost irrelevant). Done in step 3 on 2026-12-25, on the 2.75 million rows the 13-month retention
 keeps for now: 104 MB, 11.5 minutes to build online on the S0. The binary search can then become a plain
 seek on `Date`. The runbook's warning that indexes "would slow every insert" dates from the
-40,000-a-day era.
+40,000-a-day era. Step 5 did that: `UsageLogWindow.IdRange` takes the window's exact first and last `Id`
+from one seek on the Date index, which needs an index hint (see
+[usage-tracking § Analysis pages](../observability/usage-tracking.md#analysis-pages)), and the pages
+still read a clustered range.
 
 ### A2. Nightly rollup tables (fallback, not needed now)
 
@@ -350,14 +353,14 @@ quiet to show anything.
 | 1 | PR ([#507](https://github.com/music4dance/music4dance/pull/507), done) | A1 windowing by `Id` binary search, 60 s timeout, shared bot pattern list; C3 items 1–3; the unload-handler fix from [Why only about 600 rows a day](#why-only-about-600-rows-a-day) | none |
 | 2 | Ops + runbook (done) | C1 backfill: point-in-time copy, export to `usage-logs/archive/`, verify, delete copy ([runbook](../runbooks/usage-log-archive.md); B1 is `scripts/usage-log-export.cs`, which writes files rather than loading LocalDB); archived through `Id` 5,384,553 on 2026-12-25 | B1 script |
 | 3 | Ops (done) | C1 purge of production rows older than 13 months; index rebuild; add `IX_UsageLog_Date` (migration) ([runbook](../runbooks/usage-log-purge.md); 2,598,665 rows below `Id` 2,616,152 deleted 2026-12-25, `UsageLog` 3.9 to 1.95 GB) | 0, 2 verified |
-| 4 | PR ([#514](https://github.com/music4dance/music4dance/pull/514)) | B2: `UsageLogExportService`, local **Pull usage from production**, "keep Id" loading, `fetch_logs.py usage` and the Mac mini job; rewrite the export section of [runbooks/analyze-usage-logs](../runbooks/analyze-usage-logs.md). As built: [usage-tracking § Export to blob storage](../observability/usage-tracking.md#export-to-blob-storage). The export starts once the app's identity has the role on `usage-logs` and `UsageLog:ExportContainer` is set (the one-time setup there) | none (can run alongside 2–3) |
-| 5 | PR | Ongoing 13-month retention in the export service; A1 switches to the `Date` index | 3, 4 |
+| 4 | PR ([#514](https://github.com/music4dance/music4dance/pull/514), done) | B2: `UsageLogExportService`, local **Pull usage from production**, "keep Id" loading, `fetch_logs.py usage` and the Mac mini job; rewrite the export section of [runbooks/analyze-usage-logs](../runbooks/analyze-usage-logs.md). As built: [usage-tracking § Export to blob storage](../observability/usage-tracking.md#export-to-blob-storage). The export starts once the app's identity has the role on `usage-logs` and `UsageLog:ExportContainer` is set (the one-time setup there) | none (can run alongside 2–3) |
+| 5 | PR (built) | Ongoing 13-month retention in the export service (`UsageLog:RetentionMonths`); A1 switches to the `Date` index. As built: [usage-tracking § Export to blob storage](../observability/usage-tracking.md#export-to-blob-storage), Retention. The first nights catch up on November 2025, which the step 3 purge left because it cut at a month boundary | 3, 4 |
 | 6 | Local analysis | C2 classification of the full history | 2 or 4 |
 | 7 | PR | C3 item 4 (volume caps) tuned from C2; optionally the Cloudflare header | 6 |
 | 8 | PR | C4: remove the server-side path and both usage flags | none |
 
 Step 1 alone makes the production pages load. Steps 2 and 3 give the database back 3.7 GB. Step 4
-replaces the manual export for good.
+replaces the manual export for good, and step 5 keeps the table at 13 months without further manual work.
 
 ## Decisions
 

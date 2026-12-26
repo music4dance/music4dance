@@ -1,3 +1,5 @@
+using System.Globalization;
+
 using Azure.Core;
 using Azure.Storage.Blobs;
 
@@ -35,6 +37,31 @@ public static class UsageLogExportSetup
         return container;
     }
 
+    /// <summary>How long the nightly export keeps rows in the table when UsageLog:RetentionMonths isn't set.</summary>
+    public const int DefaultRetentionMonths = 13;
+
+    /// <summary>
+    /// UsageLog:RetentionMonths: <see cref="DefaultRetentionMonths"/> when it isn't set, and 0
+    /// (keep everything) when it's 0 or isn't a whole number of months, when <paramref name="error"/>
+    /// says why. A bad setting never deletes anything.
+    /// </summary>
+    public static int RetentionMonths(IConfiguration configuration, out string error)
+    {
+        error = null;
+        var value = configuration["UsageLog:RetentionMonths"];
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return DefaultRetentionMonths;
+        }
+        if (!int.TryParse(value, NumberStyles.None,
+                CultureInfo.InvariantCulture, out var months))
+        {
+            error = "UsageLog:RetentionMonths must be a whole number of months (0 keeps every row)";
+            return 0;
+        }
+        return months;
+    }
+
     /// <summary>
     /// Registers the nightly export when UsageLog:ExportContainer is set, signing in with
     /// <paramref name="credential"/> (the app's managed identity in production).
@@ -59,11 +86,21 @@ public static class UsageLogExportSetup
             return services;
         }
 
+        var retention = RetentionMonths(configuration, out var retentionError);
+        if (retentionError != null)
+        {
+            Console.WriteLine($"[UsageExport] WARNING: rows kept indefinitely, {retentionError}");
+        }
+
         var store = new BlobUsageLogFileStore(new BlobContainerClient(container, credential));
         services.AddSingleton<IHostedService>(provider => new UsageLogExportService(
             store, provider.GetRequiredService<IServiceScopeFactory>(),
-            provider.GetRequiredService<ILogger<UsageLogExportService>>(), TimeProvider.System));
-        Console.WriteLine($"[UsageExport] New usage rows copied nightly to {container}");
+            provider.GetRequiredService<ILogger<UsageLogExportService>>(), TimeProvider.System)
+        {
+            RetentionMonths = retention,
+        });
+        Console.WriteLine($"[UsageExport] New usage rows copied nightly to {container}; " +
+            (retention > 0 ? $"rows older than {retention} months deleted once exported" : "rows kept indefinitely"));
         return services;
     }
 

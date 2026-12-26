@@ -178,6 +178,132 @@ public class UsageLogExportTests
             UsageLogExportService.UntilNextRun(new DateTimeOffset(2026, 12, 27, 10, 0, 0, TimeSpan.Zero)));
     }
 
+    // ---- trim -----------------------------------------------------------------------------
+
+    /// <summary>A row written <paramref name="monthsAgo"/> months before Now.</summary>
+    private static UsageLog Aged(long id, int monthsAgo, int minutes = 0) => new()
+    {
+        Id = id,
+        UsageId = $"u{id}",
+        Date = Now.AddMonths(-monthsAgo).AddMinutes(minutes),
+        Page = "/song",
+        UserAgent = "Mozilla/5.0",
+    };
+
+    private static DanceMusicContext Context(IEnumerable<UsageLog> rows)
+    {
+        var context = new DanceMusicContext(new DbContextOptionsBuilder<DanceMusicContext>()
+            .UseInMemoryDatabase($"usage-trim-{Guid.NewGuid()}").Options);
+        context.UsageLog.AddRange(rows);
+        _ = context.SaveChanges();
+        return context;
+    }
+
+    private static UsageLogExportService Trimmer(FakeStore store, int retentionMonths = 13, int deleteRows = 500) =>
+        new(store, new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
+            NullLogger<UsageLogExportService>.Instance, new FixedTime(Now))
+        {
+            RetentionMonths = retentionMonths,
+            DeleteRows = deleteRows,
+            DeletePause = TimeSpan.Zero,
+        };
+
+    private static long[] Ids(DanceMusicContext context) =>
+        [.. context.UsageLog.AsNoTracking().OrderBy(u => u.Id).Select(u => u.Id)];
+
+    [TestMethod]
+    [DataRow(new[] { "archive/usage-2026-11-1-3.tsv.gz", "daily/usage-2026-12-26-4-9.tsv.gz" }, 9L)]
+    [DataRow(new[] { "daily/usage-2026-12-26-4-9.tsv.gz", "archive/usage-2026-11-1-3.tsv.gz" }, 9L)]
+    [DataRow(new[] { "archive/usage-2026-11-1-3.tsv.gz", "daily/usage-2026-12-26-5-9.tsv.gz" }, 3L)]
+    [DataRow(new[] { "archive/usage-2026-11-2-3.tsv.gz" }, 0L)]
+    [DataRow(new[] { "daily/usage-2026-12-26-1-6.tsv.gz", "daily/usage-2026-12-26-4-8.tsv.gz", "x.txt" }, 8L)]
+    public void ExportedThrough_StopsAtTheFirstGap(string[] names, long expected)
+    {
+        Assert.AreEqual(expected, UsageLogExportService.ExportedThrough(names));
+    }
+
+    [TestMethod]
+    public async Task Trim_DeletesExportedRowsPastTheRetention_InBatches()
+    {
+        var store = new FakeStore();
+        store.Files["archive/usage-2025-10-1-5.tsv.gz"] = [];
+        store.Files["daily/usage-2026-12-26-6-8.tsv.gz"] = [];
+        using var context = Context([
+            Aged(1, 15), Aged(2, 14), Aged(3, 14, 1), Aged(4, 13, 1), Aged(5, 12), Aged(6, 1),
+            // Sent late: an old Date on a new row
+            Aged(7, 14), Aged(8, 0),
+        ]);
+
+        var deleted = await Trimmer(store, deleteRows: 2).TrimAsync(context, CancellationToken.None);
+
+        Assert.AreEqual(4L, deleted);
+        // Row 4 is 13 months less a minute old: still kept
+        CollectionAssert.AreEqual(new long[] { 4, 5, 6, 8 }, Ids(context));
+    }
+
+    [TestMethod]
+    public async Task Trim_KeepsRowsNoFileHas()
+    {
+        var store = new FakeStore();
+        // Ids 4 and 5 are in no file
+        store.Files["archive/usage-2025-10-1-3.tsv.gz"] = [];
+        store.Files["daily/usage-2026-12-26-6-8.tsv.gz"] = [];
+        using var context = Context([Aged(1, 15), Aged(4, 15), Aged(6, 15), Aged(9, 15)]);
+
+        Assert.AreEqual(1L, await Trimmer(store).TrimAsync(context, CancellationToken.None));
+        CollectionAssert.AreEqual(new long[] { 4, 6, 9 }, Ids(context));
+    }
+
+    [TestMethod]
+    public async Task Trim_WithNoRetention_DeletesNothing()
+    {
+        var store = new FakeStore();
+        store.Files["archive/usage-2025-10-1-3.tsv.gz"] = [];
+        using var context = Context([Aged(1, 40), Aged(2, 30)]);
+
+        Assert.AreEqual(0L, await Trimmer(store, retentionMonths: 0).TrimAsync(context, CancellationToken.None));
+        Assert.HasCount(2, Ids(context));
+    }
+
+    [TestMethod]
+    public async Task TryExport_TrimsOnlyWhenAsked()
+    {
+        var store = new FakeStore();
+        store.Files["archive/usage-2025-10-1-2.tsv.gz"] = [];
+        var name = $"trim-scope-{Guid.NewGuid()}";
+        var services = new ServiceCollection()
+            .AddDbContext<DanceMusicContext>(o => o.UseInMemoryDatabase(name))
+            .BuildServiceProvider();
+        using (var scope = services.CreateScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<DanceMusicContext>();
+            context.UsageLog.AddRange(Aged(1, 20), Aged(2, 20), Aged(3, 1));
+            _ = await context.SaveChangesAsync();
+        }
+        var service = new UsageLogExportService(store, services.GetRequiredService<IServiceScopeFactory>(),
+            NullLogger<UsageLogExportService>.Instance, new FixedTime(Now))
+        {
+            SettleDelay = TimeSpan.Zero,
+            RetentionMonths = 13,
+            DeletePause = TimeSpan.Zero,
+        };
+
+        await service.TryExportAsync(trim: false, CancellationToken.None);
+        using (var scope = services.CreateScope())
+        {
+            Assert.HasCount(3, Ids(scope.ServiceProvider.GetRequiredService<DanceMusicContext>()));
+        }
+        // Row 3 went into a daily file, so the next export finds nothing new
+        Assert.HasCount(2, store.Files);
+
+        await service.TryExportAsync(trim: true, CancellationToken.None);
+        using (var scope = services.CreateScope())
+        {
+            CollectionAssert.AreEqual(new long[] { 3 },
+                Ids(scope.ServiceProvider.GetRequiredService<DanceMusicContext>()));
+        }
+    }
+
     // ---- loader ---------------------------------------------------------------------------
 
     [TestMethod]
