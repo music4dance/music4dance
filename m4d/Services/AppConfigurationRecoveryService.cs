@@ -94,7 +94,8 @@ public class AppConfigurationRecoveryService(
         {
             message += $" Still not configured: {string.Join(", ", stillMissing)}.";
         }
-        foreach (var note in new[] { RequestLogSetup.RestartNote(configuration), AppLogUploadSetup.RestartNote(configuration) }
+        foreach (var note in new[] { RequestLogSetup.RestartNote(configuration), AppLogUploadSetup.RestartNote(configuration),
+            UsageLogExportSetup.RestartNote(configuration) }
             .Where(n => n != null))
         {
             message += " " + note;

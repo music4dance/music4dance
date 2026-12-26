@@ -11,6 +11,7 @@ Usage:
   python -I fetch_logs.py requests [--from blob|home] [--hours 24]
   python -I fetch_logs.py app-log [--days 7]
   python -I fetch_logs.py http [--hours 24]
+  python -I fetch_logs.py usage [--daily-only]
   (--root DIR, before the command, moves the tree; default local/logs)
 
 Layout under the root:
@@ -34,6 +35,11 @@ Layout under the root:
                 insights-logs-appservicehttplogs. Behind Cloudflare its client IP is the edge
                 server, but it's the only log with response bytes and requests that never
                 reached the app.
+  usage/        the UsageLog export files from container usage-logs (gzip TSV, named
+                usage-<period>-<firstId>-<lastId>.tsv.gz): archive/ (one per month, the one-time
+                backfill) and daily/ (UsageLogExportService, every night). They never change, so
+                only files not already here are downloaded. The local Backup & Restore page's
+                Pull usage from production reads them from here.
   reports/      Markdown summaries the skills write (traffic-<date>.md).
   .fetched.json when each source was last fetched (UTC).
 
@@ -60,6 +66,8 @@ RESOURCE_GROUP = "m4d-Web"
 CONTAINER = "insights-logs-appservicehttplogs"
 APP_CONTAINER = "app-request-logs"
 DIAG_CONTAINER = "app-diagnostic-logs"
+USAGE_CONTAINER = "usage-logs"
+USAGE_FILE = re.compile(r"^(archive|daily)/usage-(\d{4}-\d{2}(?:-\d{2})?)-(\d+)-(\d+)\.tsv\.gz$")
 APPS = ("msc4dnc", "m4d-test")
 KUDU_DIR = "https://msc4dnc.scm.azurewebsites.net/api/vfs/LogFiles/requests/"
 HOUR = re.compile(r"/y=(\d{4})/m=(\d{2})/d=(\d{2})/h=(\d{2})/")
@@ -339,6 +347,34 @@ def fetch_http(args, root):
     print_http_status(root)
 
 
+# ---- usage --------------------------------------------------------------------------------
+
+def fetch_usage(args, root):
+    """The usage export files not already in root/usage. They're written once and never change,
+    so a file that's here (at any size but a .part) is done."""
+    dest = root / "usage"
+    blobs = json.loads(az_blob("storage", "blob", "list", "-c", USAGE_CONTAINER, "--num-results", "*",
+                               "--query", "[].name", "-o", "json"))
+    wanted = [n for n in blobs if USAGE_FILE.match(n) and not (args.daily_only and n.startswith("archive/"))
+              and not (dest / n).exists()]
+
+    def fetch(name):
+        local = dest / name
+        local.parent.mkdir(parents=True, exist_ok=True)
+        part = local.with_name(local.name + ".part")
+        az_blob("storage", "blob", "download", "-c", USAGE_CONTAINER, "-n", name, "-f", str(part),
+                "--overwrite", "true", "-o", "none")
+        part.replace(local)
+        return name
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for name in pool.map(fetch, wanted):
+            print("downloaded", name)
+    stamp(root, "usage")
+    print(f"{len(wanted)} file(s) downloaded into {dest}")
+    print_usage_status(root)
+
+
 # ---- status -------------------------------------------------------------------------------
 
 def last_line(path, pattern):
@@ -404,12 +440,28 @@ def print_http_status(root, stamps=None):
         print("    no PT1H.json")
 
 
+def print_usage_status(root, stamps=None):
+    stamps = stamps if stamps is not None else read_stamps(root)
+    files = [m for m in (USAGE_FILE.match(p.relative_to(root / "usage").as_posix())
+                         for p in (root / "usage").rglob("usage-*.tsv.gz")) if m]
+    print(f"usage/  fetched {fmt_age(age(stamps, 'usage'))}")
+    if not files:
+        print("    no usage-*.tsv.gz")
+        return
+    for folder in ("archive", "daily"):
+        group = sorted((int(m.group(3)), int(m.group(4)), m.group(2)) for m in files if m.group(1) == folder)
+        if group:
+            print(f"    {folder}/: {len(group)} file(s), Id {group[0][0]:,} .. {group[-1][1]:,} "
+                  f"({group[0][2]} .. {group[-1][2]})")
+
+
 def status(args, root):
     stamps = read_stamps(root)
     print(f"Logs under {root} (now {utcnow():%Y-%m-%d %H:%M} UTC)")
     print_app_status(root, stamps)
     print_requests_status(root, stamps)
     print_http_status(root, stamps)
+    print_usage_status(root, stamps)
     reports = sorted((root / "reports").glob("*.md"))
     if reports:
         print(f"reports/  {', '.join(p.name for p in reports[-5:])}")
@@ -442,10 +494,14 @@ def main():
     h = sub.add_parser("http", help="the App Service HTTP log, into <root>/http")
     h.add_argument("--hours", type=int, default=24, help="how far back to fetch (default 24)")
 
+    u = sub.add_parser("usage", help="the UsageLog export files, into <root>/usage")
+    u.add_argument("--daily-only", action="store_true",
+                   help="skip archive/ (the one-time backfill, about 320 MB)")
+
     args = ap.parse_args()
     root = Path(args.root)
     {"status": status, "app-service": fetch_app_service, "requests": fetch_requests,
-     "app-log": fetch_app_log, "http": fetch_http}[args.command](args, root)
+     "app-log": fetch_app_log, "http": fetch_http, "usage": fetch_usage}[args.command](args, root)
 
 
 if __name__ == "__main__":

@@ -129,4 +129,53 @@ public class UsageLogTsvTests
 
         Assert.AreEqual(-1, reader.Peek());
     }
+
+    [TestMethod]
+    public void Write_RoundTripsThroughRead()
+    {
+        var row = new UsageLog
+        {
+            Id = 5384554,
+            UsageId = "abc",
+            UserName = null,
+            Date = new DateTimeOffset(2026, 12, 26, 1, 2, 3, TimeSpan.FromHours(-8)).AddTicks(1234567),
+            Page = "/song",
+            Query = "a\tb",
+            Filter = "x\r\ny",
+            Referrer = "https://example.com/",
+            UserAgent = "Mozilla/5.0",
+        };
+        using var writer = new StringWriter();
+
+        Assert.AreEqual(1, UsageLogTsv.Write(writer, [row]));
+
+        Assert.StartsWith(Header + "\n", writer.ToString());
+        using var reader = new StringReader(writer.ToString());
+        var back = UsageLogTsv.Read(reader).Single();
+        Assert.AreEqual(row.Id, back.Id);
+        Assert.AreEqual(row.Date, back.Date);
+        Assert.AreEqual(row.Date.Offset, back.Date.Offset);
+        Assert.AreEqual(string.Empty, back.UserName);
+        Assert.AreEqual("a b", back.Query);
+        Assert.AreEqual("x  y", back.Filter);
+        Assert.AreEqual(row.UserAgent, back.UserAgent);
+    }
+
+    [TestMethod]
+    public void FileName_ParsesArchiveAndDailyNames()
+    {
+        Assert.AreEqual(new UsageLogFileName("archive/usage-2024-03-1-129047.tsv.gz", "2024-03", 1, 129047),
+            UsageLogFileName.Parse("archive/usage-2024-03-1-129047.tsv.gz"));
+        Assert.AreEqual(new UsageLogFileName("daily/usage-2026-12-27-5384554-5385000.tsv.gz", "2026-12-27", 5384554, 5385000),
+            UsageLogFileName.Parse("daily/usage-2026-12-27-5384554-5385000.tsv.gz"));
+        Assert.AreEqual("daily/usage-2026-12-27-5384554-5385000.tsv.gz",
+            UsageLogFileName.Daily(new DateOnly(2026, 12, 27), 5384554, 5385000));
+    }
+
+    [TestMethod]
+    [DataRow("daily/usage-2026-12-27-9-3.tsv.gz")]
+    [DataRow("daily/usage-2026-12-27.partial")]
+    [DataRow("daily/notes.txt")]
+    [DataRow("usage-2026-1-2.tsv.gz")]
+    public void FileName_RejectsOtherNames(string name) => Assert.IsNull(UsageLogFileName.Parse(name));
 }

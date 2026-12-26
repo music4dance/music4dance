@@ -7,7 +7,11 @@ using m4d.Utilities;
 using m4dModels;
 
 using Microsoft.AspNetCore.Identity;
+using Azure.Identity;
+using Azure.Storage.Blobs;
+
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -15,6 +19,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.FeatureManagement;
 
+using System.IO.Compression;
 using System.Net.Mime;
 
 namespace m4d.Areas.Admin.Controllers;
@@ -445,7 +450,7 @@ public class BackupsController(
     [ValidateAntiForgeryToken]
     [DisableRequestSizeLimit]
     [RequestFormLimits(ValueLengthLimit = int.MaxValue, MultipartBodyLengthLimit = int.MaxValue)]
-    public async Task<ActionResult> LoadUsage(IFormFile fileUpload, int batchSize = 5000)
+    public async Task<ActionResult> LoadUsage(IFormFile fileUpload, int batchSize = 5000, bool keepId = false)
     {
         try
         {
@@ -462,12 +467,14 @@ public class BackupsController(
             StartAdminTask("UploadUsage");
             AdminMonitor.UpdateTask("UploadFile");
 
-            await using var stream = fileUpload.OpenReadStream();
+            await using var stream = OpenUsageFile(fileUpload.OpenReadStream(), fileUpload.FileName);
             using var tr = new StreamReader(stream);
 
-            var count = await LoadUsageRecordsAsync(UsageLogTsv.Read(tr), validBatchSize);
+            var count = keepId
+                ? await LoadUsageKeepingIdsAsync(UsageLogTsv.Read(tr), validBatchSize, truncate: false)
+                : await LoadUsageRecordsAsync(UsageLogTsv.Read(tr), validBatchSize);
 
-            return CompleteAdminTask(true, $"Usage Loaded (incremental): {count} records");
+            return CompleteAdminTask(true, $"Usage Loaded (incremental{(keepId ? ", keeping Ids" : "")}): {count} records");
         }
         catch (Exception e)
         {
@@ -483,7 +490,8 @@ public class BackupsController(
         [FromServices] AppDataPaths appDataPaths,
         string fileName = "usage.tsv",
         int batchSize = 5000,
-        bool truncate = true)
+        bool truncate = true,
+        bool keepId = false)
     {
         try
         {
@@ -519,7 +527,7 @@ public class BackupsController(
             var fileInfo = new FileInfo(filePath);
             AdminMonitor.UpdateTask($"Found file: {fileInfo.Length / (1024.0 * 1024.0):F2} MB");
 
-            if (truncate)
+            if (truncate && !keepId)
             {
                 AdminMonitor.UpdateTask("Truncating table");
                 _ = await Database.Context.Database.ExecuteSqlRawAsync("TRUNCATE TABLE UsageLog");
@@ -528,17 +536,19 @@ public class BackupsController(
             AdminMonitor.UpdateTask("Streaming file");
 
             // Use large buffer for efficient streaming of large files
-            await using var stream = new FileStream(
+            await using var stream = OpenUsageFile(new FileStream(
                 filePath,
                 FileMode.Open,
                 FileAccess.Read,
                 FileShare.Read,
                 bufferSize: 65536,
-                useAsync: true);
+                useAsync: true), safeFileName);
 
             using var tr = new StreamReader(stream, bufferSize: 65536);
 
-            var count = await LoadUsageRecordsAsync(UsageLogTsv.Read(tr), validBatchSize);
+            var count = keepId
+                ? await LoadUsageKeepingIdsAsync(UsageLogTsv.Read(tr), validBatchSize, truncate)
+                : await LoadUsageRecordsAsync(UsageLogTsv.Read(tr), validBatchSize);
 
             return CompleteAdminTask(true, $"Usage Loaded from AppData: {count:N0} records");
         }
@@ -546,6 +556,86 @@ public class BackupsController(
         {
             return FailAdminTask($"LoadUsageFromAppData: {e.Message}", e);
         }
+    }
+
+    //
+    // POST: /Admin/Backups/PullUsage (not in Production)
+    // Loads the usage export files (container usage-logs in m4dlogs: the archive and the nightly
+    // UsageLogExportService files) whose rows are newer than the local table's, keeping
+    // production's Ids. Files already in local/logs/usage (fetch_logs.py usage) are read from
+    // there; the rest are downloaded into it. Signs in as you (az login, or Visual Studio / VS
+    // Code), which needs Storage Blob Data Reader on m4dlogs.
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public ActionResult PullUsage([FromServices] IWebHostEnvironment environment, bool truncate = false)
+    {
+        if (environment.IsProduction())
+        {
+            return NotFound();
+        }
+
+        var container = new Uri(Configuration["UsageLog:PullContainer"] ?? UsageLogExportSetup.DefaultPullContainer);
+        var folder = Configuration["UsageLog:LocalFolder"]
+            ?? Path.GetFullPath(Path.Combine(environment.ContentRootPath, "..", "local", "logs", "usage"));
+        return RunAdminTask("PullUsage", async dms =>
+        {
+            // Your own sign-in, not the app's: a service principal in AZURE_* settings may not
+            // have a role on m4dlogs
+            var credential = new ChainedTokenCredential(new AzureCliCredential(), new DefaultAzureCredential(
+                new DefaultAzureCredentialOptions
+                {
+                    ExcludeEnvironmentCredential = true,
+                    ExcludeManagedIdentityCredential = true,
+                    ExcludeWorkloadIdentityCredential = true,
+                }));
+            var pull = new UsageLogPull(folder, new BlobUsageLogFileStore(new BlobContainerClient(container, credential)));
+
+            await using var connection = new SqlConnection(dms.Context.Database.GetConnectionString());
+            await connection.OpenAsync();
+            if (truncate)
+            {
+                AdminMonitor.UpdateTask("Truncating table");
+                await SqlUsageLogSink.TruncateAsync(connection, CancellationToken.None);
+            }
+            var afterId = await SqlUsageLogSink.MaxIdAsync(connection, CancellationToken.None);
+            var result = await pull.PullAsync(afterId, new SqlUsageLogSink(connection), 5000,
+                (phase, rows) => AdminMonitor.UpdateTask(phase, (int)Math.Min(rows, int.MaxValue)),
+                CancellationToken.None);
+
+            var message = result.Files == 0
+                ? $"nothing newer than Id {afterId:N0}"
+                : $"{result.Rows:N0} rows from {result.Files} file(s) ({result.Downloaded} downloaded), "
+                    + $"Id {afterId + 1:N0} to {result.LastId:N0}";
+            return result.StoreError == null
+                ? message
+                : $"{message}. Only the files in {folder} were read: couldn't list {container} ({result.StoreError})";
+        });
+    }
+
+    /// <summary>A usage file's stream, decompressed when the name ends in .gz.</summary>
+    private static Stream OpenUsageFile(Stream stream, string name) =>
+        name.EndsWith(".gz", StringComparison.OrdinalIgnoreCase)
+            ? new GZipStream(stream, CompressionMode.Decompress)
+            : stream;
+
+    /// <summary>
+    /// Loads <paramref name="records"/> keeping their Ids (production's, in an export file),
+    /// skipping those at or below the table's highest Id, so a rerun adds nothing twice.
+    /// </summary>
+    private async Task<long> LoadUsageKeepingIdsAsync(IEnumerable<UsageLog> records, int batchSize, bool truncate)
+    {
+        await using var connection = new SqlConnection(Database.Context.Database.GetConnectionString());
+        await connection.OpenAsync();
+        if (truncate)
+        {
+            AdminMonitor.UpdateTask("Truncating table");
+            await SqlUsageLogSink.TruncateAsync(connection, CancellationToken.None);
+        }
+        var afterId = await SqlUsageLogSink.MaxIdAsync(connection, CancellationToken.None);
+        AdminMonitor.UpdateTask($"Loading records after Id {afterId:N0}");
+        var (added, _) = await UsageLogLoader.LoadAsync(records, afterId, new SqlUsageLogSink(connection), batchSize,
+            n => AdminMonitor.UpdateTask("Loading records", (int)Math.Min(n, int.MaxValue)), CancellationToken.None);
+        return added;
     }
 
     /// <summary>

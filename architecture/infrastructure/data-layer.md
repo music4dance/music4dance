@@ -236,8 +236,10 @@ either; `ReloadDatabase`'s Reload mode is the only caller of the private `Restor
   `UpdateSongs`, which creates, updates, merges or deletes songs in the index.
 - **Admin**: like Update, but songs go through `SongIndex.AdminEditSong`.
 
-`LoadUsage` and `LoadUsageFromAppData` (non-production only) are narrower loaders on the same
-page; usage loading is covered in [usage-tracking](../observability/usage-tracking.md).
+`PullUsage` (Pull usage from production), `LoadUsage` and `LoadUsageFromAppData` (non-production
+only) are narrower loaders on the same page; usage loading is covered in
+[runbooks/analyze-usage-logs](../runbooks/analyze-usage-logs.md#saving-and-loading-usage-data)
+and the nightly export in [usage-tracking](../observability/usage-tracking.md#export-to-blob-storage).
 
 ## Future improvements
 

@@ -95,11 +95,40 @@
 
 <environment exclude="Production">
     <h3 class="h5">Load usage data</h3>
+    <p>
+        <strong>Pull usage from production:</strong> loads the rows newer than this table's highest
+        Id from the nightly export (container <code>usage-logs</code> in <code>m4dlogs</code>),
+        keeping production's Ids. Files already in <code>local/logs/usage</code>
+        (<code>fetch_logs.py usage</code>) are read from there; the rest are downloaded into it.
+        Needs <code>az login</code> with Storage Blob Data Reader on <code>m4dlogs</code>. The first
+        pull loads the whole archive: millions of rows, which takes a while.
+    </p>
+    @using (Html.BeginForm("PullUsage", "Backups", FormMethod.Post, new { @class = "mb-3" }))
+    {
+        @Html.AntiForgeryToken()
+        <div class="mb-1">
+            <input type="checkbox" name="truncate" id="pullTruncate" value="true" />
+            <input type="hidden" name="truncate" value="false" />
+            <label for="pullTruncate">
+                Truncate the table first (do this once if it was loaded without production's Ids)
+            </label>
+        </div>
+        <button type="submit" class="btn btn-sm btn-primary">Pull usage from production</button>
+    }
+
+    <p>
+        With <strong>Keep Ids</strong>, the loaders below keep the file's Ids (an export file's are
+        production's) and skip rows at or below the table's highest Id, so a rerun adds nothing
+        twice. Without it, every row gets a new Id. Either reads <code>.tsv.gz</code> files too.
+    </p>
     <p><strong>Incremental, from a file upload:</strong></p>
     @using (Html.BeginForm("LoadUsage", "Backups", FormMethod.Post, new { enctype = "multipart/form-data", @class = "mb-3" }))
     {
         @Html.AntiForgeryToken()
         <input type="file" name="FileUpload" class="form-control form-control-sm d-inline-block w-auto" />
+        <input type="checkbox" name="keepId" id="uploadKeepId" value="true" />
+        <input type="hidden" name="keepId" value="false" />
+        <label for="uploadKeepId">Keep Ids</label>
         <button type="submit" class="btn btn-sm btn-primary">Load (incremental)</button>
     }
 
@@ -119,6 +148,11 @@
             <input type="checkbox" name="truncate" id="truncate" value="true" checked="checked" />
             <input type="hidden" name="truncate" value="false" />
             <label for="truncate">Truncate the table first</label>
+        </div>
+        <div class="mb-1">
+            <input type="checkbox" name="keepId" id="appDataKeepId" value="true" />
+            <input type="hidden" name="keepId" value="false" />
+            <label for="appDataKeepId">Keep Ids</label>
         </div>
         <button type="submit" class="btn btn-sm btn-primary">Load from App_Data</button>
     }

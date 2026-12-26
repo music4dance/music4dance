@@ -22,7 +22,8 @@ Steps (see architecture/plans/site-monitoring-and-alerting.md, section 3):
    digest says so), so the bot classification and throttle settings stay current.
 2. fetch_logs.py requests and http, for the last 26 hours (incremental), and app-log (the App
    Service warnings and errors, from blob) for 2 days, so a morning triage (the triage-logs
-   skill) has every source on disk without signing in to Azure.
+   skill) has every source on disk without signing in to Azure; and usage (the nightly UsageLog
+   export files), so local/logs/usage has them for the Pull usage from production loader.
 3. analyze_http_logs.py --json for the previous UTC day, and for any of the 14 days before
    it that has no summary yet (so the baseline fills in after a gap or on first run).
 4. traffic_digest.py for that day: a plain daily email on Mondays, and an INCIDENT email
@@ -88,6 +89,17 @@ def fetch_app_log():
     except RuntimeError as failed:
         print(f"App log fetch failed:\n{failed}", flush=True)  # the full error, for the job log
         return f"App log fetch failed (the triage will lack warnings and errors): {str(failed).splitlines()[0]}"
+    return None
+
+
+def fetch_usage():
+    """The UsageLog export files (new ones only). The digest doesn't use them, so a failure here
+    is a line in the job log, not a failed job."""
+    try:
+        run(PY, "-I", SKILL / "../analyze-logs/fetch_logs.py", "usage", capture=True)
+    except RuntimeError as failed:
+        print(f"Usage fetch failed:\n{failed}", flush=True)
+        return f"Usage export fetch failed: {str(failed).splitlines()[0]}"
     return None
 
 
@@ -182,9 +194,7 @@ def main():
     notes.append(update_checkout())
     if not args.skip_fetch:
         fetch()
-        note = fetch_app_log()
-        if note:
-            notes.append(note)
+        notes.extend(n for n in (fetch_app_log(), fetch_usage()) if n)
 
     # Baseline days first. A baseline day with no records is skipped (the request log only
     # began 2026-11-17, and the digest says how many days it compared against).
