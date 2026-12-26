@@ -29,7 +29,7 @@ DanceLib  <--  m4dModels  <--  m4d  <--  m4d.Sandbox
 | `m4dModels.Sandbox` | `m4dModels.Sandbox/` | In-memory stand-ins for external services (`SongIndexLocal`, `LocalSearchServiceManager`, `LocalDanceStatsFileManager`, `SandboxServiceFactory`) plus seed data in `TestData/`. Used by the sandbox host and by the test projects. |
 | `m4d.Sandbox` | `m4d.Sandbox/` | A host that runs the real `m4d` app with no Azure, SQL Server or OAuth dependencies. See [contributor-test-environments](dev-testing/contributor-test-environments.md). |
 | `DanceLibrary.Tests`, `m4dModels.Tests`, `m4d.Tests` | `DanceTests/`, `m4dModels.Tests/`, `m4d.Tests/` | MSTest suites. See [testing-patterns](dev-testing/testing-patterns.md). |
-| `SelfCrawler` | `SelfCrawler/` | Manual-only Selenium crawler that checks the live site and writes the site-search page index. Never run in CI. |
+| `SelfCrawler` | `SelfCrawler/` | Selenium crawler that checks the site and writes the site-search page index. Not part of CI; the Page index and Error check workflows each run specific tests. |
 | `architecture` | `architecture/` | Documentation-only project, so these docs show up in Visual Studio. It has no build output. |
 
 Outside the solution:

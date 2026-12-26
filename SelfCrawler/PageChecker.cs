@@ -28,8 +28,11 @@ public abstract class PageChecker : IDisposable
     protected bool CheckSite(Crawler<bool> crawler)
     {
         Crawler = crawler;
-        var results = Crawler.CrawlPages(CrawlPage);
-        return results.All(r => r);
+        var siteMapPassed = true;
+        var results = Crawler.CrawlPages(CrawlPage, driver => siteMapPassed = CheckSiteMap(driver));
+        // A site map that didn't render links nothing, which would otherwise pass
+        Assert.AreNotEqual(0, results.Count, "No pages found on the site map");
+        return siteMapPassed && results.All(r => r);
     }
 
     protected bool CheckPage(Crawler<bool> crawler)
@@ -43,6 +46,9 @@ public abstract class PageChecker : IDisposable
         var sep = relativePath.Contains('?') ? "&" : "?";
         driver.Navigate().GoToUrl($"{root}{relativePath}{sep}flat=true");
     }
+
+    /// <summary>Checks the site map itself, before any of the pages it links are crawled.</summary>
+    protected virtual bool CheckSiteMap(IWebDriver driver) => true;
 
     protected abstract bool CrawlPage(string relativePath, string root, IWebDriver driver);
 }
