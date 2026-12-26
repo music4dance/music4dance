@@ -76,6 +76,19 @@ steps:
     displayName: "Build Vue.js ClientApp"
     workingDirectory: m4d/ClientApp/
 
+  # On 2026-12-26 a run deployed a package with no wwwroot/vclient, and the app crash-looped at
+  # startup for over an hour (ClientBuildFolder.Ensure can't create the folder on the read-only
+  # Run From Package mount). Stop here if the client build left nothing behind.
+  - script: |
+      set -euo pipefail
+      if [ ! -f ../wwwroot/vclient/.vite/manifest.json ]; then
+        echo "##vso[task.logissue type=error]yarn build left no wwwroot/vclient/.vite/manifest.json"
+        exit 1
+      fi
+      echo "Client build: $(find ../wwwroot/vclient/assets -type f | wc -l) files in wwwroot/vclient/assets"
+    displayName: "Check the client build output"
+    workingDirectory: m4d/ClientApp/
+
   # ===== SERVER BUILD =====
   - task: UseDotNet@2
     displayName: "Install .NET 10 SDK"
@@ -110,6 +123,29 @@ steps:
       publishWebProjects: false
       projects: "m4d/m4d.csproj"
       arguments: "--configuration $(buildConfiguration) --runtime linux-x64"
+
+  # ===== CHECK THE PACKAGE =====
+  # The last gate before anything on the app changes: the zip the deploy step picks up must hold
+  # the client build. Without it the app can't start (see "Check the client build output").
+  # Checks every zip the deploy's package pattern can match, so it can't check one and deploy
+  # another.
+  - script: |
+      set -euo pipefail
+      mapfile -t ZIPS < <(find "$(System.DefaultWorkingDirectory)" -name '*.zip')
+      if [ ${#ZIPS[@]} -ne 1 ]; then
+        echo "##vso[task.logissue type=error]Expected one package zip, found ${#ZIPS[@]}: ${ZIPS[*]:-none}"
+        exit 1
+      fi
+      ZIP=${ZIPS[0]}
+      LISTING=$(unzip -Z1 "$ZIP")
+      for REQUIRED in wwwroot/vclient/.vite/manifest.json m4d.dll; do
+        if ! grep -qx "$REQUIRED" <<< "$LISTING"; then
+          echo "##vso[task.logissue type=error]$ZIP has no $REQUIRED: not deploying it"
+          exit 1
+        fi
+      done
+      echo "$ZIP: $(grep -c '^wwwroot/vclient/assets/' <<< "$LISTING") client assets, $(wc -l <<< "$LISTING") files"
+    displayName: "Check the package holds the client build"
 
   # ===== RUN FROM PACKAGE =====
   # Kudu decides when the zip arrives whether to extract it into wwwroot or keep it in
@@ -261,3 +297,38 @@ steps:
         else
           az webapp config set --ids "$APP_ID" --generic-configurations '{"healthCheckPath": "/health/ready"}'
         fi
+
+  # ===== SMOKE TEST =====
+  # Fails the run when the deployed app doesn't serve a song list within ten minutes. A song list
+  # needs the app to start, Search to answer and the page to render, and it's what readers notice
+  # first. On 2026-12-26 a package without the client build crash-looped every uncached page for
+  # over an hour while this pipeline reported success, and the cached home page hid it. Asks the
+  # app's own host name, so Cloudflare's cache can't answer for it, every 15 seconds, well under
+  # CrawlerThrottle's 20 a minute. A failure here doesn't roll back: redeploy the last good build
+  # (see architecture/runbooks/deploy.md, Rollback).
+  - task: AzureCLI@2
+    displayName: "Smoke test: a song list loads"
+    condition: succeeded()
+    inputs:
+      azureSubscription: "m4d-release"
+      scriptType: "bash"
+      scriptLocation: "inlineScript"
+      inlineScript: |
+        set -uo pipefail
+        APP=$(appName)
+        GROUP=$(az webapp list --query "[?name=='$APP'].resourceGroup" -o tsv)
+        HOST=$(az webapp show -g "$GROUP" -n "$APP" --query defaultHostName -o tsv)
+        URL="https://$HOST/song/search/?dances=SWZ"
+        START=$SECONDS
+        CODE=none
+        while [ $((SECONDS - START)) -lt 600 ]; do
+          CODE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 30 -A "music4dance-deploy-smoke" "$URL" || true)
+          if [ "$CODE" = "200" ]; then
+            echo "$URL answered 200 after $((SECONDS - START))s"
+            exit 0
+          fi
+          echo "$((SECONDS - START))s: $CODE"
+          sleep 15
+        done
+        echo "##vso[task.logissue type=error]$URL still answers $CODE ten minutes after the deploy. Check the container log for a startup crash and redeploy the last good build."
+        exit 1
