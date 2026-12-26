@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 
 // The links a reader follows from a dance or tag to a filtered song list: the "List all <dance>
 // songs" item in DanceModal, the options in TagModal, and the filtersearch URLs that the site
@@ -53,7 +53,9 @@ test.describe("song list links", () => {
   }
 
   test("dance modal's list-all link opens that dance's songs", async ({ page }) => {
-    await page.goto("/song/search/?dances=SWZ");
+    // Starts on the advanced-search list, so the link's target is a different page and the test
+    // can tell the click navigated.
+    await page.goto("/song/filtersearch?filter=v2-advanced-SWZ");
     await expect(resultLinks(page).first()).toBeVisible();
 
     // A results row's DanceButton reads "<dance> <votes>"; the bare "Slow Waltz" button above
@@ -62,14 +64,13 @@ test.describe("song list links", () => {
       .getByRole("button", { name: /^Slow Waltz \d+$/ })
       .first()
       .click();
-    const modal = page.getByRole("dialog");
-    const listAll = modal.getByRole("link", {
+    const listAll = page.getByRole("dialog").getByRole("link", {
       name: "List all Slow Waltz songs.",
     });
-    await expect(listAll).toBeVisible();
 
-    await listAll.click();
-    await page.waitForURL(/\/song\/search\/\?dances=SWZ/);
+    await followLink(page, listAll);
+    expect(new URL(page.url()).pathname).toBe("/song/search/");
+    expect(new URL(page.url()).searchParams.get("dances")).toBe("SWZ");
     await expectSongList(page);
   });
 
@@ -78,14 +79,24 @@ test.describe("song list links", () => {
     await expect(resultLinks(page).first()).toBeVisible();
 
     await page.getByRole("button", { name: "Pop", exact: true }).first().click();
-    const modal = page.getByRole("dialog");
     // TagHandler.getAvailableOptions decides which options appear; whichever comes first is a
     // song list link.
-    const option = modal.locator('a[href*="/song/"]').first();
-    await expect(option).toBeVisible();
+    const option = page.getByRole("dialog").locator('a[href*="/song/"]').first();
 
-    await option.click();
-    await page.waitForURL(/\/song\//);
+    await followLink(page, option);
     await expectSongList(page);
   });
 });
+
+// Clicks a link to another page and waits for that page to load. Fails if the link points at the
+// page already showing, or if the click doesn't navigate: otherwise the old page's results would
+// satisfy the checks that follow.
+async function followLink(page: Page, link: Locator): Promise<void> {
+  await expect(link).toBeVisible();
+  const before = page.url();
+  const target = new URL((await link.getAttribute("href"))!, before).href;
+  expect(target, "the link should lead to a different page").not.toBe(before);
+
+  await Promise.all([page.waitForURL((url) => url.href !== before), link.click()]);
+  await page.waitForLoadState("load");
+}

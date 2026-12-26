@@ -112,7 +112,7 @@ steps:
       command: "publish"
       publishWebProjects: false
       projects: "m4d/m4d.csproj"
-      arguments: "--configuration $(buildConfiguration) --runtime linux-x64 --self-contained true /p:SelfContained=true"
+      arguments: "--configuration $(buildConfiguration) --runtime linux-x64 --self-contained true /p:SelfContained=true /p:SourceRevisionId=$(Build.SourceVersion)"
 
   # ===== PUBLISH (Framework-Dependent) =====
   - task: DotNetCoreCLI@2
@@ -122,7 +122,7 @@ steps:
       command: "publish"
       publishWebProjects: false
       projects: "m4d/m4d.csproj"
-      arguments: "--configuration $(buildConfiguration) --runtime linux-x64"
+      arguments: "--configuration $(buildConfiguration) --runtime linux-x64 /p:SourceRevisionId=$(Build.SourceVersion)"
 
   # ===== CHECK THE PACKAGE =====
   # The last gate before anything on the app changes: the zip the deploy step picks up must hold
@@ -299,15 +299,17 @@ steps:
         fi
 
   # ===== SMOKE TEST =====
-  # Fails the run when the deployed app doesn't serve a song list within ten minutes. A song list
-  # needs the app to start, Search to answer and the page to render, and it's what readers notice
-  # first. On 2026-12-26 a package without the client build crash-looped every uncached page for
-  # over an hour while this pipeline reported success, and the cached home page hid it. Asks the
-  # app's own host name, so Cloudflare's cache can't answer for it, every 15 seconds, well under
-  # CrawlerThrottle's 20 a minute. A failure here doesn't roll back: redeploy the last good build
-  # (see architecture/runbooks/deploy.md, Rollback).
+  # Fails the run when the deployed build doesn't serve a song list within ten minutes. On
+  # 2026-12-26 a package without the client build crash-looped every uncached page for over an
+  # hour while this pipeline reported success, and the cached home page hid it.
+  # First waits until /api/health names this run's commit (publish stamps it through
+  # SourceRevisionId; see BuildInfo), so a reply from the container that was running before the
+  # deploy can't pass for the new build. Then asks for a song list, which needs the app, Search
+  # and the page render to work. Uses the app's own host name, so Cloudflare's cache can't answer,
+  # every 15 seconds, well under CrawlerThrottle's 20 a minute. A failure doesn't roll back:
+  # see architecture/runbooks/deploy.md, Rollback.
   - task: AzureCLI@2
-    displayName: "Smoke test: a song list loads"
+    displayName: "Smoke test: the new build serves a song list"
     condition: succeeded()
     inputs:
       azureSubscription: "m4d-release"
@@ -316,19 +318,26 @@ steps:
       inlineScript: |
         set -uo pipefail
         APP=$(appName)
+        COMMIT=$(Build.SourceVersion)
         GROUP=$(az webapp list --query "[?name=='$APP'].resourceGroup" -o tsv)
         HOST=$(az webapp show -g "$GROUP" -n "$APP" --query defaultHostName -o tsv)
-        URL="https://$HOST/song/search/?dances=SWZ"
+        UA="music4dance-deploy-smoke"
         START=$SECONDS
-        CODE=none
+        LAST=none
         while [ $((SECONDS - START)) -lt 600 ]; do
-          CODE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 30 -A "music4dance-deploy-smoke" "$URL" || true)
-          if [ "$CODE" = "200" ]; then
-            echo "$URL answered 200 after $((SECONDS - START))s"
-            exit 0
+          HEALTH=$(curl -s --max-time 30 -A "$UA" "https://$HOST/api/health" || true)
+          if grep -q "\"build\":\"$COMMIT\"" <<< "$HEALTH"; then
+            CODE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 30 -A "$UA" "https://$HOST/song/search/?dances=SWZ" || true)
+            if [ "$CODE" = "200" ]; then
+              echo "Build $COMMIT is serving song lists, $((SECONDS - START))s after the deploy"
+              exit 0
+            fi
+            LAST="build $COMMIT is up, but the song list answered $CODE"
+          else
+            LAST="/api/health doesn't name build $COMMIT yet: ${HEALTH:0:200}"
           fi
-          echo "$((SECONDS - START))s: $CODE"
+          echo "$((SECONDS - START))s: $LAST"
           sleep 15
         done
-        echo "##vso[task.logissue type=error]$URL still answers $CODE ten minutes after the deploy. Check the container log for a startup crash and redeploy the last good build."
+        echo "##vso[task.logissue type=error]Ten minutes after the deploy: $LAST. Check the container log for a startup crash and roll back."
         exit 1

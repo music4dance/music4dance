@@ -40,9 +40,10 @@ deploys fit after PR checks and merge, see [ci-cd-and-release](../infrastructure
    - sets `SELF_CONTAINED_DEPLOYMENT`, `ASPNETCORE_ENVIRONMENT`, `SEARCHINDEX`, `SEARCHINDEXVERSION`
      and `WEBSITES_CONTAINER_START_TIME_LIMIT`, plus the startup command
    - points the health check at `/health/ready`, if it isn't already
-   - smoke-tests `/song/search/?dances=SWZ` on the app's own host name, and fails the run if it
-     doesn't answer 200 within ten minutes. A failure there means the new build is live and
-     broken: roll back (below).
+   - smoke-tests the new build on the app's own host name: waits until `/api/health` reports
+     this run's commit in `build` (stamped at publish through `SourceRevisionId`), then requires
+     a 200 from `/song/search/?dances=SWZ`, and fails the run if that hasn't happened within ten
+     minutes. A failure there means the new build is live and broken: roll back (below).
 
    Switching modes needs no portal changes.
 
@@ -55,7 +56,8 @@ off takes the site down once, for between about 45 seconds and 4 minutes (see
 
 ## Verification
 
-- `GET https://<app>/health/ready` returns `200 {"status":"ready"}`.
+- `GET https://<app>/health/ready` returns `200 {"status":"ready"}`, and `GET https://<app>/api/health`
+  reports the deployed commit in `build`.
 - `GET https://<app>/api/health/report`, signed in with `siteAdmin`, shows no unexpected
   `Unavailable` services.
 - Kudu → `/home/LogFiles/Application/`: the startup report ends `Overall Status: HEALTHY`, and
