@@ -54,13 +54,11 @@ every flag the feature manager knows and its current value.
 | `ActivityLogging` | Writing `ActivityLog` rows for Spotify exports, payments and profile changes (offer claims and revocations are logged whether it is on or not) | `SongController`, `PaymentController`, `SpotifyPlaylistController`, `Manage/Index.cshtml.cs` | (unset: off) | `true` | (unset) |
 | `ArtistIndex` | Artist page and artist suggestions; `artistIndex` in the client `menuContext` | `SongController`, `SuggestionController`, the Admin area's `SearchIndexController`, `_head.cshtml` | `false` | `true` | `true` |
 | `Captcha` | reCAPTCHA on login (once escalated by failures or rate limiting), register and anonymous contribute/checkout | `Login.cshtml.cs`, `Register.cshtml.cs`, `PaymentController`, `Contribute.cshtml` | (unset: off) | `true` | `false` |
-| `ClientSideUsageLogging` | Switches page-view logging from server-side (`DMController`) to the client batch endpoint | `DMController`, `_head.cshtml` | (unset: off) | `true` | (unset) |
 | `CustomerReminder` | Premium-upgrade reminder for signed-in non-premium users (also suppresses Google ads on that page) | `_head.cshtml` | (unset: off) | `true` | (unset) |
 | `GoogleTagManager` | GTM container snippet | `_head.cshtml`, `_bs5-Layout.cshtml`, `_vue-Layout.cshtml` | (unset: off) | `false` | (unset) |
 | `GoogleTags` | gtag.js / GA4 snippet | `_head.cshtml` | (unset: off) | `false` | (unset) |
 | `PublicApi` | Registers the OpenIddict public-API foundation | `PublicApiServiceCollectionExtensions.AddPublicApiFoundation` | `false` | `false` | `false` |
 | `SongPropertyCompression` | Whether song property logs are written compressed to Azure Search (reads handle both) | `AddM4dApplication` sets `m4dModels.SongPropertyCompression.Enabled` | `true` | `true` | `true` |
-| `UsageLogging` | Server-side page-view logging, when client-side logging is off | `DMController` | (unset: off) | `true` | (unset) |
 | `UserVotesFilter` | Vote clauses in the user filter run as OData on the `UserVotes` index field instead of in memory. On in Staging and Production since 2026-12-16; see [runbooks/user-votes-index-operations](../runbooks/user-votes-index-operations.md) | `DMController.ReadCapabilities` | `false` | `true` | (unset) |
 
 Two flags are **not** evaluated through `IFeatureManager`. `PublicApi` and
@@ -246,6 +244,9 @@ splitter analyses. These only affect opt-in analysis tests.
   is independent of the sentinel.
 - 2026-12-26: `UsageTracking:MaxEventsPerIdPerDay` and `MaxEventsPerIpPerDay` (the usage batch
   endpoint's daily caps).
+- 2026-12-26: `UsageLogging` and `ClientSideUsageLogging` flags removed with the server-side
+  usage path; `UsageTracking:Enabled` is the off switch. Their Production App Configuration
+  entries can be deleted.
 
 ## Related
 

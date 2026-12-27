@@ -10,8 +10,8 @@ namespace m4d.Utilities;
 /// address in a UTC day. Past either cap the events are dropped (the endpoint still answers 202,
 /// so the client learns nothing), and one Warning is logged for that id or address that day.
 ///
-/// The defaults come from the C2 classification of the full history
-/// (architecture/plans/usage-log-scaling.md, C2 results): 500 events a day per id would have
+/// The defaults come from the classification of the full history
+/// (architecture/observability/usage-tracking.md, "Classification, 2026-12-26"): 500 events a day per id would have
 /// dropped only four scrapers in browser user agents, and the busiest real address sent at most
 /// about 230 events a day. An IPv6 client is counted by its /64, which is one household or
 /// device, so rotating addresses inside it doesn't reset the count.

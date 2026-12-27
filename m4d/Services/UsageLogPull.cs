@@ -55,7 +55,7 @@ public sealed class SqlUsageLogSink(SqlConnection connection) : IUsageLogSink
     private static object Null(string value) => string.IsNullOrEmpty(value) ? DBNull.Value : value;
 
     /// <summary>
-    /// The first Id of the rows a local site writes itself (with UsageLogging on), above any Id
+    /// The first Id of the rows a local site writes itself (its own page views), above any Id
     /// production will reach (it was at 5.4 million in December 2026). Keeping them apart means a
     /// local row never takes an Id a later pull needs, and never counts as a pulled row.
     /// </summary>

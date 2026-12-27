@@ -362,10 +362,10 @@ The only automatic remedy is a forced worker replacement after an hour of contin
     bakes it into the page. A response that already sent `no-store`, `private` or
     `Pragma: no-cache` is left as it is: antiforgery sends those whenever a page carries a form
     token, even when it reuses the visitor's cookie and sets none. Cached requests skip the app entirely, including the crawler throttle and
-    server-side analytics; page views still count through `ClientSideUsageLogging`. Setup,
+    server-side analytics; page views still count, because the browser records them
+    ([usage-tracking](../observability/usage-tracking.md)). Setup,
     verification and turning it off are in [runbooks/edge-cache](../runbooks/edge-cache.md).
-  - Responses that set any cookie are left alone. That includes the legacy server-side `Usage`
-    cookie, which `DanceMusicController` sets only while `ClientSideUsageLogging` is off.
+  - Responses that set any cookie are left alone.
   - Authenticated HTML gets `no-store, no-cache, must-revalidate`.
   - `/identity/*` (including redirects to it), `/api/*` and `/song/rawsearchform` are excluded.
     `/api/antiforgery/token` sets `no-store` itself.

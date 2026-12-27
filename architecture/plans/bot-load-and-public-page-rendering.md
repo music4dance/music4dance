@@ -787,8 +787,8 @@ Learned along the way, and needed before Phase 2:
   authenticated requests, or an edge rule on the identity cookie), and only then `public`.
   Anonymous pages also vary by user agent today: `_head.cshtml` drops the AdSense script for
   Googlebot, and a shared cache would hand that variant to people too.
-- **The legacy `Usage` cookie** (server-side usage logging, only while `ClientSideUsageLogging`
-  is off) also makes a page uncacheable. Production has the flag on.
+- **The legacy `Usage` cookie** (server-side usage logging) also made a page uncacheable. It
+  was removed with the server-side path on 2026-12-26.
 - **Deep catalog paging is slow** (`/Song?page=1584` took 10 s) because Azure Search's cost
   grows with `skip`, and Azure rejects a `skip` over 100,000. The bot stub tells crawlers to
   page through `/song`, so it wasn't capped. A song sitemap (open question 5) would let

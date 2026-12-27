@@ -47,7 +47,7 @@ already there are downloaded; the files never change.
 For a classification of the whole history straight from those files, with no database (user-agent
 groups by month, hits per id per day, the heaviest ids, what a per-id cap would drop), run
 `python -I scripts/usage-log-classify.py`. It takes about 80 seconds. The last results are in
-[usage-log-scaling § C2 results](../plans/usage-log-scaling.md#c2-results-2026-12-26).
+[usage-tracking § Classification, 2026-12-26](../observability/usage-tracking.md#classification-2026-12-26).
 
 ### File format
 
@@ -96,7 +96,7 @@ in the admin task monitor.
    - If no file has the Ids after the last one loaded (say only `daily/` is on disk and the
      container can't be listed), it stops there and names the missing Ids rather than load past
      them: the next pull starts after the highest `Id` loaded, so skipped Ids would never come in.
-   - Rows the local site writes itself (`UsageLogging` is on in Development) get Ids from
+   - Rows the local site writes itself (its own page views) get Ids from
      1,000,000,000,000 up: each pull, and each **Keep Ids** load, moves the table's identity there
      first. So they never take an `Id` a later pull needs, and the pull starts after the highest
      `Id` below that.

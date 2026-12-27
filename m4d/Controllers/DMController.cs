@@ -52,7 +52,6 @@ public class DanceMusicController(
     public override async Task OnActionExecutionAsync(
         ActionExecutingContext context, ActionExecutionDelegate next)
     {
-        // Create UserMetadata early (needed for both tracking modes)
         UserMetadata userMetadata;
         try
         {
@@ -65,107 +64,10 @@ public class DanceMusicController(
         }
         ViewData["UserMetadata"] = userMetadata;
 
-        // Check if client-side tracking is enabled early to avoid setting cookies
-        if (await FeatureManager.IsEnabledAsync(FeatureFlags.ClientSideUsageLogging))
-        {
-            // Skip server-side usage tracking (including cookie generation)
-            _ = await next();
-            return;
-        }
-
-        // Server-side tracking flow
-        var usageId = GetUsageId();
-        var time = DateTime.Now;
-        var userAgent = Request.Headers[HeaderNames.UserAgent];
-
+        // Page views are recorded in the browser and sent to POST /api/usagelog/batch
+        // (UsageLogController); the server-side path and its Usage cookie are gone.
+        // See architecture/observability/usage-tracking.md.
         _ = await next();
-
-        if (SpiderManager.CheckAnySpiders(userAgent, Configuration) ||
-            !await FeatureManager.IsEnabledAsync(FeatureFlags.UsageLogging))
-        {
-            return;
-        }
-
-        var filter = await GetFilterFromContext(context);
-        if (filter.IsDefault)
-        {
-            filter = null;
-        }
-        var filterString = filter?.ToString();
-        var page = Request.Path;
-        var query = Request.QueryString.ToString();
-        var user = userMetadata.User;
-
-        var referrer = Request.GetTypedHeaders().Referer?.ToString();
-
-        var usage = new UsageLog
-        {
-            UsageId = usageId,
-            UserName = user?.UserName,
-            Date = time,
-            Page = page,
-            Query = query,
-            Filter = filterString,
-            Referrer = referrer,
-            UserAgent = userAgent
-        };
-
-        // Skip logging if database is unavailable
-        if (ServiceHealth?.IsServiceHealthy("Database") == false)
-        {
-            return;
-        }
-
-        TaskQueue.EnqueueTask(
-            async (serviceScopeFactory, cancellationToken) =>
-            {
-                try
-                {
-                    using var scope = serviceScopeFactory.CreateScope();
-                    var context = scope.ServiceProvider.GetRequiredService<DanceMusicContext>();
-
-                    _ = await context.UsageLog.AddAsync(usage, cancellationToken);
-                    if (user != null)
-                    {
-                        // Need to get the user from the context to update it
-                        user = await context.Users.FindAsync([user.Id], cancellationToken: cancellationToken);
-                        // This guard is for the case where we're reloading the database
-                        if (user != null)
-                        {
-                            user.LastActive = time;
-                            user.HitCount += 1;
-                        }
-                    }
-                    _ = await context.SaveChangesAsync(cancellationToken);
-                }
-                catch (Exception ex)
-                {
-                    Logger.LogError($"Unable to log usage {ex.Message}");
-                }
-            });
-    }
-
-    private string GetUsageId()
-    {
-        _ = Request.Cookies.TryGetValue("Usage", out var usageString);
-        string usageId;
-        var usageCount = 1;
-        if (string.IsNullOrEmpty(usageString))
-        {
-            usageId = Guid.NewGuid().ToString("D");
-        }
-        else
-        {
-            var fields = usageString.Split('_');
-            usageId = fields[0];
-            if (fields.Length > 1)
-            {
-                _ = int.TryParse(fields[1], out usageCount);
-            }
-            usageCount += 1;
-        }
-        Response.Cookies.Append("Usage", $"{usageId}_{usageCount}");
-        return usageId;
     }
 
     protected async Task<SongFilter> GetFilterFromContext(ActionExecutingContext context)

@@ -96,9 +96,8 @@ In order, as `UseM4dPipeline` builds it:
 Almost every page is a Vue app rendered into a thin Razor shell:
 
 1. An MVC controller deriving from `DanceMusicController` (`m4d/Controllers/DMController.cs`)
-   handles the request. Its `OnActionExecutionAsync` builds `UserMetadata` and, unless the
-   `ClientSideUsageLogging` flag is on, records server-side usage
-   ([usage-tracking](observability/usage-tracking.md)).
+   handles the request. Its `OnActionExecutionAsync` builds `UserMetadata`. Page views are
+   recorded in the browser, not here ([usage-tracking](observability/usage-tracking.md)).
 2. The action gathers a model and returns `Vue3(title, description, name, model, ...)`.
 3. `Vue3()` renders `Views/Shared/Vue3.cshtml` inside `_vue-Layout.cshtml`. The shell writes:
    - `menuContext`: the user, roles, subscription level, service health, the antiforgery token

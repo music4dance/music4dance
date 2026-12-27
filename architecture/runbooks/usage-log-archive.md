@@ -7,8 +7,8 @@
 
 ## When to use
 
-Once, for step 2 of the [usage-log scaling plan](../plans/usage-log-scaling.md#c1-archive-then-delete-the-old-rows)
-(C1, "backfill"): copy every `UsageLog` row in production to the `usage-logs` container in
+Once, for step 2 of the usage-log scaling plan ("backfill"; done 2026-12-25, see
+[usage-tracking § What the history holds](../observability/usage-tracking.md#what-the-history-holds)): copy every `UsageLog` row in production to the `usage-logs` container in
 `m4dlogs` before step 3 deletes the old ones from the database. The export reads a
 point-in-time copy of the database, so production's S0 does none of the work.
 
