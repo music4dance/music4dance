@@ -1,12 +1,12 @@
 # Usage Log at Scale: Admin Pages, Local Copies and Trimming
 
 **Type:** Plan
-**Status:** Partially implemented (steps 0 to 4 done, step 5 built; the owner's decisions recorded 2026-12-22, see [Decisions](#decisions))
+**Status:** Partially implemented (steps 0 to 4 and 6 done, step 5 built; the owner's decisions recorded 2026-12-22, see [Decisions](#decisions))
 **Last verified:** 2026-12-26
 **Code:** `m4d/Controllers/UsageLogController.cs` (admin pages), `m4d/Utilities/UsageLogWindow.cs`, `m4d/APIControllers/UsageLogController.cs`
 (batch endpoint), `m4d/Controllers/DMController.cs` (legacy server-side path), `m4d/Utilities/UsageLogTsv.cs`,
 `m4d/Areas/Admin/Controllers/BackupsController.cs` (local loaders), `m4d/Services/UsageLogExportService.cs` (export and retention), `m4d/Services/LogFileUploader.cs`,
-`.claude/skills/analyze-logs/fetch_logs.py`
+`.claude/skills/analyze-logs/fetch_logs.py`, `scripts/usage-log-classify.py` (C2)
 
 The `/UsageLog` admin pages time out in production, and the local-analysis route described in
 [runbooks/analyze-usage-logs](../runbooks/analyze-usage-logs.md) has a TODO where the export
@@ -54,7 +54,7 @@ The growth rate, taken from the dates at every 200,000th `Id`:
 | --- | --- | --- | --- |
 | 2024-03-07 to 2025-08-16 | 1.4 M | ~2,700 | Server-side path (`DMController`) |
 | 2025-08-16 to 2026-02-01 | 3.6 M | ~21,000 (about 44,000 in January 2026) | Server-side path, during the crawler surge |
-| 2026-02-20 to 2026-12-22 | 0.18 M | ~600 | Client-side path (`ClientSideUsageLogging` on) |
+| 2026-02-24 to 2026-12-22 | 0.14 M | ~470 | Client-side path (`ClientSideUsageLogging` on; daily rows fell from about 11,000 to about 600 on 02-24, see [C2](#c2-results-2026-12-26)) |
 
 So almost the whole table is server-side-era rows. The server path filtered only with
 `SpiderManager.CheckAnySpiders`, and the 2025–26 crawler surge (see
@@ -269,6 +269,64 @@ loaded, run a one-off classification over the full history:
 The point is to find out what still gets through **today's** client-side path. That decides how
 far C3 needs to go. The archive stays raw. Classification is a local filter, not a deletion.
 
+The script is `scripts/usage-log-classify.py`. It streams the TSV files in `local/logs/usage/`
+(fetch them with `fetch_logs.py usage`) rather than loading LocalDB, takes about 80 seconds for
+the full history, and prints the report. It adds two things to `classify_agent`: an `old-chrome`
+group (a Chrome build 6 or more releases behind the row's date) and a count of agents containing
+one of `BotUserAgents.GenericFragments`. Rerun it before tuning the caps again.
+
+#### C2 results (2026-12-26)
+
+Run over all 35 files: Ids 1 to 5,384,781, no gaps, 5,351,099 rows.
+
+**The server-side era (2024-03-07 to 2026-02-23), 5.21 M rows:**
+
+- **4.60 M rows (88%) are a `UsageId` with exactly one hit that day.** Crawlers didn't keep the
+  `Usage` cookie, so every request got a new id. That's what filled the table.
+- By group: 1.67 M old Chrome (1.47 M of them from 2025-08 to 2026-02, the rendering farms),
+  1.53 M current browsers, 1.48 M AI crawlers (1.06 M of them in January 2026), 0.28 M search
+  engines, 0.16 M scripts and HTTP libraries. 1.52 M rows had a generic bot word in the agent;
+  the server path's filter let them all in.
+
+**The client-side era (from 2026-02-24), 143,658 rows from 9,433 ids:**
+
+- **Every row has a browser user agent.** No search engine, AI crawler, SEO tool, script, empty
+  agent or generic bot word at all: the browser-side check stops everything that says what it
+  is. 136,810 rows are current browsers and 6,848 (549 ids) are old Chrome.
+- **The fallback id `00000000-0000-0000-0000-000000000001` never appears**, in either era, so
+  `localStorage` has always been there. Nothing to do about it.
+- About 15% of rows are signed in.
+- Hits per id per day look like people. Most id-days have 2 to 25 hits; 77 have more than 100,
+  13 more than 250 and 4 more than 500.
+- The agents shared by the most one-batch ids are the frozen iOS Safari and Android
+  (`Android 10; K`) strings, which every phone of that kind sends. They aren't a farm.
+- **What gets through is a handful of clients in browser clothing:**
+
+  | Id | What | Rows |
+  | --- | --- | ---: |
+  | `e83e7245` | Chrome 12x (25 releases old), `/song/index` only, on 2026-05-06 | 1,346 in one day |
+  | `aa7a3b42`, `b6ad4330` | Internet Explorer 11 agent, 241 and 256 distinct pages, on 2026-05-28 | 905 each, in one day |
+  | `8355e49a` | 2,087 distinct pages in 14 days, 200 to 530 a day in August 2026 | 2,354 |
+  | `f26d5fc7` | `/song/filterSearch` over 107 days (about 52 a day): a heavy user or a scheduled script | 5,607 |
+
+  Before #507 the stored agent was the one the client claimed, so the IE 11 rows may not be
+  what the clients really sent.
+
+**What a per-id daily cap would have dropped** in the client era:
+
+| Cap per id per day | id-days over it | ids | Rows dropped |
+| ---: | ---: | ---: | ---: |
+| 100 | 77 | 47 | 7,765 (5.4%) |
+| 200 | 17 | 13 | 4,045 (2.8%) |
+| 250 | 13 | 9 | 3,334 (2.3%) |
+| 500 | 4 | 4 | 1,687 (1.2%) |
+| 1,000 | 1 | 1 | 346 (0.2%) |
+
+So C3's 500 a day per id catches exactly the four ids in the first three rows of the table
+above (only one day of `8355e49a`), leaves `f26d5fc7` alone, and touches no one who looks like a
+person. The usage log has no IP address, so the per-IP cap can't be sized from it: use the app
+request log for that.
+
 ### C3. Filter on the server in the batch endpoint
 
 `POST /api/usagelog/batch` writes whatever the client sends. The only bot check is in the browser,
@@ -286,7 +344,9 @@ and a rendering farm that runs the page's script passes it. Changes to `LogBatch
 4. **Cap volume per `UsageId` and per client IP** (`CF-Connecting-IP`, as the rest of the app
    already uses), with an `IMemoryCache` counter: for example 500 events a day per id and 2,000 per
    IP. Past the cap, drop the events and log one Warning per id or IP per day. That also closes the
-   "no rate limiting" known issue. Tune the numbers from C2.
+   "no rate limiting" known issue. C2 supports 500 a day per id (it would have dropped 1.2% of the
+   client era's rows, all from four scrapers; see [C2 results](#c2-results-2026-12-26)). Size the
+   per-IP cap from the app request log, since the usage log has no IP.
 5. **Optional:** a Cloudflare Transform Rule that adds a request header when `cf.client.bot` is
    true, which the server then honors. Check whether the Free plan allows that field in Transform
    Rules first; it isn't allowed in Cache Rules (see
@@ -355,8 +415,8 @@ quiet to show anything.
 | 3 | Ops (done) | C1 purge of production rows older than 13 months; index rebuild; add `IX_UsageLog_Date` (migration) ([runbook](../runbooks/usage-log-purge.md); 2,598,665 rows below `Id` 2,616,152 deleted 2026-12-25, `UsageLog` 3.9 to 1.95 GB) | 0, 2 verified |
 | 4 | PR ([#514](https://github.com/music4dance/music4dance/pull/514), done) | B2: `UsageLogExportService`, local **Pull usage from production**, "keep Id" loading, `fetch_logs.py usage` and the Mac mini job; rewrite the export section of [runbooks/analyze-usage-logs](../runbooks/analyze-usage-logs.md). As built: [usage-tracking § Export to blob storage](../observability/usage-tracking.md#export-to-blob-storage). The export starts once the app's identity has the role on `usage-logs` and `UsageLog:ExportContainer` is set (the one-time setup there) | none (can run alongside 2–3) |
 | 5 | PR (built) | Ongoing 13-month retention in the export service (`UsageLog:RetentionMonths`); A1 switches to the `Date` index. As built: [usage-tracking § Export to blob storage](../observability/usage-tracking.md#export-to-blob-storage), Retention. The first nights catch up on November 2025, which the step 3 purge left because it cut at a month boundary | 3, 4 |
-| 6 | Local analysis | C2 classification of the full history | 2 or 4 |
-| 7 | PR | C3 item 4 (volume caps) tuned from C2; optionally the Cloudflare header | 6 |
+| 6 | Local analysis (done) | C2 classification of the full history, `scripts/usage-log-classify.py`, run 2026-12-26 ([results](#c2-results-2026-12-26)): nothing self-declared gets through the client path; four scrapers in browser agents did | 2 or 4 |
+| 7 | PR | C3 item 4 (volume caps: 500 a day per id from C2, per IP from the request log); optionally the Cloudflare header | 6 |
 | 8 | PR | C4: remove the server-side path and both usage flags | none |
 
 Step 1 alone makes the production pages load. Steps 2 and 3 give the database back 3.7 GB. Step 4
