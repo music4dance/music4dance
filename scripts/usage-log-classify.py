@@ -1,5 +1,5 @@
-"""Classify the full usage-log history from the usage-logs TSV files (step C2 of
-architecture/plans/usage-log-scaling.md).
+"""Classify the full usage-log history from the usage-logs TSV files (results and
+method in architecture/observability/usage-tracking.md, "What the history holds").
 
 Usage: python -I scripts/usage-log-classify.py [--dir local/logs/usage] [--json out.json]
                                                [--boundary 2026-02-24] [--top 20]

@@ -6,7 +6,7 @@ namespace m4dModels.Migrations
 {
     /// <summary>
     /// Adds <c>IX_UsageLog_Date</c>, for the admin usage pages' date windows and for the nightly
-    /// export's retention delete (step 3 of <c>architecture/plans/usage-log-scaling.md</c>).
+    /// export's retention delete (see <c>architecture/observability/usage-tracking.md</c>).
     ///
     /// <para>
     /// <c>Up</c> is hand-written SQL rather than the generated <c>CreateIndex</c>, as in

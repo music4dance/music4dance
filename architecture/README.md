@@ -111,7 +111,7 @@ procedural, to become a runbook.
 
 | Doc | Kind | What it covers |
 | --- | --- | --- |
-| [usage-tracking](observability/usage-tracking.md) | Ref | Page-view `UsageLog`: server vs client-side recording, batch endpoint, admin analysis pages, the antiforgery 400 root cause |
+| [usage-tracking](observability/usage-tracking.md) | Ref | Page-view `UsageLog`: browser recording, batch endpoint (bot filter, daily caps), what the log measures and the classified history, admin analysis pages, nightly export and 13-month retention, the antiforgery 400 root cause |
 | [logging-and-diagnostics](observability/logging-and-diagnostics.md) | Ref | Where app logs go (filesystem Warning+), HTTP request logs (storage `m4dlogs`), the app request log with real client IPs (built-in W3C logger, copied hourly to `m4dlogs`), orphaned App Insights, GC snapshots, forced GC, memory dumps |
 
 ## Development and testing
@@ -151,8 +151,8 @@ into `runbooks/` as its area is consolidated.
 | Upload / download files on the App Service (Kudu; FTP is off) | [runbooks/transfer-files-to-app-service](runbooks/transfer-files-to-app-service.md) |
 | Capture memory diagnostics / dumps | [runbooks/capture-memory-diagnostics](runbooks/capture-memory-diagnostics.md) |
 | Analyze usage logs | [runbooks/analyze-usage-logs](runbooks/analyze-usage-logs.md) |
-| Archive the usage log to blob storage from a point-in-time copy (usage-log plan step 2) | [runbooks/usage-log-archive](runbooks/usage-log-archive.md) |
-| Delete archived usage-log rows, rebuild the indexes, build the Date index (usage-log plan step 3) | [runbooks/usage-log-purge](runbooks/usage-log-purge.md) |
+| Archive the usage log to blob storage from a point-in-time copy (done 2026-12-25) | [runbooks/usage-log-archive](runbooks/usage-log-archive.md) |
+| Delete archived usage-log rows, rebuild the indexes, build the Date index (done 2026-12-25) | [runbooks/usage-log-purge](runbooks/usage-log-purge.md) |
 | Build the `Searches` query-hash index by hand before its migration's production deploy (#504) | [runbooks/searches-query-hash-index](runbooks/searches-query-hash-index.md) |
 | Add a new dance type | [runbooks/add-a-dance](runbooks/add-a-dance.md) |
 | Run tempo validation over the existing catalog | [runbooks/validate-catalog-tempo](runbooks/validate-catalog-tempo.md) |
@@ -167,7 +167,6 @@ into `runbooks/` as its area is consolidated.
 | Public API & third-party authorization (DanzQ) | Foundation (PR 1) merged behind a disabled flag; PR 2 on hold after Apple denied the business plan, alternatives being explored | [plans/public-api-authorization](plans/public-api-authorization.md) |
 | Delegated identity: move sign-in and credentials to a hosted provider (Entra External ID recommended; Auth0, Logto and an in-house passwordless option compared), keep `ApplicationUser` and roles, Spotify as a connected service, OpenIddict in front for third-party apps | Proposed | [plans/delegated-identity-provider](plans/delegated-identity-provider.md) |
 | Partner API: usage over longer periods (range selector and monthly rollup, CSV download, and later options) | Proposed | [plans/partner-api-usage-history](plans/partner-api-usage-history.md) |
-| Usage log at scale: windowed admin queries, nightly export to blob (kept indefinitely) pulled by the Mac mini and a one-click local load, 13-month retention with the 5 M server-side-era rows (90% of the database) archived and purged, server-side bot filtering and daily caps, removal of the server-side path | Partially implemented (steps 0 to 6 done, step 7 built) | [plans/usage-log-scaling](plans/usage-log-scaling.md) |
 | Offers and codes, later stages: perks like the book link, granting premium with a record of grants, a Stripe webhook, gift subscriptions, music4dance offer codes and Stripe discounts | Partially implemented; stage 1 (partner codes for subscribers) is built, see [offers-and-codes](users-admin/offers-and-codes.md) | [plans/offers-and-codes](plans/offers-and-codes.md) |
 | Partner API deploy pipeline: routine `m4d-api` code deploys through Azure DevOps; infrastructure stays in `deploy.ps1` | Proposed; deferred while `deploy.ps1` works | [plans/partner-api-deploy-pipeline](plans/partner-api-deploy-pipeline.md) |
 | Apple Music API migration: replace the iTunes Search/Lookup API (ISRC backfill, reverse ISRC enrichment, search), plus link switch, customer export and curated playlists | In progress: stage 0 (token + ISRC backfill) built and run over all of INR in production (2026-11-26); 750 songs left with only dead iTunes ids, for stale-id repair (2b) | [plans/apple-music-api-migration](plans/apple-music-api-migration.md) |
