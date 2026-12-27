@@ -39,6 +39,16 @@ jobs:
       DOTNET_CLI_TELEMETRY_OPTOUT: 1
 
     steps:
+      # A caller's input is free text, and M4D_CRAWL_ROOT would fall back to the test site
+      - name: Check the site name
+        if: inputs.site != 'test' && inputs.site != 'production'
+        shell: pwsh
+        env:
+          SITE: ${{ inputs.site }}
+        run: |
+          Write-Host "::error::Unknown site '$env:SITE': expected test or production"
+          exit 1
+
       - name: Checkout repository
         uses: actions/checkout@v4
 

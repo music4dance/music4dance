@@ -11,16 +11,6 @@ public class ErrorChecker : PageChecker, IDisposable
     // Time for requests a page starts after loading to finish and log any failure
     private static readonly TimeSpan SettleTime = TimeSpan.FromSeconds(2);
 
-    // Kept out of Analytics: the checker's visits aren't people
-    private static readonly string[] AnalyticsUrls =
-    [
-        "*googletagmanager.com*",
-        "*google-analytics.com*",
-    ];
-
-    // The host being checked, set for a deployed site
-    private string? _siteHost;
-
     private readonly string[] _knownLogs =
     [
         @"Ads paused",
@@ -69,11 +59,10 @@ public class ErrorChecker : PageChecker, IDisposable
     private Crawler<bool> StartDeployedCrawler()
     {
         var root = CrawlerSettings.RootOr(_testUrl);
-        _siteHost = new Uri(root).Host;
         // Assigned first, so Dispose closes Chrome if tagging fails
         Crawler = new Crawler<bool>(root, CrawlerSettings.Headless);
         Crawler.TagUserAgent(UserAgentTag);
-        Crawler.BlockUrls(AnalyticsUrls);
+        Crawler.BlockUrls(ThirdPartyLogs.BlockedUrlPatterns);
         return Crawler;
     }
 
@@ -91,14 +80,16 @@ public class ErrorChecker : PageChecker, IDisposable
         // GetLog empties the log, so anything logged after this is charged to the next page
         Thread.Sleep(SettleTime);
         var logs = driver.Manage().Logs;
-        var logEntries = logs.GetLog(LogType.Browser).Where(l => !IsKnownLog(l.Message)).ToList();
+        var logEntries = logs.GetLog(LogType.Browser)
+            .Where(l => !IsKnownLog(l.Message) && !ThirdPartyLogs.IsFromBlockedHost(l.Message))
+            .ToList();
 
-        // Someone else's script or server can't fail the check, but what it logged is still shown
-        foreach (var entry in logEntries.Where(l => IsThirdPartyLog(l.Message)))
+        // An ad or notice script can't fail the check, but what it logged is still shown
+        foreach (var entry in logEntries.Where(l => ThirdPartyLogs.IsFromIgnoredHost(l.Message)))
         {
             TestContext?.WriteLine($"Ignored (third party) on {relativePath}: {entry.Message}");
         }
-        logEntries = [.. logEntries.Where(l => !IsThirdPartyLog(l.Message))];
+        logEntries = [.. logEntries.Where(l => !ThirdPartyLogs.IsFromIgnoredHost(l.Message))];
 
         if (logEntries.Count != 0)
         {
@@ -118,16 +109,6 @@ public class ErrorChecker : PageChecker, IDisposable
         }
 
         return true;
-    }
-
-    // Chrome starts a message with the URL of the script or request that caused it
-    private bool IsThirdPartyLog(string log)
-    {
-        return _siteHost != null &&
-            Uri.TryCreate(log.Split(' ')[0], UriKind.Absolute, out var source) &&
-            (source.Scheme == Uri.UriSchemeHttp || source.Scheme == Uri.UriSchemeHttps) &&
-            !source.Host.Equals(_siteHost, StringComparison.OrdinalIgnoreCase) &&
-            !source.Host.EndsWith("music4dance.net", StringComparison.OrdinalIgnoreCase);
     }
 
     private bool IsKnownLog(string log)

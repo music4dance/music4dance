@@ -33,7 +33,7 @@ GitHub check results or run any tests itself.
 | --- | --- | --- | --- | --- |
 | CI-SERVER | `ci-server.yaml` | PR to `main`, push to `main`, manual, callable | `windows-latest` | `dotnet restore`; `dotnet build --configuration Release --no-restore -warnaserror`; `dotnet test` with `--filter FullyQualifiedName!~SelfCrawler` |
 | CI-CLIENT | `ci-client.yaml` | PR to `main`, push to `main`, manual, callable | `ubuntu-latest` | Line endings; `yarn lint:ci`; `yarn build` (which includes type-check); `yarn run test:ci` |
-| DCO | `dco.yml` | PR to `main`, manual | `ubuntu-latest` | Every commit in the PR has a `Signed-off-by:` trailer |
+| DCO | `dco.yml` | PR to `main` | `ubuntu-latest` | Every commit in the PR has a `Signed-off-by:` trailer |
 | E2E | `e2e.yaml` | Nightly at 10:00 UTC, manual, callable | `ubuntu-latest` | Playwright suite against `m4d.Sandbox` |
 | Page index | `page-index.yaml` | Mondays at 11:00 UTC, manual | `windows-latest` | Not a check: crawls the production origin and refreshes the `pages` search index |
 | Error check | `error-check.yaml` | Manual, callable | `windows-latest` | The pages on a deployed site's site map load without browser console errors |
@@ -147,8 +147,9 @@ anything not in the checker's known-messages list. It reads the log two seconds 
 loads, so a slower failure is reported against the next page, or missed on the last one. The failed pages and their messages are in the test
 step's log. It needs no Azure access or secrets.
 
-- **Third parties can't fail it.** A console message whose source is another host (not the site
-  or `music4dance.net`) is written to the log as ignored.
+- **Ad scripts can't fail it.** A console message from an ad or old-browser notice host
+  (`SelfCrawler/ThirdPartyLogs.cs`) is written to the log as ignored. Every other host counts,
+  so a broken CDN asset fails the run.
 - **It stays out of the statistics.** Google Tag Manager and Analytics are blocked in the
   browser. The browser's own bot check (`navigator.webdriver`) records no page views, and
   `SpiderManager.OwnToolFragments` keeps its `m4d-error-checker` user agent out of the search

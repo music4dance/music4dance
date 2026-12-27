@@ -3,7 +3,7 @@ name: DCO
 on:
   pull_request:
     branches: [main]
-  workflow_dispatch:
+  # No manual run: without a pull request there are no commits to check, and it would pass
 
 jobs:
   check-signoff:

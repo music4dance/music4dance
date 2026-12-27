@@ -57,7 +57,8 @@ that moves unchanged. Options B and C avoid that cost but leave two systems to k
   and the deploy workflow below.
 - `ci-server.yaml`, `ci-client.yaml`, `e2e.yaml`, `error-check.yaml`: already callable, so PR,
   nightly and release runs share one definition.
-- `deploy.yaml`: reusable, takes the environment name and the package artifact.
+- `deploy.yaml`: reusable, takes the environment name and the package artifact. Run by hand,
+  it takes a `commit` input instead and builds that commit, in a job with no Azure access.
 
 The unit tests run again in the release because `main` has no required status checks, so a red
 commit can be merged.
@@ -69,10 +70,12 @@ commit can be merged.
 | Step | Workflow | Choices when run by hand |
 | --- | --- | --- |
 | Server tests, client tests, Playwright | `ci-server`, `ci-client`, `e2e` | Branch |
-| Deploy, with its smoke test | `deploy` | Branch, `test` or `production`. With no package passed in, it builds one first |
+| Deploy, with its smoke test | `deploy` | `test` or `production`, and the commit to build (default: the head of `main`) |
 | Error check | `error-check` | `test` or `production` |
 
-A production deploy started by hand asks for the same approval and only runs from `main`.
+A deploy by hand is always started from `main`; the `commit` input picks the code, which can be
+a contributor's pull request for `test`. A production deploy asks for the same approval and
+refuses a commit that isn't on `main`.
 
 ### Build once
 
@@ -99,8 +102,7 @@ still has no downtime and that unchanged settings aren't rewritten.
 
 ### Azure access and environments
 
-- GitHub environments `test` and `production`, both limited to `main` (the standalone deploy
-  workflow needs `test` to allow other branches).
+- GitHub environments `test` and `production`, both limited to `main`.
 - One managed identity per environment, with a federated credential naming that environment and
   **Website Contributor** on that one app. No secrets.
 - `production` requires a reviewer, giving a "test is good, ship it" button, in releases and
@@ -129,9 +131,9 @@ This covers release time only. Outages between releases are
 
 ### Rollback
 
-Run `deploy.yaml` by hand on the last good commit, or with that run's package artifact while
-it's retained. Rollback should stay manual: the app applies EF migrations at startup, and an
-older build doesn't undo them.
+Run `deploy.yaml` by hand from `main` with the last good commit as its `commit` input.
+Rollback should stay manual: the app applies EF migrations at startup, and an older build
+doesn't undo them.
 
 ## Risks
 
