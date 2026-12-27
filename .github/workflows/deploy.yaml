@@ -1,0 +1,361 @@
+name: Deploy
+
+# Builds a commit, deploys it to an App Service and checks that the new build serves a song list.
+# For now it deploys only to the test site (m4d-test); production still deploys from
+# azure-pipelines.yml. See architecture/plans/release-pipeline.md (phase 2) and
+# architecture/runbooks/deploy.md.
+#
+# Started from main only. The commit input picks the code, which for the test site can be a
+# contributor's pull request. That code is built in a job with no Azure access and no write
+# token; only the zip it produces reaches the job that signs in to Azure.
+
+run-name: Deploy ${{ inputs.commit || github.sha }} to ${{ inputs.environment }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Site to deploy to
+        type: choice
+        options: [test]
+        default: test
+      commit:
+        description: "Full SHA of the commit to build (default: the head of main). Can be a pull request's commit"
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build package
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      commit: ${{ steps.commit.outputs.sha }}
+
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: 1
+
+    steps:
+      - name: Check the run
+        env:
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Start a deploy from main; use the commit input to pick the code. This run is on $GITHUB_REF."
+            exit 1
+          fi
+          if [ -n "$COMMIT" ] && ! [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::commit must be a full 40-character SHA, not '$COMMIT'"
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit || github.sha }}
+          persist-credentials: false
+
+      - name: Record the commit
+        id: commit
+        run: |
+          SHA=$(git rev-parse HEAD)
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "Building $SHA: $(git log -1 --format=%s)"
+
+      # ===== CLIENT BUILD =====
+      # Before the server build, so that Vite's output in wwwroot/vclient is on disk when
+      # m4d.csproj is evaluated and goes into the publish.
+      - name: Set up Node.js 22.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.x"
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install Yarn dependencies
+        working-directory: m4d/ClientApp/
+        run: yarn install --network-timeout=300000
+
+      - name: Build the client
+        working-directory: m4d/ClientApp/
+        run: yarn build
+
+      # On 2026-12-26 a deploy shipped a package with no wwwroot/vclient, and the app crash-looped
+      # at startup for over an hour (ClientBuildFolder.Ensure can't create the folder on the
+      # read-only Run From Package mount). Stop here if the client build left nothing behind.
+      - name: Check the client build output
+        working-directory: m4d/ClientApp/
+        run: |
+          set -euo pipefail
+          if [ ! -f ../wwwroot/vclient/.vite/manifest.json ]; then
+            echo "::error::yarn build left no wwwroot/vclient/.vite/manifest.json"
+            exit 1
+          fi
+          echo "Client build: $(find ../wwwroot/vclient/assets -type f | wc -l) files in wwwroot/vclient/assets"
+
+      # ===== SERVER BUILD =====
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.x"
+
+      # Build before publishing: m4d.csproj's assets target copies the icon fonts, vendor scripts
+      # and src/assets into wwwroot during the build, after the project's content items were
+      # listed, so only a later evaluation (the publish) picks them up.
+      - name: Build
+        run: dotnet build m4d/m4d.csproj --configuration Release
+
+      # Pinned to m4d/m4d.csproj so the m4d.Sandbox stub host can never be published.
+      # SourceRevisionId stamps the commit into the build; /api/health reports it (BuildInfo),
+      # which is how the smoke test tells the new build from the one it replaced.
+      - name: Publish (framework-dependent, linux-x64)
+        env:
+          COMMIT: ${{ steps.commit.outputs.sha }}
+        run: >-
+          dotnet publish m4d/m4d.csproj --configuration Release --runtime linux-x64
+          --self-contained false --output "$RUNNER_TEMP/publish" -p:SourceRevisionId=$COMMIT
+
+      # zip -r includes the hidden .vite folder. The zip, not the folder, is uploaded:
+      # upload-artifact leaves hidden folders out by default.
+      - name: Zip the package
+        working-directory: ${{ runner.temp }}/publish
+        run: zip -qr "$RUNNER_TEMP/m4d.zip" .
+
+      # The last gate before anything on the app changes: the package must hold the client build.
+      # Without it the app can't start (see "Check the client build output").
+      - name: Check the package holds the client build
+        run: |
+          set -euo pipefail
+          LISTING=$(unzip -Z1 "$RUNNER_TEMP/m4d.zip")
+          for REQUIRED in wwwroot/vclient/.vite/manifest.json m4d.dll; do
+            if ! grep -qx "$REQUIRED" <<< "$LISTING"; then
+              echo "::error::The package has no $REQUIRED: not deploying it"
+              exit 1
+            fi
+          done
+          echo "m4d.zip: $(grep -c '^wwwroot/vclient/assets/' <<< "$LISTING") client assets, $(wc -l <<< "$LISTING") files, $(du -h "$RUNNER_TEMP/m4d.zip" | cut -f1)"
+
+      - name: Upload the package
+        uses: actions/upload-artifact@v4
+        with:
+          name: package
+          path: ${{ runner.temp }}/m4d.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  deploy:
+    name: Deploy to ${{ inputs.environment }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # The environment can deploy from main only and holds AZURE_CLIENT_ID, AZURE_TENANT_ID and
+    # AZURE_SUBSCRIPTION_ID (variables, not secrets). They name a managed identity whose
+    # federated credential accepts only this environment and whose one role is Website
+    # Contributor on that environment's app.
+    environment:
+      name: ${{ inputs.environment }}
+      url: ${{ steps.site.outputs.url }}
+    # One deploy per app at a time; a second one waits rather than cancelling the first
+    concurrency:
+      group: deploy-${{ inputs.environment }}
+      cancel-in-progress: false
+
+    permissions:
+      contents: read
+      id-token: write # federated sign-in to Azure; no secret is stored
+
+    env:
+      GROUP: m4d-Web
+      COMMIT: ${{ needs.build.outputs.commit }}
+
+    # No checkout: nothing from the commit runs here, only the package is deployed
+    steps:
+      - name: Choose the site
+        id: site
+        env:
+          SITE: ${{ inputs.environment }}
+        run: |
+          set -euo pipefail
+          case "$SITE" in
+            test)
+              APP=m4d-test
+              { echo "APP=$APP"; echo "ASPNET_ENV=Staging"; echo "SEARCH_INDEX=SongIndexTest"; echo "SEARCH_INDEX_VERSION=3"; } >> "$GITHUB_ENV"
+              ;;
+            *)
+              echo "::error::Unknown environment '$SITE'"
+              exit 1
+              ;;
+          esac
+          echo "url=https://$APP.azurewebsites.net" >> "$GITHUB_OUTPUT"
+
+      - name: Download the package
+        uses: actions/download-artifact@v4
+        with:
+          name: package
+          path: ${{ runner.temp }}/package
+
+      - name: Sign in to Azure
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      # ===== RUN FROM PACKAGE =====
+      # Kudu decides when the zip arrives whether to extract it into wwwroot or keep it in
+      # /home/data/SitePackages and mount it, so WEBSITE_RUN_FROM_PACKAGE has to be set before the
+      # deploy. M4D_DATA_ROOT moves the app's runtime writes out of wwwroot. Settings are written
+      # only when they change, because each write restarts the app. See
+      # architecture/infrastructure/hosting-and-identity.md (Run From Package). Turning Run From
+      # Package off is left to azure-pipelines.yml.
+      - name: Configure Run From Package
+        run: |
+          set -euo pipefail
+          SETTINGS=$(az webapp config appsettings list -g "$GROUP" -n "$APP" -o json)
+          setting() { jq -r --arg n "$1" '.[] | select(.name == $n) | .value' <<< "$SETTINGS"; }
+
+          CURRENT_ROOT=$(setting M4D_DATA_ROOT)
+          CURRENT_RUN_FROM_PACKAGE=$(setting WEBSITE_RUN_FROM_PACKAGE)
+          echo "Current: M4D_DATA_ROOT='$CURRENT_ROOT' WEBSITE_RUN_FROM_PACKAGE='$CURRENT_RUN_FROM_PACKAGE'"
+
+          UPDATES=()
+          if [ "$CURRENT_ROOT" != "/home/data/m4d" ]; then
+            UPDATES+=("M4D_DATA_ROOT=/home/data/m4d")
+          fi
+          SWITCHED=false
+          if [ "$CURRENT_RUN_FROM_PACKAGE" != "1" ]; then
+            UPDATES+=("WEBSITE_RUN_FROM_PACKAGE=1")
+            SWITCHED=true
+          fi
+          if [ ${#UPDATES[@]} -gt 0 ]; then
+            echo "Setting ${UPDATES[*]}"
+            az webapp config appsettings set -g "$GROUP" -n "$APP" --settings "${UPDATES[@]}" -o none
+          fi
+          echo "RUN_FROM_PACKAGE_SWITCHED=$SWITCHED" >> "$GITHUB_ENV"
+
+      # ===== DEPLOY =====
+      # A zip deploy through Kudu, signed in with the identity's token (the app has SCM basic
+      # auth turned off). With WEBSITE_RUN_FROM_PACKAGE=1 the zip is mounted, not extracted.
+      - name: Deploy the package to ${{ env.APP }}
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ env.APP }}
+          resource-group-name: ${{ env.GROUP }}
+          package: ${{ runner.temp }}/package/m4d.zip
+
+      # ===== RESTART AFTER A RUN FROM PACKAGE SWITCH =====
+      # Switching WEBSITE_RUN_FROM_PACKAGE restarts the app before the package exists. When the
+      # package then arrives mid-startup, App Service fails to remount wwwroot, stops the site and
+      # waits about five minutes before retrying on its own (seen on m4d-test, 2026-11-02). Start
+      # it right away instead, and wait for it to answer. This stops and then starts rather than
+      # restarting: a restart that lands while a start is still in progress cancels that start,
+      # and App Service then stops the site and leaves it stopped. A site that hasn't come up in
+      # three minutes gets one more start. Ordinary deploys skip this.
+      - name: Stop and start after the Run From Package switch
+        if: env.RUN_FROM_PACKAGE_SWITCHED == 'true'
+        run: |
+          set -uo pipefail
+          HOST=$(az webapp show -g "$GROUP" -n "$APP" --query defaultHostName -o tsv)
+          echo "Stopping and starting $APP"
+          az webapp stop -g "$GROUP" -n "$APP" -o none
+          az webapp start -g "$GROUP" -n "$APP" -o none
+          START=$SECONDS
+          RETRIED=false
+          while [ $((SECONDS - START)) -lt 600 ]; do
+            CODE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 "https://$HOST/" || true)
+            if [ "$CODE" = "200" ]; then
+              echo "$APP is up after $((SECONDS - START))s"
+              exit 0
+            fi
+            if [ "$RETRIED" = "false" ] && [ $((SECONDS - START)) -ge 180 ]; then
+              echo "Not up after $((SECONDS - START))s (last status $CODE); starting again"
+              az webapp start -g "$GROUP" -n "$APP" -o none
+              RETRIED=true
+            fi
+            sleep 5
+          done
+          echo "::error::$APP did not answer with 200 within 10 minutes of the start"
+          exit 1
+
+      # ===== APP SETTINGS AND SITE CONFIGURATION =====
+      # What AzureWebApp@1 set after its deploy in azure-pipelines.yml: the app settings, the
+      # runtime stack and startup command (framework-dependent), and the platform health check
+      # path. Each write restarts the app, so each is written only when something differs, and
+      # an ordinary deploy writes nothing. Self-contained deploys are left to azure-pipelines.yml.
+      - name: Configure app settings and site
+        run: |
+          set -euo pipefail
+          SETTINGS=$(az webapp config appsettings list -g "$GROUP" -n "$APP" -o json)
+          setting() { jq -r --arg n "$1" '.[] | select(.name == $n) | .value' <<< "$SETTINGS"; }
+
+          UPDATES=()
+          for PAIR in \
+            "SELF_CONTAINED_DEPLOYMENT=false" \
+            "ASPNETCORE_ENVIRONMENT=$ASPNET_ENV" \
+            "SEARCHINDEX=$SEARCH_INDEX" \
+            "SEARCHINDEXVERSION=$SEARCH_INDEX_VERSION" \
+            "WEBSITES_CONTAINER_START_TIME_LIMIT=600"; do
+            NAME=${PAIR%%=*}
+            if [ "$(setting "$NAME")" != "${PAIR#*=}" ]; then
+              UPDATES+=("$PAIR")
+            fi
+          done
+          if [ ${#UPDATES[@]} -gt 0 ]; then
+            echo "Setting ${UPDATES[*]}"
+            az webapp config appsettings set -g "$GROUP" -n "$APP" --settings "${UPDATES[@]}" -o none
+          else
+            echo "App settings are already current"
+          fi
+
+          CONFIG=$(az webapp config show -g "$GROUP" -n "$APP" -o json)
+          FX=$(jq -r '.linuxFxVersion // ""' <<< "$CONFIG")
+          CMD=$(jq -r '.appCommandLine // ""' <<< "$CONFIG")
+          HEALTH=$(jq -r '.healthCheckPath // ""' <<< "$CONFIG")
+          echo "Current: linuxFxVersion='$FX' appCommandLine='$CMD' healthCheckPath='$HEALTH'"
+          if [ "$FX" != "DOTNETCORE|10.0" ] || [ "$CMD" != "dotnet m4d.dll" ] || [ "$HEALTH" != "/health/ready" ]; then
+            echo "Setting the runtime stack, startup command and health check path"
+            az webapp config set -g "$GROUP" -n "$APP" --linux-fx-version "DOTNETCORE|10.0" \
+              --startup-file "dotnet m4d.dll" --generic-configurations '{"healthCheckPath": "/health/ready"}' -o none
+          else
+            echo "Site configuration is already current"
+          fi
+
+      # ===== SMOKE TEST =====
+      # Fails the run when the deployed build doesn't serve a song list within ten minutes. On
+      # 2026-12-26 a package without the client build crash-looped every uncached page for over
+      # an hour while the deploy reported success, and the cached home page hid it.
+      # First waits until /api/health names this run's commit, so a reply from the container that
+      # was running before the deploy can't pass for the new build. Then asks for a song list,
+      # which needs the app, Search and the page render to work. Uses the app's own host name, so
+      # Cloudflare's cache can't answer, every 15 seconds, well under CrawlerThrottle's 20 a
+      # minute. A failure doesn't roll back: see architecture/runbooks/deploy.md, Rollback.
+      - name: "Smoke test: the new build serves a song list"
+        run: |
+          set -uo pipefail
+          HOST=$(az webapp show -g "$GROUP" -n "$APP" --query defaultHostName -o tsv)
+          UA="music4dance-deploy-smoke"
+          START=$SECONDS
+          LAST=none
+          while [ $((SECONDS - START)) -lt 600 ]; do
+            HEALTH=$(curl -s --max-time 30 -A "$UA" "https://$HOST/api/health" || true)
+            if grep -q "\"build\":\"$COMMIT\"" <<< "$HEALTH"; then
+              CODE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 30 -A "$UA" "https://$HOST/song/search/?dances=SWZ" || true)
+              if [ "$CODE" = "200" ]; then
+                echo "Build $COMMIT is serving song lists, $((SECONDS - START))s after the deploy"
+                echo "Deployed \`$COMMIT\` to $APP; it served a song list $((SECONDS - START))s after the deploy." >> "$GITHUB_STEP_SUMMARY"
+                exit 0
+              fi
+              LAST="build $COMMIT is up, but the song list answered $CODE"
+            else
+              LAST="/api/health doesn't name build $COMMIT yet: ${HEALTH:0:200}"
+            fi
+            echo "$((SECONDS - START))s: $LAST"
+            sleep 15
+          done
+          echo "::error::Ten minutes after the deploy: $LAST. Check the container log for a startup crash and roll back."
+          exit 1

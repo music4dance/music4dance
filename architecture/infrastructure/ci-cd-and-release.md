@@ -2,10 +2,10 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-12-26
+**Last verified:** 2026-12-27
 **Code:** `.github/workflows/ci-server.yaml`, `.github/workflows/ci-client.yaml`,
 `.github/workflows/dco.yml`, `.github/workflows/e2e.yaml`, `.github/workflows/page-index.yaml`,
-`.github/workflows/error-check.yaml`,
+`.github/workflows/error-check.yaml`, `.github/workflows/deploy.yaml`,
 `azure-pipelines.yml`,
 `scripts/verify-line-endings.ps1`
 
@@ -20,12 +20,14 @@ in [runbooks/deploy](../runbooks/deploy.md). This doc doesn't repeat them.
 | | GitHub Actions | Azure DevOps |
 | --- | --- | --- |
 | Definition | `.github/workflows/*` | `azure-pipelines.yml` (the only pipeline file) |
-| Job | Build, lint, test, sign-off check, nightly e2e, weekly page index, error check of a deployed site | Build and deploy to `m4d-test` or `msc4dnc` |
+| Job | Build, lint, test, sign-off check, nightly e2e, weekly page index, error check of a deployed site, deploy to `m4d-test` | Build and deploy to `m4d-test` or `msc4dnc` |
 | Runs | Automatically on PRs and pushes to `main`; e2e nightly; page index weekly | Manually, with runtime parameters |
-| Touches Azure | Only the Page index workflow, through a keyless federated credential whose one role is writing the `pages` search index. No secrets, no service connections | Yes, through the `m4d-release` service connection |
+| Touches Azure | The Page index and Deploy workflows, each through a keyless federated credential with one narrow role (writing the `pages` search index; Website Contributor on `m4d-test`). No secrets, no service connections | Yes, through the `m4d-release` service connection |
 
-The two are not linked. GitHub checks never deploy, and the Azure pipeline doesn't look at
-GitHub check results or run any tests itself.
+The two are not linked. The Deploy workflow is the start of moving deploys to GitHub (see the
+[release pipeline](../plans/release-pipeline.md)); for now it deploys only to `m4d-test`, and
+production deploys from Azure DevOps. The Azure pipeline doesn't look at GitHub check results or
+run any tests itself.
 
 ## GitHub workflows
 
@@ -37,6 +39,7 @@ GitHub check results or run any tests itself.
 | E2E | `e2e.yaml` | Nightly at 10:00 UTC, manual, callable | `ubuntu-latest` | Playwright suite against `m4d.Sandbox` |
 | Page index | `page-index.yaml` | Mondays at 11:00 UTC, manual | `windows-latest` | Not a check: crawls the production origin and refreshes the `pages` search index |
 | Error check | `error-check.yaml` | Manual, callable | `windows-latest` | The pages on a deployed site's site map load without browser console errors |
+| Deploy | `deploy.yaml` | Manual, from `main` | `ubuntu-latest` | Not a check: builds a commit and deploys it to `m4d-test`, then smoke-tests it |
 
 "Callable" means the workflow has a `workflow_call` trigger, so another workflow can run it as a
 job. Nothing calls them yet; the [release pipeline](../plans/release-pipeline.md) will. A caller
@@ -44,7 +47,8 @@ has to grant the permissions the called workflow uses (`actions: read` for E2E, 
 `pull-requests` for CI-CLIENT).
 
 The PR checks' job names (`Server build and test`, `Client build and test`, `DCO sign-off`) are
-what a branch rule refers to, so renaming one means changing the rule too.
+the required checks in the `main` ruleset, so renaming one blocks every PR until the rule is
+changed too.
 
 ### CI-SERVER
 
@@ -160,6 +164,34 @@ deploy; nothing starts it automatically, since deploys happen in Azure DevOps. T
 is on the F1 plan, so the first page can be slow while the app starts, and repeated runs count
 against the plan's daily CPU quota.
 
+### Deploy
+
+Started by hand from `main` (Actions, Deploy, Run workflow, or
+`gh workflow run deploy.yaml -f commit=<sha>`). It refuses any other ref. The `commit` input,
+a full SHA, picks the code to build and defaults to the head of `main`; for the test site it can
+be a contributor's pull request commit. The only environment it offers is `test`. Production
+still deploys from Azure DevOps until phase 3 of the
+[release pipeline](../plans/release-pipeline.md).
+
+- **`build`** checks out the commit with no stored token, builds the client and checks for
+  `wwwroot/vclient/.vite/manifest.json`, builds and publishes `m4d/m4d.csproj`
+  (framework-dependent, `linux-x64`, stamped with the commit through `SourceRevisionId`), zips the
+  publish folder, checks the zip and uploads it as the `package` artifact. The job has no Azure
+  access, so code from a pull request never runs where it could reach Azure. The `dotnet build`
+  before the publish is needed: `m4d.csproj`'s `assets` target copies the icon fonts and vendor
+  scripts into `wwwroot` during the build, too late for that build's own content list.
+- **`deploy`** runs in the `test` environment, with no checkout. It signs in as the managed
+  identity `m4d-deploy-test`, sets `M4D_DATA_ROOT` and `WEBSITE_RUN_FROM_PACKAGE=1` if they
+  differ, deploys the zip with `azure/webapps-deploy`, stops and starts the app if Run From
+  Package was just switched on, writes any app setting, runtime stack, startup command or health
+  check path that differs, and runs the same smoke test as the Azure pipeline. A `concurrency`
+  group per environment keeps two deploys from overlapping.
+- **Azure access.** The `test` environment can deploy from `main` only and holds the variables
+  `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID`. The identity's federated
+  credential accepts only `repo:music4dance/music4dance:environment:test`, and its one role is
+  Website Contributor on `m4d-test`. `m4d-test` has SCM basic auth turned off, so the deploy
+  reaches Kudu with the identity's token.
+
 ### Other automation (repository settings, no workflow file)
 
 These run as GitHub-managed dynamic workflows and have nothing in `.github/workflows/`:
@@ -181,11 +213,12 @@ These run as GitHub-managed dynamic workflows and have nothing in `.github/workf
 - requires a pull request with **one approving review**;
 - allows **squash merge only**, and requires linear history;
 - blocks deleting the branch;
+- requires the status checks `Server build and test`, `Client build and test` and
+  `DCO sign-off`, from GitHub Actions, to pass (since 2026-12-27). The branch doesn't have to be
+  up to date with `main` first;
 - lets organization admins bypass it.
 
-The ruleset has **no required status checks**. CI-SERVER, CI-CLIENT and DCO run on every PR and
-show their results, but GitHub doesn't stop a merge when one of them is red. Keeping them green
-is a review convention, not an enforced gate.
+All three run on every PR to `main`, with no path filter, so none of them can stay pending.
 
 Because merges are squashes, `main` gets one commit per PR. That commit's message is built from
 the PR, so the DCO check, which only looks at the PR's own commits, says nothing about whether
@@ -230,7 +263,8 @@ Things worth knowing that aren't covered there:
    for forks.
 3. **Review and merge.** One approval, squash merge.
 4. **Post-merge.** CI-SERVER and CI-CLIENT run again on the push to `main`. E2E runs that night.
-5. **Test.** Run the Azure DevOps pipeline with `environment: test` to deploy to `m4d-test`, and
+5. **Test.** Run the Deploy workflow (or the Azure DevOps pipeline with `environment: test`) to
+   deploy to `m4d-test`, and
    verify it there (the [Error check](#error-check) workflow covers console errors). A contributor who wants their PR on the test site asks in the PR; see
    [contributor-test-environments](../dev-testing/contributor-test-environments.md).
 6. **Production.** Run the pipeline again with `environment: production` on the same commit.
@@ -242,9 +276,6 @@ deployed", and the record of what's live is the Azure DevOps run history.
 
 ## Future improvements
 
-- **Required status checks.** Add `Server build and test`, `Client build and test` and
-  `DCO sign-off` as required checks in the `main-default` ruleset, so a red check blocks merge
-  instead of relying on review.
 - **Release pipeline.** One gated run from commit to production, in GitHub Actions; see
   [release-pipeline](../plans/release-pipeline.md).
 - **Partner API pipeline.** `m4d-api` code deploys still run from `m4d-api/infra/deploy.ps1`;
@@ -282,6 +313,8 @@ deployed", and the record of what's live is the Azure DevOps run history.
 - 2026-11-28: Page index workflow, GitHub's first (and only) Azure access.
 - 2026-12-26: Release pipeline phase 1: the test workflows became callable, the PR checks' jobs
   got distinct names, and the Error check can check production.
+- 2026-12-27: The three PR checks became required on `main`. Release pipeline phase 2: the Deploy
+  workflow deploys to `m4d-test` from GitHub.
 
 ## Related
 
