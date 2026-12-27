@@ -1,17 +1,29 @@
 name: Error check
 
-# Loads the pages linked from the test site's site map in headless Chrome and fails on browser
-# console errors. Run it by hand after deploying to m4d-test.
+# Loads the pages linked from a deployed site's site map in headless Chrome and fails on browser
+# console errors. Run it by hand after a deploy, against the site that was deployed.
 # See architecture/infrastructure/ci-cd-and-release.md#error-check.
 
 on:
   workflow_dispatch:
+    inputs:
+      site:
+        description: Site to check
+        type: choice
+        options: [test, production]
+        default: test
+  workflow_call:
+    inputs:
+      site:
+        description: Site to check (test or production)
+        type: string
+        default: test
 
 permissions:
   contents: read
 
 concurrency:
-  group: error-check
+  group: error-check-${{ inputs.site }}
   cancel-in-progress: false
 
 jobs:
@@ -21,10 +33,22 @@ jobs:
     timeout-minutes: 30
 
     env:
+      # Production by its own host name: www is behind Cloudflare Bot Fight Mode
+      M4D_CRAWL_ROOT: ${{ inputs.site == 'production' && 'https://msc4dnc.azurewebsites.net' || 'https://m4d-test.azurewebsites.net' }}
       M4D_CRAWL_HEADLESS: "true"
       DOTNET_CLI_TELEMETRY_OPTOUT: 1
 
     steps:
+      # A caller's input is free text, and M4D_CRAWL_ROOT would fall back to the test site
+      - name: Check the site name
+        if: inputs.site != 'test' && inputs.site != 'production'
+        shell: pwsh
+        env:
+          SITE: ${{ inputs.site }}
+        run: |
+          Write-Host "::error::Unknown site '$env:SITE': expected test or production"
+          exit 1
+
       - name: Checkout repository
         uses: actions/checkout@v4
 
@@ -43,5 +67,5 @@ jobs:
         run: (Get-Item "C:\Program Files\Google\Chrome\Application\chrome.exe").VersionInfo.ProductVersion
 
       # TreatNoTestsAsError fails the step if the filter ever matches no test
-      - name: Check the test site
-        run: dotnet test SelfCrawler/SelfCrawler.csproj --no-build --filter "FullyQualifiedName=SelfCrawler.ErrorChecker.CheckTestSiteForErrors" --logger "console;verbosity=detailed" -- RunConfiguration.TreatNoTestsAsError=true
+      - name: Check the ${{ inputs.site }} site
+        run: dotnet test SelfCrawler/SelfCrawler.csproj --no-build --filter "FullyQualifiedName=SelfCrawler.ErrorChecker.CheckDeployedSiteForErrors" --logger "console;verbosity=detailed" -- RunConfiguration.TreatNoTestsAsError=true

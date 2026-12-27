@@ -32,6 +32,19 @@ public class BotUserAgentsTests
     }
 
     [TestMethod]
+    [DataRow("m4d-error-checker")]
+    [DataRow("m4d-indexer")]
+    [DataRow("music4dance-deploy-smoke")]
+    public void IsBot_OurOwnTools_AreBots(string tag)
+    {
+        var agent = $"{Chrome} {tag}";
+
+        Assert.IsTrue(BotUserAgents.IsBot(agent, EmptyConfig));
+        // Not spiders, so they're still served the real pages
+        Assert.IsFalse(SpiderManager.IsSpider(agent, EmptyConfig));
+    }
+
+    [TestMethod]
     public void IsBot_ABrowser_IsNotABot()
     {
         Assert.IsFalse(BotUserAgents.IsBot(Chrome, EmptyConfig));

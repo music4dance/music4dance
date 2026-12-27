@@ -42,24 +42,27 @@ public class ErrorChecker : PageChecker, IDisposable
         Assert.IsTrue(CheckPage(new Crawler<bool>()));
     }
 
+    /// <summary>The site in <c>M4D_CRAWL_ROOT</c>, or the test site.</summary>
     [TestMethod]
-    public void CheckTestSiteForErrors()
+    public void CheckDeployedSiteForErrors()
     {
-        Assert.IsTrue(CheckSite(StartTestCrawler()));
+        Assert.IsTrue(CheckSite(StartDeployedCrawler()));
     }
 
     [TestMethod]
-    public void CheckTestPageForErrors()
+    public void CheckDeployedPageForErrors()
     {
-        Assert.IsTrue(CheckPage(StartTestCrawler()));
+        Assert.IsTrue(CheckPage(StartDeployedCrawler()));
     }
 
     // M4D_CRAWL_HEADLESS applies here so the Error check workflow can run without a window
-    private Crawler<bool> StartTestCrawler()
+    private Crawler<bool> StartDeployedCrawler()
     {
+        var root = CrawlerSettings.RootOr(_testUrl);
         // Assigned first, so Dispose closes Chrome if tagging fails
-        Crawler = new Crawler<bool>(_testUrl, CrawlerSettings.Headless);
+        Crawler = new Crawler<bool>(root, CrawlerSettings.Headless);
         Crawler.TagUserAgent(UserAgentTag);
+        Crawler.BlockUrls(ThirdPartyLogs.BlockedUrlPatterns);
         return Crawler;
     }
 
@@ -77,7 +80,16 @@ public class ErrorChecker : PageChecker, IDisposable
         // GetLog empties the log, so anything logged after this is charged to the next page
         Thread.Sleep(SettleTime);
         var logs = driver.Manage().Logs;
-        var logEntries = logs.GetLog(LogType.Browser).Where(l => !IsKnownLog(l.Message)).ToList();
+        var logEntries = logs.GetLog(LogType.Browser)
+            .Where(l => !IsKnownLog(l.Message) && !ThirdPartyLogs.IsFromBlockedHost(l.Message))
+            .ToList();
+
+        // An ad or notice script can't fail the check, but what it logged is still shown
+        foreach (var entry in logEntries.Where(l => ThirdPartyLogs.IsFromIgnoredHost(l.Message)))
+        {
+            TestContext?.WriteLine($"Ignored (third party) on {relativePath}: {entry.Message}");
+        }
+        logEntries = [.. logEntries.Where(l => !ThirdPartyLogs.IsFromIgnoredHost(l.Message))];
 
         if (logEntries.Count != 0)
         {

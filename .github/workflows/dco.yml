@@ -3,10 +3,12 @@ name: DCO
 on:
   pull_request:
     branches: [main]
-  workflow_dispatch:
+  # No manual run: without a pull request there are no commits to check, and it would pass
 
 jobs:
   check-signoff:
+    # The name of the required status check on main, so renaming it blocks every PR
+    name: DCO sign-off
     runs-on: ubuntu-latest
 
     steps:
