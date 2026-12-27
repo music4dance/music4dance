@@ -2,7 +2,7 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-12-22
+**Last verified:** 2026-12-27
 **Code:** `m4d/Middleware/RateLimitingMiddleware.cs`, `m4d/Middleware/Http4xxTrackingMiddleware.cs`,
 `m4d/Middleware/CrawlerThrottleMiddleware.cs`, `m4d/Middleware/CloudflareClientIpMiddleware.cs`,
 `m4d/Security/` (`AuthenticationTracker`, `RateLimitingTracker`, `Http4xxTracker`, `CrawlerThrottle`, `CloudflareClientIp`),
@@ -451,6 +451,7 @@ Procedures that use this page: [runbooks/respond-to-attack](../runbooks/respond-
 
 ## History
 
+- 2026-12-27: A smaller residential-proxy scraper on `Chrome/99.0.4844.51` (Windows): 1,403 requests from 1,151 IPs in 12-25 18:30 to 12-27 15:30, against 127 IPs usually, 74% of them the `/identity/account/login?returnUrl=…` links. The same string was the Baiduspider rendering farm's in November, but these IPs are scattered residential ranges. Chrome 99 is too old for real visitors to need it, so it was added to the user-agent **Managed Challenge** rule on 12-27, and to the recorded expression in the 2026-12-18 entry below.
 - 2026-12-25: Another residential-proxy scraper ran 12-19 to 12-24 on one stale desktop string (`Chrome/142.0.0.0` on Windows; Chrome is at 159 in this traffic): 181,165 requests from 130,794 IPs, against 135 IPs a week before, and 16–22 of ~70 server minutes a day on its peak days. It logged no warnings or `5xx`. The string was added to the user-agent **Managed Challenge** rule (Residential Proxies) on 12-25, and to the recorded expression in the 2026-12-18 entry below.
 - 2026-12-22: Crawlers' searches are no longer logged to `Searches`. Query Store showed the `Searches` lookup in `SongSearch.LogSearch` at 99.9% of the database's CPU, and the 2026-12-04 request log showed the searches behind it came mostly from `meta-externalagent` and `meta-webindexer`, which the BotFilter lists miss. `SpiderManager.IsCrawler` covers them, for anonymous requests only. The identity short-circuit's `KnownCrawlerFragments` moved from `RateLimitingMiddleware` to `SpiderManager` so both can use it, and its `sogou` fragment became `sogou web spider`, so the Sogou Mobile Browser no longer matches ([#504](https://github.com/music4dance/music4dance/issues/504), part 1).
 - 2026-12-18: The 12-17 scraper dropped its 10 mobile strings within hours of the challenge and came back on one desktop string (`Chrome/133.0.6943.141` on Windows; 17,730 requests from 10,705 IPs in 11 hours, 94% of them the `/identity/account/login?returnUrl=…` links). The free plan allows 5 custom rules, so the user-agent challenge rules are now one rule, **Managed Challenge**, first in the order. This is the recorded copy of its expression: add a new string to the `in { }` list here and in the dashboard together. The three rules it replaced (the 10 mobile strings, `Chrome/48.0.2564.116`, and `Chrome/153.0.0.0` with no cookie on `/song`) stay in place for a few days; once they log no events, delete them.
@@ -463,6 +464,7 @@ Procedures that use this page: [runbooks/respond-to-attack](../runbooks/respond-
   or (http.user_agent in {
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.6943.141 Safari/537.36"
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36"
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/99.0.4844.51 Safari/537.36"
     "Mozilla/5.0 (Linux; Android 15; SM-S938B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Mobile Safari/537.36"
     "Mozilla/5.0 (Linux; Android 15; CPH2653) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Mobile Safari/537.36"
     "Mozilla/5.0 (Linux; Android 14; 23127PN0CC) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Mobile Safari/537.36"
