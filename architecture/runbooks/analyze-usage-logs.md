@@ -44,6 +44,11 @@ python -I .claude/skills/analyze-logs/fetch_logs.py usage    # --daily-only skip
 They go to `local/logs/usage/archive/` and `local/logs/usage/daily/`. Only files that aren't
 already there are downloaded; the files never change.
 
+For a classification of the whole history straight from those files, with no database (user-agent
+groups by month, hits per id per day, the heaviest ids, what a per-id cap would drop), run
+`python -I scripts/usage-log-classify.py`. It takes about 80 seconds. The last results are in
+[usage-log-scaling § C2 results](../plans/usage-log-scaling.md#c2-results-2026-12-26).
+
 ### File format
 
 - Gzip-compressed, tab-separated, UTF-8 without a byte order mark, LF line ends, one row per
