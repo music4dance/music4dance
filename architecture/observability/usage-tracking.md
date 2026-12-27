@@ -73,7 +73,7 @@ Every send is `sendBeacon` to `POST /api/usagelog/batch`, as `FormData` containi
    request's own `User-Agent` header with `BotUserAgents.IsBot`: anything
    `SpiderManager.IsCrawler` calls a crawler (an empty agent, the configured
    `Configuration:BotFilter` lists, `SpiderManager.KnownCrawlerFragments`, the crawlers named in
-   CrawlerThrottle's `AgentLimits`), or a generic automation fragment such as `headless` or
+   CrawlerThrottle's `AgentLimits`, our own tools in `SpiderManager.OwnToolFragments`), or a generic automation fragment such as `headless` or
    `webdriver` (`BotUserAgents.GenericFragments`). It doesn't add to the bot report. A bot gets
    `202` and nothing is written, so it learns nothing. This runs before the antiforgery check, so
    bots don't log warnings. Signed-in requests skip it, as search logging does: bots don't sign

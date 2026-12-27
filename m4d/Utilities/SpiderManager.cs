@@ -91,9 +91,22 @@ public static class SpiderManager
     }
 
     /// <summary>
+    /// The tags our own automated tools add to their user agent: the error check, the page
+    /// indexer and the deploy smoke test. The first two otherwise look like Chrome, so that they
+    /// get the real pages. Only <see cref="IsCrawler"/> reads this list, which keeps them out of
+    /// the usage and search logs without changing what they're served.
+    /// </summary>
+    public static readonly IReadOnlyList<string> OwnToolFragments =
+    [
+        "m4d-error-checker",
+        "m4d-indexer",
+        "music4dance-deploy-smoke"
+    ];
+
+    /// <summary>
     /// The widest crawler check: <see cref="IsSpider"/> (the BotFilter lists, and an empty user
-    /// agent), <see cref="KnownCrawlerFragments"/>, or a crawler named in CrawlerThrottle's
-    /// AgentLimits. Meta's AI crawlers (meta-externalagent, meta-webindexer) say neither "bot"
+    /// agent), <see cref="KnownCrawlerFragments"/>, <see cref="OwnToolFragments"/>, or a crawler
+    /// named in CrawlerThrottle's AgentLimits. Meta's AI crawlers (meta-externalagent, meta-webindexer) say neither "bot"
     /// nor "spider", so the BotFilter lists miss them and they get real search pages. For
     /// callers that only want to leave crawlers out of something, like search logging; it
     /// doesn't add to the bot report. AgentLimits can name a browser build a disguised scraper
@@ -108,6 +121,11 @@ public static class SpiderManager
         }
 
         var agent = userAgent.ToLowerInvariant();
+        if (OwnToolFragments.Any(agent.Contains))
+        {
+            return true;
+        }
+
         return CrawlerThrottleOptions.FromConfiguration(configuration).AgentLimitList
             .Any(a => agent.Contains(a.Fragment));
     }

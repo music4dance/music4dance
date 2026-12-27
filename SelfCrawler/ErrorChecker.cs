@@ -11,6 +11,16 @@ public class ErrorChecker : PageChecker, IDisposable
     // Time for requests a page starts after loading to finish and log any failure
     private static readonly TimeSpan SettleTime = TimeSpan.FromSeconds(2);
 
+    // Kept out of Analytics: the checker's visits aren't people
+    private static readonly string[] AnalyticsUrls =
+    [
+        "*googletagmanager.com*",
+        "*google-analytics.com*",
+    ];
+
+    // The host being checked, set for a deployed site
+    private string? _siteHost;
+
     private readonly string[] _knownLogs =
     [
         @"Ads paused",
@@ -42,24 +52,28 @@ public class ErrorChecker : PageChecker, IDisposable
         Assert.IsTrue(CheckPage(new Crawler<bool>()));
     }
 
+    /// <summary>The site in <c>M4D_CRAWL_ROOT</c>, or the test site.</summary>
     [TestMethod]
-    public void CheckTestSiteForErrors()
+    public void CheckDeployedSiteForErrors()
     {
-        Assert.IsTrue(CheckSite(StartTestCrawler()));
+        Assert.IsTrue(CheckSite(StartDeployedCrawler()));
     }
 
     [TestMethod]
-    public void CheckTestPageForErrors()
+    public void CheckDeployedPageForErrors()
     {
-        Assert.IsTrue(CheckPage(StartTestCrawler()));
+        Assert.IsTrue(CheckPage(StartDeployedCrawler()));
     }
 
     // M4D_CRAWL_HEADLESS applies here so the Error check workflow can run without a window
-    private Crawler<bool> StartTestCrawler()
+    private Crawler<bool> StartDeployedCrawler()
     {
+        var root = CrawlerSettings.RootOr(_testUrl);
+        _siteHost = new Uri(root).Host;
         // Assigned first, so Dispose closes Chrome if tagging fails
-        Crawler = new Crawler<bool>(_testUrl, CrawlerSettings.Headless);
+        Crawler = new Crawler<bool>(root, CrawlerSettings.Headless);
         Crawler.TagUserAgent(UserAgentTag);
+        Crawler.BlockUrls(AnalyticsUrls);
         return Crawler;
     }
 
@@ -79,6 +93,13 @@ public class ErrorChecker : PageChecker, IDisposable
         var logs = driver.Manage().Logs;
         var logEntries = logs.GetLog(LogType.Browser).Where(l => !IsKnownLog(l.Message)).ToList();
 
+        // Someone else's script or server can't fail the check, but what it logged is still shown
+        foreach (var entry in logEntries.Where(l => IsThirdPartyLog(l.Message)))
+        {
+            TestContext?.WriteLine($"Ignored (third party) on {relativePath}: {entry.Message}");
+        }
+        logEntries = [.. logEntries.Where(l => !IsThirdPartyLog(l.Message))];
+
         if (logEntries.Count != 0)
         {
             TestContext?.WriteLine($"FAILED (LOGS): {relativePath}");
@@ -97,6 +118,16 @@ public class ErrorChecker : PageChecker, IDisposable
         }
 
         return true;
+    }
+
+    // Chrome starts a message with the URL of the script or request that caused it
+    private bool IsThirdPartyLog(string log)
+    {
+        return _siteHost != null &&
+            Uri.TryCreate(log.Split(' ')[0], UriKind.Absolute, out var source) &&
+            (source.Scheme == Uri.UriSchemeHttp || source.Scheme == Uri.UriSchemeHttps) &&
+            !source.Host.Equals(_siteHost, StringComparison.OrdinalIgnoreCase) &&
+            !source.Host.EndsWith("music4dance.net", StringComparison.OrdinalIgnoreCase);
     }
 
     private bool IsKnownLog(string log)

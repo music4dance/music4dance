@@ -1,7 +1,8 @@
 # Release Pipeline: one gated run from commit to production
 
 **Type:** Plan
-**Status:** Proposed
+**Status:** Partially implemented: phase 1's code is done; the required checks on `main` are not
+turned on yet
 **Last verified:** 2026-12-26
 **Code:** `azure-pipelines.yml`, `.github/workflows/`, `SelfCrawler/ErrorChecker.cs`
 
@@ -54,9 +55,8 @@ that moves unchanged. Options B and C avoid that cost but leave two systems to k
 
 - `release.yaml`: `workflow_dispatch`, refuses any ref but `main`. It calls the other workflows
   and the deploy workflow below.
-- `ci-server.yaml`, `ci-client.yaml`, `e2e.yaml`, `error-check.yaml`: add `workflow_call`, so
-  PR, nightly and release runs share one definition. The caller has to grant the permissions
-  they use (`actions: read` for E2E, `checks` and `pull-requests` for CI-CLIENT).
+- `ci-server.yaml`, `ci-client.yaml`, `e2e.yaml`, `error-check.yaml`: already callable, so PR,
+  nightly and release runs share one definition.
 - `deploy.yaml`: reusable, takes the environment name and the package artifact.
 
 The unit tests run again in the release because `main` has no required status checks, so a red
@@ -109,19 +109,10 @@ still has no downtime and that unchanged settings aren't rewritten.
 
 ### Error check
 
-`ErrorChecker` only knows the test site. Changes needed:
-
-- Take the site from `M4D_CRAWL_ROOT`, as the indexer does. For production use
-  `https://msc4dnc.azurewebsites.net`, since Cloudflare's Bot Fight Mode blocks `www`.
-- Keep the run out of production statistics. It presents itself as an ordinary Chrome, so
-  exclude its `m4d-error-checker` tag from the usage log, and block the Google Tag Manager and
-  Analytics hosts in the browser.
-- Ignore or block other third-party errors, so someone else's script can't fail a release. Ads
-  stay paused in a fresh browser (no consent cookie).
-- Update the `CLAUDE.md` rule on running SelfCrawler to name this workflow.
-
-The read-only Playwright tests (`song-links`, per the
-[deploy runbook](../runbooks/deploy.md#verification)) can also run against each deployed site.
+The [Error check](../infrastructure/ci-cd-and-release.md#error-check) workflow takes the site to
+check, so the release calls it once per site. The read-only Playwright tests (`song-links`, per
+the [deploy runbook](../runbooks/deploy.md#verification)) can also run against each deployed
+site.
 
 ### Alert when production fails
 
@@ -157,8 +148,10 @@ older build doesn't undo them.
 
 ## Phases
 
-1. **Prepare.** Add CI-SERVER, CI-CLIENT and DCO as required checks on `main`. Make the four
-   workflows callable. Parameterize the error check.
+1. **Prepare.** Done: the four workflows are callable and the error check can check
+   production. Still to do: add `Server build and test`, `Client build and test` and
+   `DCO sign-off` as required checks on `main`, after the change that gave the jobs those names
+   has merged.
 2. **Deploy to test from GitHub.** Identity, environment, `deploy.yaml`. Keep the Azure pipeline
    as the fallback and production path.
 3. **Production and release.** Add `release.yaml`, the production checks and the alert. After a
