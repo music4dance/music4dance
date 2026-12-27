@@ -169,7 +169,10 @@ against the plan's daily CPU quota.
 Started by hand from `main` (Actions, Deploy, Run workflow, or
 `gh workflow run deploy.yaml -f commit=<sha>`). It refuses any other ref. The `commit` input,
 a full SHA, picks the code to build and defaults to the head of `main`; for the test site it can
-be a contributor's pull request commit. The only environment it offers is `test`. Production
+be a contributor's pull request commit, which must be read first, because the deployed app can
+reach shared production resources (see
+[Before giving anyone else write access](#before-giving-anyone-else-write-access)). The only
+environment it offers is `test`. Production
 still deploys from Azure DevOps until phase 3 of the
 [release pipeline](../plans/release-pipeline.md).
 
@@ -181,10 +184,11 @@ still deploys from Azure DevOps until phase 3 of the
   before the publish is needed: `m4d.csproj`'s `assets` target copies the icon fonts and vendor
   scripts into `wwwroot` during the build, too late for that build's own content list.
 - **`deploy`** runs in the `test` environment, with no checkout. It signs in as the managed
-  identity `m4d-deploy-test`, sets `M4D_DATA_ROOT` and `WEBSITE_RUN_FROM_PACKAGE=1` if they
-  differ, deploys the zip with `azure/webapps-deploy`, stops and starts the app if Run From
-  Package was just switched on, writes any app setting, runtime stack, startup command or health
-  check path that differs, and runs the same smoke test as the Azure pipeline. A `concurrency`
+  identity `m4d-deploy-test` and writes, before the deploy, any app setting (including
+  `M4D_DATA_ROOT` and `WEBSITE_RUN_FROM_PACKAGE=1`), runtime stack, startup command or health
+  check path that differs, so that nothing restarts the app once it's on the new package. Then
+  it deploys the zip with `azure/webapps-deploy`, stops and starts the app if Run From Package
+  was just switched on, and runs the same smoke test as the Azure pipeline. A `concurrency`
   group per environment keeps two deploys from overlapping.
 - **Azure access.** The `test` environment can deploy from `main` only and holds the variables
   `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID`. The identity's federated
@@ -223,6 +227,34 @@ All three run on every PR to `main`, with no path filter, so none of them can st
 Because merges are squashes, `main` gets one commit per PR. That commit's message is built from
 the PR, so the DCO check, which only looks at the PR's own commits, says nothing about whether
 the squash commit on `main` carries a sign-off.
+
+## Before giving anyone else write access
+
+Today the only collaborator is the owner, an admin (checked 2026-12-27). Contributors fork and
+open PRs, but can't approve, merge or run a workflow. Several safeguards rely on that and stop
+holding once someone else gets write access (or more), so check this list first:
+
+- **Approvals.** The ruleset asks for one approving review, and with one maintainer that review
+  is always the owner's. A second person with write access can approve a PR the first one wrote,
+  including one from an outside contributor. Consider requiring review from code owners, or
+  limiting who can approve, before relying on the approval.
+- **Running the Deploy workflow.** Anyone with write access can start a `workflow_dispatch` run
+  from `main`, and the `test` environment has no required reviewers, only the `main` branch
+  policy. The `commit` input can name a PR's commit, and that code then runs on `m4d-test`. The
+  build job's lack of Azure access doesn't contain it: the deployed app runs as `m4d-test`, with
+  `ASPNETCORE_ENVIRONMENT=Staging`, and that reaches the shared App Configuration store, the
+  `music4dance` Key Vault, the shared SQL server, and the Search service that also holds
+  `SongIndexProd`. So a PR's code must be read before it's deployed to `m4d-test`, the same as
+  before it's merged. Before widening access, add required reviewers to the `test` environment,
+  and either limit the `commit` input to commits on `main` or give `m4d-test` its own identity,
+  secrets and data with no path to production (see
+  [contributor-test-environments](../dev-testing/contributor-test-environments.md)).
+- **The Page index workflow** runs against production in the `page-index` environment, which
+  also has only a branch policy. Anyone who can push to `main` or start the workflow can run it.
+- **Production deploys.** Phase 3 of the [release pipeline](../plans/release-pipeline.md) gates
+  production on an environment approval. Its reviewer list is the place to decide who can ship.
+- **Admin bypass.** Organization admins can bypass the `main` ruleset, so making someone an admin
+  also lets them push to `main` without a PR or the required checks.
 
 ## The deploy pipeline
 

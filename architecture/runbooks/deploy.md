@@ -28,7 +28,8 @@ The [Deploy workflow](../infrastructure/ci-cd-and-release.md#deploy) does the sa
 pipeline below, for `m4d-test` only (framework-dependent, Run From Package on):
 
 1. Actions → **Deploy** → **Run workflow**, from `main`. Leave **commit** empty for the head of
-   `main`, or give a full SHA (a pull request's commit works). From a terminal:
+   `main`, or give a full SHA. A pull request's commit works, but read its code first: on
+   `m4d-test` it can reach shared production resources. From a terminal:
    `gh workflow run deploy.yaml -f commit=<sha>`.
 2. The **Build package** job builds and checks the zip with no Azure access; **Deploy to test**
    deploys it and runs the smoke test. A failed smoke test means the build is live and broken:

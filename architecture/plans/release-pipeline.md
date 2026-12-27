@@ -171,13 +171,21 @@ doesn't undo them.
      for the 2026-11-02 measurement in
      [hosting-and-identity](../infrastructure/hosting-and-identity.md#run-from-package)), and
      that `/home/data/SitePackages/packagename.txt` names the new zip.
-   - Run it on a pull request's commit.
+   - Run it on a pull request's commit, after reading the code: on `m4d-test` it runs with
+     access to shared production resources (see
+     [ci-cd-and-release](../infrastructure/ci-cd-and-release.md#before-giving-anyone-else-write-access)).
 
    Choices made while building it, for phase 3 to revisit:
    - Framework-dependent only, and Run From Package always on. Self-contained deploys and
      turning Run From Package off stay with `azure-pipelines.yml` until it's deleted.
-   - Like `AzureWebApp@1`, it writes the app settings, runtime stack, startup command and health
-     check path after the deploy, but only those that differ, in at most two writes.
+   - It writes the app settings (Run From Package's included), runtime stack, startup command
+     and health check path before the deploy, only those that differ, in at most two writes.
+     `AzureWebApp@1` writes them after the deploy, where a write can restart the app again just
+     after it has started on the new package.
+   - A PR's commit can be deployed to `test` by anyone who can run workflows. That's safe only
+     while the owner is the only one who can; the list of what to change before that stops
+     being true is in
+     [ci-cd-and-release](../infrastructure/ci-cd-and-release.md#before-giving-anyone-else-write-access).
    - It has no `workflow_call` trigger yet. Phase 3 adds one, with an input for a package
      already built, so a release builds once.
 3. **Production and release.** Add `release.yaml`, the production checks and the alert. After a

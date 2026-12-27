@@ -7,7 +7,10 @@ name: Deploy
 #
 # Started from main only. The commit input picks the code, which for the test site can be a
 # contributor's pull request. That code is built in a job with no Azure access and no write
-# token; only the zip it produces reaches the job that signs in to Azure.
+# token; only the zip it produces reaches the job that signs in to Azure. But once deployed, the
+# app runs with m4d-test's settings, which reach shared production resources, so read a pull
+# request's code before deploying it. See "Before giving anyone else write access" in
+# architecture/infrastructure/ci-cd-and-release.md.
 
 run-name: Deploy ${{ inputs.commit || github.sha }} to ${{ inputs.environment }}
 
@@ -20,7 +23,7 @@ on:
         options: [test]
         default: test
       commit:
-        description: "Full SHA of the commit to build (default: the head of main). Can be a pull request's commit"
+        description: "Full SHA of the commit to build (default: the head of main). Can be a pull request's commit: read its code first"
         type: string
         required: false
 
@@ -206,37 +209,65 @@ jobs:
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
-      # ===== RUN FROM PACKAGE =====
+      # ===== APP SETTINGS AND SITE CONFIGURATION =====
+      # Everything the app needs set, written before the deploy so that no write restarts the app
+      # after it has started on the new package. A config write that landed just after the Run
+      # From Package stop-and-start gave m4d-test a second outage (2026-11-02). Each write
+      # restarts the app, so a value is written only when it differs, all the app settings go in
+      # one write, and an ordinary deploy writes nothing.
+      #
       # Kudu decides when the zip arrives whether to extract it into wwwroot or keep it in
       # /home/data/SitePackages and mount it, so WEBSITE_RUN_FROM_PACKAGE has to be set before the
-      # deploy. M4D_DATA_ROOT moves the app's runtime writes out of wwwroot. Settings are written
-      # only when they change, because each write restarts the app. See
-      # architecture/infrastructure/hosting-and-identity.md (Run From Package). Turning Run From
-      # Package off is left to azure-pipelines.yml.
-      - name: Configure Run From Package
+      # deploy. M4D_DATA_ROOT moves the app's runtime writes out of wwwroot. See
+      # architecture/infrastructure/hosting-and-identity.md (Run From Package). The rest is what
+      # AzureWebApp@1 sets in azure-pipelines.yml: the app settings, the runtime stack and startup
+      # command (framework-dependent) and the platform health check path. Turning Run From
+      # Package off and self-contained deploys are left to azure-pipelines.yml.
+      - name: Configure app settings and site
         run: |
           set -euo pipefail
           SETTINGS=$(az webapp config appsettings list -g "$GROUP" -n "$APP" -o json)
           setting() { jq -r --arg n "$1" '.[] | select(.name == $n) | .value' <<< "$SETTINGS"; }
 
-          CURRENT_ROOT=$(setting M4D_DATA_ROOT)
-          CURRENT_RUN_FROM_PACKAGE=$(setting WEBSITE_RUN_FROM_PACKAGE)
-          echo "Current: M4D_DATA_ROOT='$CURRENT_ROOT' WEBSITE_RUN_FROM_PACKAGE='$CURRENT_RUN_FROM_PACKAGE'"
-
           UPDATES=()
-          if [ "$CURRENT_ROOT" != "/home/data/m4d" ]; then
-            UPDATES+=("M4D_DATA_ROOT=/home/data/m4d")
-          fi
           SWITCHED=false
-          if [ "$CURRENT_RUN_FROM_PACKAGE" != "1" ]; then
-            UPDATES+=("WEBSITE_RUN_FROM_PACKAGE=1")
-            SWITCHED=true
-          fi
+          for PAIR in \
+            "M4D_DATA_ROOT=/home/data/m4d" \
+            "WEBSITE_RUN_FROM_PACKAGE=1" \
+            "SELF_CONTAINED_DEPLOYMENT=false" \
+            "ASPNETCORE_ENVIRONMENT=$ASPNET_ENV" \
+            "SEARCHINDEX=$SEARCH_INDEX" \
+            "SEARCHINDEXVERSION=$SEARCH_INDEX_VERSION" \
+            "WEBSITES_CONTAINER_START_TIME_LIMIT=600"; do
+            NAME=${PAIR%%=*}
+            CURRENT=$(setting "$NAME")
+            if [ "$CURRENT" != "${PAIR#*=}" ]; then
+              echo "$NAME: '$CURRENT' -> '${PAIR#*=}'"
+              UPDATES+=("$PAIR")
+              if [ "$NAME" = "WEBSITE_RUN_FROM_PACKAGE" ]; then
+                SWITCHED=true
+              fi
+            fi
+          done
           if [ ${#UPDATES[@]} -gt 0 ]; then
-            echo "Setting ${UPDATES[*]}"
             az webapp config appsettings set -g "$GROUP" -n "$APP" --settings "${UPDATES[@]}" -o none
+          else
+            echo "App settings are already current"
           fi
           echo "RUN_FROM_PACKAGE_SWITCHED=$SWITCHED" >> "$GITHUB_ENV"
+
+          CONFIG=$(az webapp config show -g "$GROUP" -n "$APP" -o json)
+          FX=$(jq -r '.linuxFxVersion // ""' <<< "$CONFIG")
+          CMD=$(jq -r '.appCommandLine // ""' <<< "$CONFIG")
+          HEALTH=$(jq -r '.healthCheckPath // ""' <<< "$CONFIG")
+          echo "Current: linuxFxVersion='$FX' appCommandLine='$CMD' healthCheckPath='$HEALTH'"
+          if [ "$FX" != "DOTNETCORE|10.0" ] || [ "$CMD" != "dotnet m4d.dll" ] || [ "$HEALTH" != "/health/ready" ]; then
+            echo "Setting the runtime stack, startup command and health check path"
+            az webapp config set -g "$GROUP" -n "$APP" --linux-fx-version "DOTNETCORE|10.0" \
+              --startup-file "dotnet m4d.dll" --generic-configurations '{"healthCheckPath": "/health/ready"}' -o none
+          else
+            echo "Site configuration is already current"
+          fi
 
       # ===== DEPLOY =====
       # A zip deploy through Kudu, signed in with the identity's token (the app has SCM basic
@@ -281,49 +312,6 @@ jobs:
           done
           echo "::error::$APP did not answer with 200 within 10 minutes of the start"
           exit 1
-
-      # ===== APP SETTINGS AND SITE CONFIGURATION =====
-      # What AzureWebApp@1 set after its deploy in azure-pipelines.yml: the app settings, the
-      # runtime stack and startup command (framework-dependent), and the platform health check
-      # path. Each write restarts the app, so each is written only when something differs, and
-      # an ordinary deploy writes nothing. Self-contained deploys are left to azure-pipelines.yml.
-      - name: Configure app settings and site
-        run: |
-          set -euo pipefail
-          SETTINGS=$(az webapp config appsettings list -g "$GROUP" -n "$APP" -o json)
-          setting() { jq -r --arg n "$1" '.[] | select(.name == $n) | .value' <<< "$SETTINGS"; }
-
-          UPDATES=()
-          for PAIR in \
-            "SELF_CONTAINED_DEPLOYMENT=false" \
-            "ASPNETCORE_ENVIRONMENT=$ASPNET_ENV" \
-            "SEARCHINDEX=$SEARCH_INDEX" \
-            "SEARCHINDEXVERSION=$SEARCH_INDEX_VERSION" \
-            "WEBSITES_CONTAINER_START_TIME_LIMIT=600"; do
-            NAME=${PAIR%%=*}
-            if [ "$(setting "$NAME")" != "${PAIR#*=}" ]; then
-              UPDATES+=("$PAIR")
-            fi
-          done
-          if [ ${#UPDATES[@]} -gt 0 ]; then
-            echo "Setting ${UPDATES[*]}"
-            az webapp config appsettings set -g "$GROUP" -n "$APP" --settings "${UPDATES[@]}" -o none
-          else
-            echo "App settings are already current"
-          fi
-
-          CONFIG=$(az webapp config show -g "$GROUP" -n "$APP" -o json)
-          FX=$(jq -r '.linuxFxVersion // ""' <<< "$CONFIG")
-          CMD=$(jq -r '.appCommandLine // ""' <<< "$CONFIG")
-          HEALTH=$(jq -r '.healthCheckPath // ""' <<< "$CONFIG")
-          echo "Current: linuxFxVersion='$FX' appCommandLine='$CMD' healthCheckPath='$HEALTH'"
-          if [ "$FX" != "DOTNETCORE|10.0" ] || [ "$CMD" != "dotnet m4d.dll" ] || [ "$HEALTH" != "/health/ready" ]; then
-            echo "Setting the runtime stack, startup command and health check path"
-            az webapp config set -g "$GROUP" -n "$APP" --linux-fx-version "DOTNETCORE|10.0" \
-              --startup-file "dotnet m4d.dll" --generic-configurations '{"healthCheckPath": "/health/ready"}' -o none
-          else
-            echo "Site configuration is already current"
-          fi
 
       # ===== SMOKE TEST =====
       # Fails the run when the deployed build doesn't serve a song list within ten minutes. On
