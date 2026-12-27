@@ -16,66 +16,97 @@ namespace m4d.Utilities;
 /// about 230 events a day. An IPv6 client is counted by its /64, which is one household or
 /// device, so rotating addresses inside it doesn't reset the count.
 ///
-/// Counters live in <see cref="IMemoryCache"/>, so they reset on a restart and are per
-/// instance; that's fine for a cap meant to stop runaway clients, not to count exactly. The caps
-/// are read from configuration on each call, so App Configuration changes apply without a
-/// restart. Zero or less turns a cap off.
+/// An event is counted against both caps only when both admit it, and the address is checked
+/// first, so an address over its cap creates no id counters: the UsageId is client-supplied, and
+/// a client could otherwise add a counter per invented id. The id is counted as it will be
+/// stored (clipped to <see cref="UsageLog.UsageIdLength"/>), so varying the part past that length
+/// doesn't escape the cap.
+///
+/// The counters live in this class's own <see cref="MemoryCache"/>, limited to
+/// <see cref="MaxCounters"/> entries; past that, new counters aren't kept and their events are
+/// admitted (the cap fails open rather than grow memory). They reset on a restart and are per
+/// instance, which is fine for a cap meant to stop runaway clients, not to count exactly; two
+/// requests racing at the limit can let one or two events past it. The caps are read from
+/// configuration on each call, so App Configuration changes apply without a restart. Zero or less
+/// turns a cap off.
 /// </summary>
-public sealed class UsageLogCap(
-    IMemoryCache cache, IConfiguration configuration, TimeProvider time, ILogger<UsageLogCap> logger)
+public sealed class UsageLogCap(IConfiguration configuration, TimeProvider time, ILogger<UsageLogCap> logger)
+    : IDisposable
 {
     public const string IdLimitKey = "UsageTracking:MaxEventsPerIdPerDay";
     public const string AddressLimitKey = "UsageTracking:MaxEventsPerIpPerDay";
     public const int DefaultIdLimit = 500;
     public const int DefaultAddressLimit = 2000;
 
+    /// <summary>The most counters kept at once: a few tens of MB at most.</summary>
+    public const int MaxCounters = 200_000;
+
+    private readonly MemoryCache _counters = new(new MemoryCacheOptions { SizeLimit = MaxCounters });
+
     private sealed class Counter
     {
         public int Count;
+        public int Warned;
     }
 
     /// <summary>
-    /// Counts one event for <paramref name="usageId"/> from <paramref name="client"/> and returns
-    /// true when it is within both caps. An event over the id's cap isn't counted against the
-    /// address, so one runaway tab doesn't use up a shared address's allowance.
+    /// Returns true, and counts the event, when one event for <paramref name="usageId"/> from
+    /// <paramref name="client"/> is within both caps. A refused event isn't counted against
+    /// either cap.
     /// </summary>
     public bool TryAdmit(string usageId, IPAddress client)
     {
         var now = time.GetUtcNow();
         var day = now.UtcDateTime.Date;
-        var expires = new DateTimeOffset(day.AddDays(1), TimeSpan.Zero);
+        // Relative to now, so the cache's own clock (not the TimeProvider) can't misjudge it
+        var lifetime = new DateTimeOffset(day.AddDays(1), TimeSpan.Zero) - now;
 
-        var idLimit = configuration.GetValue(IdLimitKey, DefaultIdLimit);
-        if (idLimit > 0 && !string.IsNullOrEmpty(usageId)
-            && !Take($"usage-cap:id:{day:yyyyMMdd}:{usageId}", idLimit, expires,
-                "UsageId", usageId))
+        Counter address = null;
+        var addressLimit = configuration.GetValue(AddressLimitKey, DefaultAddressLimit);
+        var addressKey = AddressKey(client);
+        if (addressLimit > 0 && addressKey != null)
         {
-            return false;
+            address = Get($"usage-cap:ip:{day:yyyyMMdd}:{addressKey}", lifetime);
+            if (IsFull(address, addressLimit, "client", Anonymize(addressKey)))
+            {
+                return false;
+            }
         }
 
-        var addressLimit = configuration.GetValue(AddressLimitKey, DefaultAddressLimit);
-        var address = AddressKey(client);
-        return addressLimit <= 0 || address == null
-            || Take($"usage-cap:ip:{day:yyyyMMdd}:{address}", addressLimit, expires,
-                "client", Anonymize(address));
+        Counter id = null;
+        var idLimit = configuration.GetValue(IdLimitKey, DefaultIdLimit);
+        var idKey = IdKey(usageId);
+        if (idLimit > 0 && idKey != null)
+        {
+            id = Get($"usage-cap:id:{day:yyyyMMdd}:{idKey}", lifetime);
+            if (IsFull(id, idLimit, "UsageId", idKey))
+            {
+                return false;
+            }
+        }
+
+        if (address != null)
+        {
+            Interlocked.Increment(ref address.Count);
+        }
+
+        if (id != null)
+        {
+            Interlocked.Increment(ref id.Count);
+        }
+
+        return true;
     }
 
-    private bool Take(string key, int limit, DateTimeOffset expires, string kind, string subject)
+    /// <summary>
+    /// The id as the stored row will have it (clipped to <see cref="UsageLog.UsageIdLength"/>), or
+    /// null for a blank one, which the endpoint drops anyway.
+    /// </summary>
+    public static string IdKey(string usageId)
     {
-        var counter = cache.GetOrCreate(key, entry =>
-        {
-            entry.AbsoluteExpiration = expires;
-            return new Counter();
-        })!;
-        var count = Interlocked.Increment(ref counter.Count);
-        if (count == limit + 1)
-        {
-            logger.LogWarning(
-                "Usage log cap: {Kind} {Subject} passed {Limit} events today; dropping its events until 00:00 UTC",
-                kind, subject, limit);
-        }
-
-        return count <= limit;
+        return string.IsNullOrWhiteSpace(usageId)
+            ? null
+            : usageId.Length <= UsageLog.UsageIdLength ? usageId : usageId[..UsageLog.UsageIdLength];
     }
 
     /// <summary>
@@ -102,6 +133,41 @@ public sealed class UsageLogCap(
         var bytes = client.GetAddressBytes();
         Array.Clear(bytes, 8, 8);
         return new IPAddress(bytes) + "/64";
+    }
+
+    /// <summary>How many counters are kept now (for tests).</summary>
+    internal int CounterCount => _counters.Count;
+
+    public void Dispose()
+    {
+        _counters.Dispose();
+    }
+
+    private Counter Get(string key, TimeSpan lifetime)
+    {
+        return _counters.GetOrCreate(key, entry =>
+        {
+            entry.AbsoluteExpirationRelativeToNow = lifetime > TimeSpan.Zero ? lifetime : TimeSpan.FromMinutes(1);
+            entry.Size = 1;
+            return new Counter();
+        })!;
+    }
+
+    private bool IsFull(Counter counter, int limit, string kind, string subject)
+    {
+        if (Volatile.Read(ref counter.Count) < limit)
+        {
+            return false;
+        }
+
+        if (Interlocked.Exchange(ref counter.Warned, 1) == 0)
+        {
+            logger.LogWarning(
+                "Usage log cap: {Kind} {Subject} reached {Limit} events today; dropping its events until 00:00 UTC",
+                kind, subject, limit);
+        }
+
+        return true;
     }
 
     // The same detail RateLimitingMiddleware logs: an IPv4 address without its last octet, an

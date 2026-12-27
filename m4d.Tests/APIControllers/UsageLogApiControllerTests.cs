@@ -1,7 +1,6 @@
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using m4d.APIControllers;
@@ -80,7 +79,7 @@ public class UsageLogControllerIntegrationTests
             NullLogger<UsageLogController>.Instance,
             taskQueue,
             antiforgery,
-            new UsageLogCap(new MemoryCache(new MemoryCacheOptions()), config, TimeProvider.System,
+            new UsageLogCap(config, TimeProvider.System,
                 NullLogger<UsageLogCap>.Instance)
         );
 
