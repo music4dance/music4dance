@@ -44,7 +44,8 @@ public static class BotUserAgents
 
     /// <summary>
     /// True for anything <see cref="SpiderManager.IsCrawler"/> calls a crawler (an empty user
-    /// agent, the configured BotFilter lists, the known crawlers, CrawlerThrottle's AgentLimits)
+    /// agent, the configured BotFilter lists, the known crawlers, our own tools in
+    /// <see cref="SpiderManager.OwnToolFragments"/>, CrawlerThrottle's AgentLimits)
     /// or one with a generic automation fragment. Doesn't add to the bot report. AgentLimits can
     /// name a browser build real people use, so, like search logging, apply it only to
     /// anonymous requests.

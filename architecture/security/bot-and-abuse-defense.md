@@ -53,7 +53,8 @@ most recently when `CustomSearchController` picked up the same check in Septembe
   the bot report.
 - `KnownCrawlerFragments` / `IsKnownCrawler(userAgent)` → the compiled-in crawler list that
   Layer 3 short-circuits on identity pages (an empty UA isn't a known crawler).
-- `IsCrawler(userAgent, config)` → the widest check: `IsSpider`, or `IsKnownCrawler`, or a
+- `IsCrawler(userAgent, config)` → the widest check: `IsSpider`, or `IsKnownCrawler`, or one of
+  our own tools (`OwnToolFragments`: the error check, page indexer and deploy smoke test), or a
   fragment in `CrawlerThrottle:AgentLimits`. It catches Meta's AI crawlers
   (`meta-externalagent`, `meta-webindexer`), which say neither "bot" nor "spider" and so get
   the real search pages. Use it to leave crawlers out of something without changing what they

@@ -7,7 +7,8 @@
 
 ## When to use
 
-Once, for step 3 of the [usage-log scaling plan](../plans/usage-log-scaling.md#c1-archive-then-delete-the-old-rows):
+Once, for step 3 of the usage-log scaling plan (done 2026-12-25; the plan is folded into
+[usage-tracking](../observability/usage-tracking.md)):
 delete the production `UsageLog` rows older than the 13-month retention, now that
 [usage-log-archive](usage-log-archive.md) has copied them to blob storage. Then tidy the indexes
 and build `IX_UsageLog_Date` by hand, before the deploy whose startup migration would otherwise

@@ -24,11 +24,9 @@ load, and add WAF and bot rules, while never caching authenticated or Identity r
   (for example, a rule on the identity cookie), and only then make anonymous HTML `public`. See
   [hosting-and-identity § Request pipeline notes](../infrastructure/hosting-and-identity.md#request-pipeline-notes)
   and [plans/bot-load-and-public-page-rendering](bot-load-and-public-page-rendering.md).
-- **Shipped:** the original blocker, client-side usage logging. It's behind the
-  `ClientSideUsageLogging` feature flag; see
-  [usage-tracking](../observability/usage-tracking.md). Edge-cached pages
-  skip `DMController.OnActionExecutionAsync`, so that flag **must be on** before caching is
-  enabled, or page-view analytics silently drop.
+- **Shipped:** the original blocker, client-side usage logging. It's the only recording path
+  since 2026-12-26 (the server-side path and its flags are gone), so edge-cached pages are
+  counted; see [usage-tracking](../observability/usage-tracking.md).
 - **Not started:** the Front Door profile, routing and caching rules, WAF, and cutover. These are
   sections 3–5 below.
 
@@ -240,9 +238,9 @@ Monitor these metrics to verify caching is working:
 - Verify headers in browser dev tools
 - Test authenticated vs. anonymous behavior
 - Deploy to production App Service
-- Implement client-side usage logging (shipped behind `ClientSideUsageLogging`; turn the flag on before Phase 2)
+- Implement client-side usage logging (shipped; the only recording path since 2026-12-26)
 
-**Note:** Phase 2 cannot proceed until client-side usage logging is fully implemented and tested. Server-side usage logging will not capture analytics for cached pages.
+**Note:** Phase 2 needed client-side usage logging, since server-side logging couldn't count cached pages. That's done: since 2026-12-26 it's the only path.
 
 ### Phase 2 — Front Door Deployment (not started)
 

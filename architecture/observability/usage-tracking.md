@@ -4,38 +4,68 @@
 **Status:** Current
 **Last verified:** 2026-12-26
 **Code:** `m4d/ClientApp/src/composables/useUsageTracking.ts`, `m4d/ClientApp/src/config/usageTracking.ts`,
-`m4d/APIControllers/UsageLogController.cs`, `m4d/Controllers/DMController.cs` (`OnActionExecutionAsync`),
+`m4d/APIControllers/UsageLogController.cs`,
 `m4d/Controllers/UsageLogController.cs` (admin analysis), `m4d/Utilities/UsageLogWindow.cs`,
 `m4d/Utilities/BotUserAgents.cs`, `m4d/Utilities/UsageLogCap.cs`, `m4dModels/UsageLog.cs`, `m4d/Views/Shared/_head.cshtml`,
 `m4d/Services/UsageLogExportService.cs`, `m4d/Configuration/UsageLogExportSetup.cs`, `m4d/Services/UsageLogPull.cs`,
-`m4d/Utilities/UsageLogTsv.cs`
+`m4d/Utilities/UsageLogTsv.cs`, `scripts/usage-log-classify.py`
 
 music4dance records one `UsageLog` row per page view. The data feeds the admin usage-analysis
 pages and the per-user `LastActive` / `HitCount` values, which the engagement system uses (see
-[visitor-engagement-monetization](../pages/visitor-engagement-monetization.md)). There are two
-recording paths, and a feature flag picks one.
+[visitor-engagement-monetization](../pages/visitor-engagement-monetization.md)). Page views are
+recorded in the browser and sent to a batch endpoint; the server records nothing on its own.
 
-## Two recording paths
+## Recording
 
-| | Server-side (legacy) | Client-side |
-| --- | --- | --- |
-| Where | `DMController.OnActionExecutionAsync` on every MVC action | `useUsageTracking()` composable, initialized by `MainMenu.vue` |
-| Enabled when | `UsageLogging` flag on **and** `ClientSideUsageLogging` off | `ClientSideUsageLogging` flag on |
-| Identity | `usageId` cookie | `usageId` in `localStorage` |
-| Works with edge-cached pages | No | Yes |
-| Bot filtering | `SpiderManager.CheckAnySpiders` (see [bot-and-abuse-defense](../security/bot-and-abuse-defense.md)) | In the browser: user-agent patterns (`bot`, `crawl`, `spider`, `slurp`, `headless`, `phantom`, `puppeteer`, `selenium`, `webdriver`), `navigator.webdriver`, and automation globals. On the server: the request's `User-Agent` against `BotUserAgents.IsBot` (see [Batch endpoint](#batch-endpoint)) |
-| Skips writes when the DB is down | Yes | Yes (writes go through the background queue) |
+- **Where:** the `useUsageTracking()` composable, initialized by `MainMenu.vue`, sends events to
+  `POST /api/usagelog/batch`.
+- **Identity:** a `usageId` in `localStorage`. The server sets no tracking cookie.
+- **Edge-cached pages count.** A page the Cloudflare edge cache serves never reaches the app, but
+  its script still runs and records the view. That's why recording moved to the browser: a
+  response that sets a cookie can't be cached, and the old server-side `Usage` cookie did.
+- **Bot filtering:** in the browser, user-agent patterns (`bot`, `crawl`, `spider`, `slurp`,
+  `headless`, `phantom`, `puppeteer`, `selenium`, `webdriver`), `navigator.webdriver` and
+  automation globals. On the server, the request's `User-Agent` against `BotUserAgents.IsBot`,
+  and daily caps (see [Batch endpoint](#batch-endpoint)).
+- **Database down:** writes go through the background queue and are skipped.
+- **Off switch:** `UsageTracking:Enabled` (default `true`). Off, `menuContext.usageTracking`
+  tells the composable to do nothing. There is no feature flag.
 
-The client-side path exists so that tracking keeps working if anonymous pages are ever cached at
-the edge. Cached responses never reach `OnActionExecutionAsync`. Azure Front Door is not deployed
-today (see [plans/front-door-caching](../plans/front-door-caching.md)), and turning
-`ClientSideUsageLogging` on is a prerequisite for that plan. When the flag is on, the server path
-returns early, before setting any tracking cookie. **Rollback** is to turn the flag off in App
-Configuration; server-side tracking resumes on the next request.
+`_head.cshtml` turns tracking off (`menuContext.useClientSideTracking = false`) for paths under
+`/admin/`, `/identity/` and `/api/`. The same exclusion suppresses the engagement prompts.
 
-`_head.cshtml` disables client-side tracking (`menuContext.useClientSideTracking = false`) for
-paths under `/admin/`, `/identity/` and `/api/`. The same exclusion suppresses the engagement
-prompts.
+Until 2026-12-26 a second, server-side path in `DMController.OnActionExecutionAsync` could record
+instead, behind the `UsageLogging` and `ClientSideUsageLogging` flags. It wrote nearly all of the
+5.2 million crawler-era rows (see [What the history holds](#what-the-history-holds)) and was
+removed; see [History](#history).
+
+## What the log measures
+
+The usage log is an **engagement sample, not a page-view count**. In December 2026 it got about
+600 rows a day (200 to 600) while the request log showed thousands of people's page views. Nothing
+is rejected; browsers simply send rarely. On 2026-12-21 the batch endpoint got 166 `POST`s, all
+`202`, against 2,238 clients the traffic analyzer called "People (likely)":
+
+| Pages from the server | Clients | Page views | Batches sent |
+| --- | ---: | ---: | ---: |
+| 0 (every page came from the Cloudflare edge cache) | 821 | – | 19 |
+| 1 | 604 | 604 | 9 |
+| 2 | 748 | 1,496 | 12 |
+| 3–4 | 41 | 125 | 7 |
+| 5 or more | 24 | 581 | 126 |
+
+- **The anonymous threshold, by design.** An anonymous browser sends nothing until its third page
+  view ever (`AnonymousThreshold` 3), to leave out single-page bounces. Most people arrive from a
+  search engine and view one or two pages, so most visits are never recorded.
+- **The edge cache hides views from the request log, not from usage logging.** The 821 clients
+  with no server pages still had their views counted here. Real people traffic is higher than the
+  request log shows.
+
+For raw people traffic, the request log (the daily traffic digest) is the better source.
+Lowering `AnonymousThreshold` to 1 would record most visits: a configuration change in the
+`UsageTracking` section, at 5 to 8 times the volume (on 12-21, 3,000 to 5,000 rows a day, or
+about 2 million rows and 1.4 GB a year, within the 13-month retention). See
+[Future improvements](#future-improvements).
 
 ## Client-side flow
 
@@ -73,7 +103,7 @@ Every send is `sendBeacon` to `POST /api/usagelog/batch`, as `FormData` containi
    request's own `User-Agent` header with `BotUserAgents.IsBot`: anything
    `SpiderManager.IsCrawler` calls a crawler (an empty agent, the configured
    `Configuration:BotFilter` lists, `SpiderManager.KnownCrawlerFragments`, the crawlers named in
-   CrawlerThrottle's `AgentLimits`), or a generic automation fragment such as `headless` or
+   CrawlerThrottle's `AgentLimits`, our own tools in `SpiderManager.OwnToolFragments`), or a generic automation fragment such as `headless` or
    `webdriver` (`BotUserAgents.GenericFragments`). It doesn't add to the bot report. A bot gets
    `202` and nothing is written, so it learns nothing. This runs before the antiforgery check, so
    bots don't log warnings. Signed-in requests skip it, as search logging does: bots don't sign
@@ -99,8 +129,8 @@ Every send is `sendBeacon` to `POST /api/usagelog/batch`, as `FormData` containi
    per instance and reset on a restart. The caps are read on each request, so an App
    Configuration change applies at once, and `0` turns a cap off. Signed-in requests aren't
    capped. The numbers come from the full-history classification
-   ([usage-log-scaling § C2 results](../plans/usage-log-scaling.md#c2-results-2026-12-26)): 500 a
-   day per id would have dropped only four scrapers, 1.2% of the client-side era's rows, and the
+   ([Classification, 2026-12-26](#classification-2026-12-26)): 500 a
+   day per id would have dropped only four scrapers, 1.2% of the browser era's rows, and the
    busiest address in the request log for 2026-12-20 to 12-26 sent 46 batches in a day (at most
    about 230 events).
 5. Enqueues a background task (`IBackgroundTaskQueue`) that inserts the rows and, for an
@@ -126,6 +156,77 @@ Every send is `sendBeacon` to `POST /api/usagelog/batch`, as `FormData` containi
 - `UserAgent`
 
 `UsageSummary` is the per-`UsageId` aggregate used by the analysis pages.
+
+## What the history holds
+
+The table goes back to 2024-03-07. On 2026-12-22 it held 5.35 million rows and 3.9 GB, 90% of
+the database. The growth rate, from the dates at every 200,000th `Id`:
+
+| Period | Rows | Rows a day | What was recording |
+| --- | --- | --- | --- |
+| 2024-03-07 to 2025-08-16 | 1.4 M | ~2,700 | The server-side path |
+| 2025-08-16 to 2026-02-23 | 3.6 M | ~21,000 (about 44,000 in January 2026) | The server-side path, during the crawler surge ([bot-load-and-public-page-rendering](../plans/bot-load-and-public-page-rendering.md)) |
+| From 2026-02-24 | 0.14 M by 2026-12-22 | ~470 | The browser (daily rows fell from about 11,000 to about 600 that day) |
+
+Everything is archived in blob storage ([Export to blob storage](#export-to-blob-storage)), and
+production keeps 13 months. `scripts/usage-log-classify.py` classifies the whole archive from
+the files in `local/logs/usage/`, with no database: user-agent groups (`classify_agent` from the
+analyze-traffic skill, plus an `old-chrome` group for a Chrome build 6 or more releases behind
+the row's date, and a count of agents containing one of `BotUserAgents.GenericFragments`), hits
+per id per day, the heaviest ids, and what a per-id cap would drop. It takes about 80 seconds
+([runbooks/analyze-usage-logs](../runbooks/analyze-usage-logs.md)). Rerun it before tuning the
+caps.
+
+### Classification, 2026-12-26
+
+All 35 files: Ids 1 to 5,384,781, no gaps, 5,351,099 rows.
+
+**The server-side era (2024-03-07 to 2026-02-23), 5.21 M rows:**
+
+- **4.60 M rows (88%) are a `UsageId` with exactly one hit that day.** Crawlers didn't keep the
+  `Usage` cookie, so every request got a new id. That's what filled the table.
+- By group: 1.67 M old Chrome (1.47 M of them from 2025-08 to 2026-02, the rendering farms),
+  1.53 M current browsers, 1.48 M AI crawlers (1.06 M of them in January 2026), 0.28 M search
+  engines, 0.16 M scripts and HTTP libraries. 1.52 M rows had a generic bot word in the agent;
+  the server path's filter (`SpiderManager.CheckAnySpiders`) let them all in.
+
+**The browser era (from 2026-02-24), 143,658 rows from 9,433 ids:**
+
+- **Every row has a browser user agent.** No search engine, AI crawler, SEO tool, script, empty
+  agent or generic bot word: the browser-side check stops everything that says what it is.
+  136,810 rows are current browsers and 6,848 (549 ids) are old Chrome.
+- **The fallback id `00000000-0000-0000-0000-000000000001` never appears**, in either era, so
+  `localStorage` has always been there.
+- About 15% of rows are signed in.
+- Hits per id per day look like people. Most id-days have 2 to 25 hits; 77 have more than 100,
+  13 more than 250 and 4 more than 500.
+- The agents shared by the most one-batch ids are the frozen iOS Safari and Android
+  (`Android 10; K`) strings, which every phone of that kind sends. They aren't a farm.
+- **What gets through is a handful of clients in browser clothing:**
+
+  | Id | What | Rows |
+  | --- | --- | ---: |
+  | `e83e7245` | Chrome 12x (25 releases old), `/song/index` only, on 2026-05-06 | 1,346 in one day |
+  | `aa7a3b42`, `b6ad4330` | Internet Explorer 11 agent, 241 and 256 distinct pages, on 2026-05-28 | 905 each, in one day |
+  | `8355e49a` | 2,087 distinct pages in 14 days, 200 to 530 a day in August 2026 | 2,354 |
+  | `f26d5fc7` | `/song/filterSearch` over 107 days (about 52 a day): a heavy user or a scheduled script | 5,607 |
+
+  Before 2026-12-22 the stored agent was the one the client claimed, so the IE 11 rows may not
+  be what the clients really sent.
+
+**What a per-id daily cap would have dropped** in the browser era:
+
+| Cap per id per day | id-days over it | ids | Rows dropped |
+| ---: | ---: | ---: | ---: |
+| 100 | 77 | 47 | 7,765 (5.4%) |
+| 200 | 17 | 13 | 4,045 (2.8%) |
+| 250 | 13 | 9 | 3,334 (2.3%) |
+| 500 | 4 | 4 | 1,687 (1.2%) |
+| 1,000 | 1 | 1 | 346 (0.2%) |
+
+So the 500 a day the batch endpoint caps at catches the first three rows of the table above (and
+one day of `8355e49a`), leaves `f26d5fc7` alone, and touches no one who looks like a person. The
+usage log has no IP address, so the per-address cap was sized from the app request log.
 
 ## Analysis pages
 
@@ -167,8 +268,7 @@ rows. How to read the results, and the indexes worth adding locally, are in
 ## Export to blob storage
 
 New rows are copied to blob storage every night, for local analysis and as the permanent
-archive. Production keeps 13 months; the files keep everything. Planned in
-[plans/usage-log-scaling](../plans/usage-log-scaling.md) (B2, step 4).
+archive. Production keeps 13 months; the files keep everything.
 
 - **What:** `UsageLogExportService`, a hosted service registered only when
   `UsageLog:ExportContainer` is set. It runs 10 minutes after the app starts and then every day
@@ -246,7 +346,7 @@ later, and `az storage blob list --account-name m4dlogs -c usage-logs --prefix d
 
 ## Privacy
 
-`usageId` is a random GUID in `localStorage` (client path) or a cookie (server path). It isn't
+`usageId` is a random GUID in `localStorage`. It isn't
 derived from personal data. Rows for signed-in users do carry `UserName`.
 
 ## Tests
@@ -281,14 +381,22 @@ derived from personal data. Rows for signed-in users do carry `UserName`.
 - **Fix the known issues above:** delete the empty file.
 - **A user opt-out**, if it's ever wanted. Add it to the composable, and make it honor Do Not Track
   or Global Privacy Control.
+- **Record one- and two-page visits?** Lowering `AnonymousThreshold` from 3 to 1 would make the
+  log count most people's visits instead of an engagement sample, at 5 to 8 times the volume
+  (see [What the log measures](#what-the-log-measures)). A configuration change; undecided.
 - **Playwright coverage** of the Navigation API and unload behavior.
 - **Offline queueing and session-level aggregation**, to send fewer, larger events.
 - **A health signal** for the background task queue.
 
 ## History
 
+- Date unrecorded (the oldest row kept is from 2024-03-07): server-side recording in
+  `DMController.OnActionExecutionAsync`, behind the `UsageLogging` flag, with a `Usage` cookie
+  for the id.
 - 2025-01: Client-side tracking built: the composable, the batch endpoint, and the
   `ClientSideUsageLogging` flag. It shipped turned off.
+- 2026-02-24: `ClientSideUsageLogging` turned on in production. Daily rows fell from about
+  11,000 to about 600.
 - 2026 (date unrecorded): Usage analysis pages added (`Pages`, `PageLog`, bot and hit filters,
   song enrichment). No schema change was needed.
 - 2026-09-03: `LogBatch` switched from `[ValidateAntiForgeryToken]` to explicit validation with
@@ -308,6 +416,12 @@ derived from personal data. Rows for signed-in users do carry `UserName`.
 - 2026-12-26: `LogBatch` caps anonymous events at 500 a day per `UsageId` and 2,000 per client
   address (`UsageLogCap`), sized from the classification of the full history. That closed the
   "no rate limiting" known issue.
+- 2026-12-26: The server-side path removed: the block in `DMController.OnActionExecutionAsync`,
+  the `Usage` cookie, and the `UsageLogging` and `ClientSideUsageLogging` flags. The browser is
+  the only path, and `UsageTracking:Enabled` is the off switch. This completed the usage-log
+  scaling plan (windowed admin pages, the archive and nightly export, 13-month retention,
+  server-side filtering and caps), whose lasting content is folded into this doc; git history
+  has the plan.
 - 2026-09-14: **Root cause of those 400s.** Persisted Warning logs showed 20 of 24 failures were
   "required antiforgery cookie ... is not present" with the form token present. The token itself
   was fine; the cookie was missing. The mechanism:

@@ -20,7 +20,7 @@ in [runbooks/deploy](../runbooks/deploy.md). This doc doesn't repeat them.
 | | GitHub Actions | Azure DevOps |
 | --- | --- | --- |
 | Definition | `.github/workflows/*` | `azure-pipelines.yml` (the only pipeline file) |
-| Job | Build, lint, test, sign-off check, nightly e2e, weekly page index, test-site error check | Build and deploy to `m4d-test` or `msc4dnc` |
+| Job | Build, lint, test, sign-off check, nightly e2e, weekly page index, error check of a deployed site | Build and deploy to `m4d-test` or `msc4dnc` |
 | Runs | Automatically on PRs and pushes to `main`; e2e nightly; page index weekly | Manually, with runtime parameters |
 | Touches Azure | Only the Page index workflow, through a keyless federated credential whose one role is writing the `pages` search index. No secrets, no service connections | Yes, through the `m4d-release` service connection |
 
@@ -31,12 +31,20 @@ GitHub check results or run any tests itself.
 
 | Workflow (`name:`) | File | Triggers | Runner | What it checks |
 | --- | --- | --- | --- | --- |
-| CI-SERVER | `ci-server.yaml` | PR to `main`, push to `main`, manual | `windows-latest` | `dotnet restore`; `dotnet build --configuration Release --no-restore -warnaserror`; `dotnet test` with `--filter FullyQualifiedName!~SelfCrawler` |
-| CI-CLIENT | `ci-client.yaml` | PR to `main`, push to `main`, manual | `ubuntu-latest` | Line endings; `yarn lint:ci`; `yarn build` (which includes type-check); `yarn run test:ci` |
-| DCO | `dco.yml` | PR to `main`, manual | `ubuntu-latest` | Every commit in the PR has a `Signed-off-by:` trailer |
-| E2E | `e2e.yaml` | Nightly at 10:00 UTC, manual | `ubuntu-latest` | Playwright suite against `m4d.Sandbox` |
+| CI-SERVER | `ci-server.yaml` | PR to `main`, push to `main`, manual, callable | `windows-latest` | `dotnet restore`; `dotnet build --configuration Release --no-restore -warnaserror`; `dotnet test` with `--filter FullyQualifiedName!~SelfCrawler` |
+| CI-CLIENT | `ci-client.yaml` | PR to `main`, push to `main`, manual, callable | `ubuntu-latest` | Line endings; `yarn lint:ci`; `yarn build` (which includes type-check); `yarn run test:ci` |
+| DCO | `dco.yml` | PR to `main` | `ubuntu-latest` | Every commit in the PR has a `Signed-off-by:` trailer |
+| E2E | `e2e.yaml` | Nightly at 10:00 UTC, manual, callable | `ubuntu-latest` | Playwright suite against `m4d.Sandbox` |
 | Page index | `page-index.yaml` | Mondays at 11:00 UTC, manual | `windows-latest` | Not a check: crawls the production origin and refreshes the `pages` search index |
-| Error check | `error-check.yaml` | Manual only | `windows-latest` | The pages on the `m4d-test` site map load without browser console errors |
+| Error check | `error-check.yaml` | Manual, callable | `windows-latest` | The pages on a deployed site's site map load without browser console errors |
+
+"Callable" means the workflow has a `workflow_call` trigger, so another workflow can run it as a
+job. Nothing calls them yet; the [release pipeline](../plans/release-pipeline.md) will. A caller
+has to grant the permissions the called workflow uses (`actions: read` for E2E, `checks` and
+`pull-requests` for CI-CLIENT).
+
+The PR checks' job names (`Server build and test`, `Client build and test`, `DCO sign-off`) are
+what a branch rule refers to, so renaming one means changing the rule too.
 
 ### CI-SERVER
 
@@ -132,14 +140,23 @@ the checks work is in [search/page-search](../search/page-search.md); running it
 
 ### Error check
 
-Runs `ErrorChecker.CheckTestSiteForErrors` headless against `https://m4d-test.azurewebsites.net`:
-it loads the site map and each content page linked from it, and fails if Chrome's console logs
+Runs `ErrorChecker.CheckDeployedSiteForErrors` headless against the site chosen when it's
+started: `test` (`https://m4d-test.azurewebsites.net`, the default) or `production`
+(`https://msc4dnc.azurewebsites.net`, since Cloudflare's Bot Fight Mode blocks `www`). It loads the site map and each content page linked from it, and fails if Chrome's console logs
 anything not in the checker's known-messages list. It reads the log two seconds after each page
 loads, so a slower failure is reported against the next page, or missed on the last one. The failed pages and their messages are in the test
 step's log. It needs no Azure access or secrets.
 
-Run it from the Actions tab (or `gh workflow run error-check.yaml`) after deploying to
-`m4d-test`; nothing starts it automatically, since deploys happen in Azure DevOps. The test site
+- **Ad scripts can't fail it.** A console message from an ad or old-browser notice host
+  (`SelfCrawler/ThirdPartyLogs.cs`) is written to the log as ignored. Every other host counts,
+  so a broken CDN asset fails the run.
+- **It stays out of the statistics.** Google Tag Manager and Analytics are blocked in the
+  browser. The browser's own bot check (`navigator.webdriver`) records no page views, and
+  `SpiderManager.OwnToolFragments` keeps its `m4d-error-checker` user agent out of the search
+  log. The app being checked has to include that list.
+
+Run it from the Actions tab (or `gh workflow run error-check.yaml -f site=production`) after a
+deploy; nothing starts it automatically, since deploys happen in Azure DevOps. The test site
 is on the F1 plan, so the first page can be slow while the app starts, and repeated runs count
 against the plan's daily CPU quota.
 
@@ -225,8 +242,11 @@ deployed", and the record of what's live is the Azure DevOps run history.
 
 ## Future improvements
 
-- **Required status checks.** Add CI-SERVER, CI-CLIENT and DCO as required checks in the
-  `main-default` ruleset, so a red check blocks merge instead of relying on review.
+- **Required status checks.** Add `Server build and test`, `Client build and test` and
+  `DCO sign-off` as required checks in the `main-default` ruleset, so a red check blocks merge
+  instead of relying on review.
+- **Release pipeline.** One gated run from commit to production, in GitHub Actions; see
+  [release-pipeline](../plans/release-pipeline.md).
 - **Partner API pipeline.** `m4d-api` code deploys still run from `m4d-api/infra/deploy.ps1`;
   see [partner-api-deploy-pipeline](../plans/partner-api-deploy-pipeline.md).
 - **Explicit `trigger: none`** in `azure-pipelines.yml`, so its manual-only intent doesn't depend
@@ -260,6 +280,8 @@ deployed", and the record of what's live is the Azure DevOps run history.
 - 2026-09 (#295): `-warnaserror` in CI-SERVER, with restore split out.
 - 2026-10-01: This doc created.
 - 2026-11-28: Page index workflow, GitHub's first (and only) Azure access.
+- 2026-12-26: Release pipeline phase 1: the test workflows became callable, the PR checks' jobs
+  got distinct names, and the Error check can check production.
 
 ## Related
 

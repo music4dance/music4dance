@@ -28,17 +28,21 @@ public static class DriverHelpers
 /// <summary>
 /// Crawler settings from environment variables, so an unattended run can change them without a
 /// code change. Unset, they give the manual defaults: the local dev server in a visible Chrome
-/// window. The Indexer reads all of them; the error checker's test-site runs read only
-/// <see cref="Headless"/>. The link checker crawls the root it's given, or localhost.
+/// window. The Indexer reads all of them; the error checker's deployed-site runs read
+/// <see cref="Root"/> (defaulting to the test site) and <see cref="Headless"/>. The link checker
+/// crawls the root it's given, or localhost.
 /// </summary>
 public static class CrawlerSettings
 {
     public const string DefaultRoot = "https://localhost:5001";
 
     /// <summary><c>M4D_CRAWL_ROOT</c>: the site to crawl, e.g. https://msc4dnc.azurewebsites.net.</summary>
-    public static string Root => (Environment.GetEnvironmentVariable("M4D_CRAWL_ROOT") is { Length: > 0 } root
-        ? root
-        : DefaultRoot).TrimEnd('/');
+    public static string Root => RootOr(DefaultRoot);
+
+    /// <summary><c>M4D_CRAWL_ROOT</c>, or <paramref name="fallback"/> when it isn't set.</summary>
+    public static string RootOr(string fallback) =>
+        (Environment.GetEnvironmentVariable("M4D_CRAWL_ROOT") is { Length: > 0 } root ? root : fallback)
+            .TrimEnd('/');
 
     /// <summary><c>M4D_CRAWL_HEADLESS=true</c>: run Chrome without a window.</summary>
     public static bool Headless => Flag("M4D_CRAWL_HEADLESS");
@@ -88,6 +92,16 @@ public class Crawler<T> : IDisposable
         agent = $"{agent.Replace("HeadlessChrome", "Chrome")} {tag}";
         _ = _driver.ExecuteCdpCommand("Emulation.setUserAgentOverride", new() { ["userAgent"] = agent });
         Console.WriteLine($"User agent: {agent}");
+    }
+
+    /// <summary>
+    /// Stops Chrome from requesting anything matching <paramref name="patterns"/> (<c>*</c> is a
+    /// wildcard). The page sees a blocked request as a failed one.
+    /// </summary>
+    public void BlockUrls(params string[] patterns)
+    {
+        _ = _driver.ExecuteCdpCommand("Network.enable", []);
+        _ = _driver.ExecuteCdpCommand("Network.setBlockedURLs", new() { ["urls"] = patterns });
     }
 
     public void Dispose()
