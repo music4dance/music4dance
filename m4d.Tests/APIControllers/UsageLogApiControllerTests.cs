@@ -1,13 +1,16 @@
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using m4d.APIControllers;
+using m4d.Utilities;
 using m4d.Tests.TestHelpers;
 using m4dModels;
 using m4dModels.Tests;
 using Moq;
+using System.Net;
 using System.Security.Claims;
 using System.Security.Principal;
 using System.Text.Json;
@@ -76,7 +79,9 @@ public class UsageLogControllerIntegrationTests
             config,
             NullLogger<UsageLogController>.Instance,
             taskQueue,
-            antiforgery
+            antiforgery,
+            new UsageLogCap(new MemoryCache(new MemoryCacheOptions()), config, TimeProvider.System,
+                NullLogger<UsageLogCap>.Instance)
         );
 
         return (controller, taskQueue);
@@ -540,5 +545,56 @@ public class UsageLogControllerIntegrationTests
 
         Assert.IsInstanceOfType<AcceptedResult>(result);
         Assert.AreEqual(1, taskQueue.Count, "A signed-in user's views are kept");
+    }
+
+    private static IConfiguration CappedConfiguration(int idLimit) =>
+        new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                [UsageLogCap.IdLimitKey] = idLimit.ToString(),
+                [UsageLogCap.AddressLimitKey] = "1000",
+            })
+            .Build();
+
+    private static string Batch(string usageId, int count) =>
+        JsonSerializer.Serialize(Enumerable.Range(0, count).Select(i => new UsageEventDto
+        {
+            UsageId = usageId,
+            Timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + i,
+            Page = $"/page{i}",
+        }).ToList());
+
+    [TestMethod]
+    public async Task LogBatch_AnonymousOverTheDailyCap_AcceptsWithoutEnqueueing()
+    {
+        var dms = await DanceMusicTester.CreateServiceWithUsers("UsageLog_Capped");
+        var (controller, taskQueue) = CreateController(dms, CappedConfiguration(idLimit: 5));
+        var httpContext = BrowserHttpContext();
+        httpContext.Connection.RemoteIpAddress = IPAddress.Parse("203.0.113.7");
+        controller.ControllerContext = new ControllerContext { HttpContext = httpContext };
+        var usageId = Guid.NewGuid().ToString();
+
+        Assert.IsInstanceOfType<AcceptedResult>(await controller.LogBatch(Batch(usageId, 5)));
+        Assert.AreEqual(1, taskQueue.Count, "The first five events are within the cap");
+
+        var result = await controller.LogBatch(Batch(usageId, 5));
+
+        Assert.IsInstanceOfType<AcceptedResult>(result, "A capped client still gets 202");
+        Assert.AreEqual(1, taskQueue.Count, "Nothing is queued once the id is over its cap");
+    }
+
+    [TestMethod]
+    public async Task LogBatch_SignedInUser_IsNotCapped()
+    {
+        var dms = await DanceMusicTester.CreateServiceWithUsers("UsageLog_SignedInNotCapped");
+        var (controller, taskQueue) = CreateController(dms, CappedConfiguration(idLimit: 1));
+        var principal = new ClaimsPrincipal(new GenericIdentity("dwgray", "TestAuthentication"));
+        controller.ControllerContext = new ControllerContext { HttpContext = BrowserHttpContext(principal) };
+        var usageId = Guid.NewGuid().ToString();
+
+        await controller.LogBatch(Batch(usageId, 3));
+        await controller.LogBatch(Batch(usageId, 3));
+
+        Assert.AreEqual(2, taskQueue.Count, "A signed-in user's views are always kept");
     }
 }

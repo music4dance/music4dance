@@ -653,6 +653,7 @@ public static class M4dApplicationExtensions
         services.AddSingleton<m4d.Security.RateLimitingTracker>();
         services.AddSingleton<m4d.Security.Http4xxTracker>();
         services.AddSingleton<m4d.Security.CrawlerThrottleTracker>();
+        services.AddSingleton<m4d.Utilities.UsageLogCap>();
 
         // The snapshot is persisted beside dance-environment.json so a restart doesn't cost the
         // first visitor a full streaming pass. Gated on ConfigureSearch, like the dance stats file
