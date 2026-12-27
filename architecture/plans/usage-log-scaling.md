@@ -1,7 +1,7 @@
 # Usage Log at Scale: Admin Pages, Local Copies and Trimming
 
 **Type:** Plan
-**Status:** Partially implemented (steps 0 to 6 done; the owner's decisions recorded 2026-12-22, see [Decisions](#decisions))
+**Status:** Partially implemented (steps 0 to 6 done, step 7 built; the owner's decisions recorded 2026-12-22, see [Decisions](#decisions))
 **Last verified:** 2026-12-26
 **Code:** `m4d/Controllers/UsageLogController.cs` (admin pages), `m4d/Utilities/UsageLogWindow.cs`, `m4d/APIControllers/UsageLogController.cs`
 (batch endpoint), `m4d/Controllers/DMController.cs` (legacy server-side path), `m4d/Utilities/UsageLogTsv.cs`,
@@ -347,10 +347,18 @@ and a rendering farm that runs the page's script passes it. Changes to `LogBatch
    "no rate limiting" known issue. C2 supports 500 a day per id (it would have dropped 1.2% of the
    client era's rows, all from four scrapers; see [C2 results](#c2-results-2026-12-26)). Size the
    per-IP cap from the app request log, since the usage log has no IP.
+   **Built (step 7)** as `UsageLogCap`, at 500 a day per id and 2,000 per address
+   (`UsageTracking:MaxEventsPerIdPerDay` / `MaxEventsPerIpPerDay`). In the request log for
+   2026-12-20 to 12-26 the busiest address sent 46 batches in a day, at most about 230 events, so
+   2,000 leaves room for shared addresses. An IPv6 client is counted by its /64: the same
+   household showed up on several addresses in one /64. Signed-in requests aren't capped. As
+   built: [usage-tracking § Batch endpoint](../observability/usage-tracking.md#batch-endpoint).
 5. **Optional:** a Cloudflare Transform Rule that adds a request header when `cf.client.bot` is
    true, which the server then honors. Check whether the Free plan allows that field in Transform
    Rules first; it isn't allowed in Cache Rules (see
-   [cloudflare-pro-upgrade](cloudflare-pro-upgrade.md)).
+   [cloudflare-pro-upgrade](cloudflare-pro-upgrade.md)). Not done: C2 found nothing self-declared
+   getting through the client path, so the header would only catch bots Cloudflare recognizes
+   that already wear a browser agent. Revisit if the cap's Warnings show many of those.
 
 ### C4. Remove the legacy server-side path
 
@@ -416,7 +424,7 @@ quiet to show anything.
 | 4 | PR ([#514](https://github.com/music4dance/music4dance/pull/514), done) | B2: `UsageLogExportService`, local **Pull usage from production**, "keep Id" loading, `fetch_logs.py usage` and the Mac mini job; rewrite the export section of [runbooks/analyze-usage-logs](../runbooks/analyze-usage-logs.md). As built: [usage-tracking § Export to blob storage](../observability/usage-tracking.md#export-to-blob-storage). The export starts once the app's identity has the role on `usage-logs` and `UsageLog:ExportContainer` is set (the one-time setup there) | none (can run alongside 2–3) |
 | 5 | PR ([#517](https://github.com/music4dance/music4dance/pull/517), done) | Ongoing 13-month retention in the export service (`UsageLog:RetentionMonths`); A1 switches to the `Date` index. As built: [usage-tracking § Export to blob storage](../observability/usage-tracking.md#export-to-blob-storage), Retention. The first nights catch up on November 2025, which the step 3 purge left because it cut at a month boundary | 3, 4 |
 | 6 | Local analysis (done) | C2 classification of the full history, `scripts/usage-log-classify.py`, run 2026-12-26 ([results](#c2-results-2026-12-26)): nothing self-declared gets through the client path; four scrapers in browser agents did | 2 or 4 |
-| 7 | PR | C3 item 4 (volume caps: 500 a day per id from C2, per IP from the request log); optionally the Cloudflare header | 6 |
+| 7 | PR (built) | C3 item 4: `UsageLogCap`, 500 events a day per id (from C2) and 2,000 per address (from the request log), anonymous only. The optional Cloudflare header is not done (see C3 item 5) | 6 |
 | 8 | PR | C4: remove the server-side path and both usage flags | none |
 
 Step 1 alone makes the production pages load. Steps 2 and 3 give the database back 3.7 GB. Step 4

@@ -18,9 +18,11 @@ public class UsageLogController(
     IConfiguration configuration,
     ILogger<UsageLogController> logger,
     IBackgroundTaskQueue backgroundTaskQueue,
-    IAntiforgery antiforgery) : DanceMusicApiController(context, userManager, searchService, danceStatsManager, configuration, logger, backgroundTaskQueue)
+    IAntiforgery antiforgery,
+    UsageLogCap usageLogCap) : DanceMusicApiController(context, userManager, searchService, danceStatsManager, configuration, logger, backgroundTaskQueue)
 {
     private readonly IAntiforgery _antiforgery = antiforgery;
+    private readonly UsageLogCap _usageLogCap = usageLogCap;
 
     [HttpPost("batch")]
     [ProducesResponseType(StatusCodes.Status202Accepted)]
@@ -110,8 +112,17 @@ public class UsageLogController(
             authenticatedUser = await UserManager.GetUserAsync(User);
         }
 
-        // 5. Rate limit check (basic implementation)
-        // TODO: Implement proper rate limiting using IMemoryCache
+        // 5. Cap events per UsageId and per client address a day (UsageLogCap). Signed-in
+        //    users aren't capped: bots don't sign in, and a heavy user's views are worth keeping.
+        if (!isAuthenticated)
+        {
+            var client = HttpContext.Connection.RemoteIpAddress;
+            eventList = [.. eventList.Where(e => e == null || _usageLogCap.TryAdmit(e.UsageId, client))];
+            if (eventList.Count == 0)
+            {
+                return Accepted();
+            }
+        }
 
         // 6. Enqueue to background task
         TaskQueue.EnqueueTask(async (serviceScopeFactory, cancellationToken) =>

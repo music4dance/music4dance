@@ -6,7 +6,7 @@
 **Code:** `m4d/ClientApp/src/composables/useUsageTracking.ts`, `m4d/ClientApp/src/config/usageTracking.ts`,
 `m4d/APIControllers/UsageLogController.cs`, `m4d/Controllers/DMController.cs` (`OnActionExecutionAsync`),
 `m4d/Controllers/UsageLogController.cs` (admin analysis), `m4d/Utilities/UsageLogWindow.cs`,
-`m4d/Utilities/BotUserAgents.cs`, `m4dModels/UsageLog.cs`, `m4d/Views/Shared/_head.cshtml`,
+`m4d/Utilities/BotUserAgents.cs`, `m4d/Utilities/UsageLogCap.cs`, `m4dModels/UsageLog.cs`, `m4d/Views/Shared/_head.cshtml`,
 `m4d/Services/UsageLogExportService.cs`, `m4d/Configuration/UsageLogExportSetup.cs`, `m4d/Services/UsageLogPull.cs`,
 `m4d/Utilities/UsageLogTsv.cs`
 
@@ -83,13 +83,33 @@ Every send is `sendBeacon` to `POST /api/usagelog/batch`, as `FormData` containi
    type, and whether the user was authenticated. It doesn't use `[ValidateAntiForgeryToken]`,
    because that attribute fails silently. See [History](#history).
 3. Rejects empty input, bad JSON, or more than 100 events, each with `400`.
-4. Enqueues a background task (`IBackgroundTaskQueue`) that inserts the rows and, for an
+4. **Caps volume** for anonymous requests (`UsageLogCap`): at most
+   `UsageTracking:MaxEventsPerIdPerDay` (500) events per `UsageId` and
+   `UsageTracking:MaxEventsPerIpPerDay` (2,000) per client address in a UTC day. The address is
+   the visitor's (`CF-Connecting-IP`, through `CloudflareClientIpMiddleware`); an IPv6 client is
+   counted by its /64, so rotating addresses inside one doesn't reset the count. Events past a
+   cap are dropped, the request still gets `202`, and one Warning is logged per id or address
+   per day (an IPv4 address without its last octet). The address is checked first, and an event
+   counts against both caps only when both admit it: one runaway tab doesn't use up a shared
+   address's allowance, a busy address doesn't push its visitors' ids toward their cap, and an
+   address over its cap creates no id counters (the id is client-supplied). The id is counted as
+   it will be stored, clipped to `UsageLog.UsageIdLength`; a blank one is capped by address only.
+   The counters are in the cap's own `MemoryCache`, limited to 200,000 entries; past that, new
+   counters aren't kept and their events are let through, so a flood can't grow memory. They're
+   per instance and reset on a restart. The caps are read on each request, so an App
+   Configuration change applies at once, and `0` turns a cap off. Signed-in requests aren't
+   capped. The numbers come from the full-history classification
+   ([usage-log-scaling § C2 results](../plans/usage-log-scaling.md#c2-results-2026-12-26)): 500 a
+   day per id would have dropped only four scrapers, 1.2% of the client-side era's rows, and the
+   busiest address in the request log for 2026-12-20 to 12-26 sent 46 batches in a day (at most
+   about 230 events).
+5. Enqueues a background task (`IBackgroundTaskQueue`) that inserts the rows and, for an
    authenticated user, sets `LastActive` and adds the event count to `HitCount`. Each row's
    `UserName` is the signed-in user (null when anonymous) and its `UserAgent` the request's
    header. The event's own `userName` and `userAgent` fields are ignored, since a client can
    claim anything in them. `Date` is the event's timestamp, or the server's current time when a
    fast client clock puts the timestamp in the future.
-5. Returns `202 Accepted` immediately. This is fire-and-forget: the client never learns the outcome.
+6. Returns `202 Accepted` immediately. This is fire-and-forget: the client never learns the outcome.
 
 ## Data model
 
@@ -236,8 +256,13 @@ derived from personal data. Rows for signed-in users do carry `UserName`.
   `sendBeacon`.
 - `m4d.Tests/APIControllers/UsageLogApiControllerTests.cs` (and
   `UsageLogApiControllerTests_Clean.cs`, which looks like a near-duplicate worth consolidating):
-  validation, enqueueing, authentication detection, the bot check, and that rows take the user
-  and user agent from the request.
+  validation, enqueueing, authentication detection, the bot check, the cap (an anonymous id over
+  it is answered `202` with nothing queued; a signed-in user isn't capped), and that rows take
+  the user and user agent from the request.
+- `m4d.Tests/Utilities/UsageLogCapTests.cs`: the per-id and per-address caps, that an event
+  refused by either cap doesn't count against the other, that an address over its cap creates no
+  id counters, the id clipped to its stored length, the UTC-day reset (with the clock years away
+  from the real date), `0` turning a cap off, and the IPv6 /64 key.
 - `m4d.Tests/Utilities/UsageLogWindowTests.cs` (`IdRange`, including late-sent rows; it runs on
   the in-memory provider, so not the hinted SQL, which was checked by hand on LocalDB) and
   `m4d.Tests/Services/UsageLogExportTests.cs` (the export, the trim and `ExportedThrough`, and
@@ -247,15 +272,13 @@ derived from personal data. Rows for signed-in users do carry `UserName`.
 
 ## Known issues
 
-- **No rate limiting on `/api/usagelog/batch`.** Today the background queue is the only throttle.
 - **No user opt-out.** An earlier version of this doc claimed a `usageTrackingOptOut` switch; it
   doesn't exist.
 - **`m4d/APIControllers/UsageLogApiController.cs` is an empty file.**
 
 ## Future improvements
 
-- **Fix the known issues above:** add per-IP or per-`usageId` limits, and delete the empty file.
-  The limits are planned in [plans/usage-log-scaling](../plans/usage-log-scaling.md).
+- **Fix the known issues above:** delete the empty file.
 - **A user opt-out**, if it's ever wanted. Add it to the composable, and make it honor Do Not Track
   or Global Privacy Control.
 - **Playwright coverage** of the Navigation API and unload behavior.
@@ -282,6 +305,9 @@ derived from personal data. Rows for signed-in users do carry `UserName`.
   production** and **Keep Ids** on the local Backup & Restore page, and `fetch_logs.py usage`.
 - 2026-12-26: 13-month retention in the nightly export (`UsageLog:RetentionMonths`), and the
   admin pages' windows found by a seek on `IX_UsageLog_Date` instead of the `Id` binary search.
+- 2026-12-26: `LogBatch` caps anonymous events at 500 a day per `UsageId` and 2,000 per client
+  address (`UsageLogCap`), sized from the classification of the full history. That closed the
+  "no rate limiting" known issue.
 - 2026-09-14: **Root cause of those 400s.** Persisted Warning logs showed 20 of 24 failures were
   "required antiforgery cookie ... is not present" with the form token present. The token itself
   was fine; the cookie was missing. The mechanism:

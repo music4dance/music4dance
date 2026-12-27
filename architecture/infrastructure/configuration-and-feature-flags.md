@@ -2,7 +2,7 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-12-16
+**Last verified:** 2026-12-26
 **Code:** `m4d/Configuration/M4dApplicationExtensions.cs`, `m4d/Program.cs`,
 `m4d/Utilities/FeatureFlags.cs`, `m4d/appsettings.json`, `m4d/appsettings.Development.json`,
 `m4d.Sandbox/appsettings.json`, `m4d/Properties/launchSettings.json`
@@ -170,6 +170,7 @@ go in user secrets.
 | `Configuration:Marketing` (`Enabled`, `Banner`, `Notice`, `Start`, `End`, `Product:Name`/`Link`/`Password`) | `GlobalState.SetMarketing` → `MarketingInfo` | At registration and on every configuration reload | Missing: no marketing banner/notice | (unset) |
 | `ServiceHealth:AdminNotifications` (`Enabled`, `Recipients`, `IncludeStackTrace`, `SenderAddress`, `StartupStatus`) | `ServiceHealthNotifier` | Each send | `Enabled=false`, `StartupStatus=false`, sender `donotreply@music4dance.net` | (unset) |
 | `UsageTracking:Enabled` / `AnonymousThreshold` / `AnonymousBatchSize` / `AuthenticatedBatchSize` / `MaxQueueSize` | `_head.cshtml` → client `menuContext` | Per page | `true` / `3` / `5` / `1` / `100` | same values |
+| `UsageTracking:MaxEventsPerIdPerDay` / `MaxEventsPerIpPerDay` | `UsageLogCap` (`api/usagelog/batch`, anonymous requests) | Per request | `500` / `2000`; `0` or less turns a cap off | same values |
 | `EngagementOffcanvas:Enabled` | `_head.cshtml` | Per page | `false` | `true` |
 | `EngagementOffcanvas:ShowForAnonymous` / `ShowForLoggedIn` | same | Per page | `true` / `true` | `true` / `true` |
 | `EngagementOffcanvas:FirstShowPageCount` / `RepeatInterval` | same | Per page | `2` / `5` | `2` / `5` |
@@ -243,6 +244,8 @@ splitter analyses. These only affect opt-in analysis tests.
 - 2026-11-19: `AssetArchive` section: recent builds' bundles kept for HTML cached before a deploy.
 - 2026-12-16: `UserVotesFilter` flag, on in Staging and Production. Clarified that flag refresh
   is independent of the sentinel.
+- 2026-12-26: `UsageTracking:MaxEventsPerIdPerDay` and `MaxEventsPerIpPerDay` (the usage batch
+  endpoint's daily caps).
 
 ## Related
 
