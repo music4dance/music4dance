@@ -1,10 +1,11 @@
 # Release Pipeline: one gated run from commit to production
 
 **Type:** Plan
-**Status:** Partially implemented: phase 1's code is done; the required checks on `main` are not
-turned on yet
-**Last verified:** 2026-12-26
-**Code:** `azure-pipelines.yml`, `.github/workflows/`, `SelfCrawler/ErrorChecker.cs`
+**Status:** Partially implemented: phase 1 is done; phase 2's workflow and Azure access are in
+place but not yet proven on `m4d-test`
+**Last verified:** 2026-12-27
+**Code:** `azure-pipelines.yml`, `.github/workflows/`, `.github/workflows/deploy.yaml`,
+`SelfCrawler/ErrorChecker.cs`
 
 A manually started pipeline that tests a commit, deploys it to `m4d-test`, checks it there,
 deploys the same package to `msc4dnc`, checks production and sends an alert if that fails. It's
@@ -60,8 +61,9 @@ that moves unchanged. Options B and C avoid that cost but leave two systems to k
 - `deploy.yaml`: reusable, takes the environment name and the package artifact. Run by hand,
   it takes a `commit` input instead and builds that commit, in a job with no Azure access.
 
-The unit tests run again in the release because `main` has no required status checks, so a red
-commit can be merged.
+The unit tests run again in the release. `main` now requires them to pass on each pull request,
+but the squash commit a merge creates is tested only after it lands, and nothing stops a
+release when that run fails.
 
 ### Running one step
 
@@ -150,12 +152,42 @@ doesn't undo them.
 
 ## Phases
 
-1. **Prepare.** Done: the four workflows are callable and the error check can check
-   production. Still to do: add `Server build and test`, `Client build and test` and
-   `DCO sign-off` as required checks on `main`, after the change that gave the jobs those names
-   has merged.
-2. **Deploy to test from GitHub.** Identity, environment, `deploy.yaml`. Keep the Azure pipeline
-   as the fallback and production path.
+1. **Prepare.** Done: the four workflows are callable, the error check can check production,
+   and `Server build and test`, `Client build and test` and `DCO sign-off` are required checks
+   in the `main-default` ruleset (2026-12-27).
+2. **Deploy to test from GitHub.** Keep the Azure pipeline as the fallback and production path.
+   Done (2026-12-27):
+   - The managed identity `m4d-deploy-test` (resource group `m4d-Web`), with a federated
+     credential for `repo:music4dance/music4dance:environment:test` and Website Contributor on
+     `m4d-test` only.
+   - The GitHub environment `test`, limited to `main`, with the variables `AZURE_CLIENT_ID`,
+     `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID`.
+   - `deploy.yaml`, started by hand, with only `test` to choose from. It builds in one job with
+     no Azure access, then deploys the zip in a second job that signs in as the identity.
+
+   Still to do, after it merges (a manual workflow only runs from `main`):
+   - Run it on the head of `main`, and again on a commit already live, and check that an
+     ordinary deploy writes no settings and has no downtime (poll the site once a second, as
+     for the 2026-11-02 measurement in
+     [hosting-and-identity](../infrastructure/hosting-and-identity.md#run-from-package)), and
+     that `/home/data/SitePackages/packagename.txt` names the new zip.
+   - Run it on a pull request's commit, after reading the code: on `m4d-test` it runs with
+     access to shared production resources (see
+     [ci-cd-and-release](../infrastructure/ci-cd-and-release.md#before-giving-anyone-else-write-access)).
+
+   Choices made while building it, for phase 3 to revisit:
+   - Framework-dependent only, and Run From Package always on. Self-contained deploys and
+     turning Run From Package off stay with `azure-pipelines.yml` until it's deleted.
+   - It writes the app settings (Run From Package's included), runtime stack, startup command
+     and health check path before the deploy, only those that differ, in at most two writes.
+     `AzureWebApp@1` writes them after the deploy, where a write can restart the app again just
+     after it has started on the new package.
+   - A PR's commit can be deployed to `test` by anyone who can run workflows. That's safe only
+     while the owner is the only one who can; the list of what to change before that stops
+     being true is in
+     [ci-cd-and-release](../infrastructure/ci-cd-and-release.md#before-giving-anyone-else-write-access).
+   - It has no `workflow_call` trigger yet. Phase 3 adds one, with an input for a package
+     already built, so a release builds once.
 3. **Production and release.** Add `release.yaml`, the production checks and the alert. After a
    few good releases, delete `azure-pipelines.yml` and the `m4d-release` service connection.
 4. **Continuous deployment.** Add `push: branches: [main]` to `release.yaml` and drop the

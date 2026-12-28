@@ -2,7 +2,7 @@
 
 **Type:** Runbook
 **Status:** Current
-**Last verified:** 2026-12-26 (against `azure-pipelines.yml`)
+**Last verified:** 2026-12-27 (against `azure-pipelines.yml` and `.github/workflows/deploy.yaml`)
 
 ## When to use
 
@@ -21,6 +21,23 @@ deploys fit after PR checks and merge, see [ci-cd-and-release](../infrastructure
   **first**. `SEARCHINDEXVERSION` is fixed in the pipeline variables.
 
 ## Steps
+
+### To the test site, from GitHub
+
+The [Deploy workflow](../infrastructure/ci-cd-and-release.md#deploy) does the same as the Azure
+pipeline below, for `m4d-test` only (framework-dependent, Run From Package on):
+
+1. Actions → **Deploy** → **Run workflow**, from `main`. Leave **commit** empty for the head of
+   `main`, or give a full SHA. A pull request's commit works, but read its code first: on
+   `m4d-test` it can reach shared production resources. From a terminal:
+   `gh workflow run deploy.yaml -f commit=<sha>`.
+2. The **Build package** job builds and checks the zip with no Azure access; **Deploy to test**
+   deploys it and runs the smoke test. A failed smoke test means the build is live and broken:
+   roll back by running it again on the last good commit.
+
+It needs no Azure DevOps access, only permission to run workflows in the repository.
+
+### With the Azure pipeline (test or production)
 
 1. Azure DevOps → Pipelines → the music4dance deploy pipeline → **Run pipeline**.
 2. Choose the runtime parameters. Don't define pipeline *variables* with these names, because
