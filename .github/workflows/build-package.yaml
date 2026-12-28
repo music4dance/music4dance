@@ -13,6 +13,12 @@ on:
         description: "Full SHA of the commit to build (default: the commit the run is on)"
         type: string
         required: false
+      # Release waits for the production approval before it downloads the package, and GitHub
+      # waits up to 30 days for that approval, so Release keeps it that long
+      retention_days:
+        description: Days to keep the package artifact
+        type: number
+        default: 7
     outputs:
       commit:
         description: The full SHA that was built
@@ -136,4 +142,4 @@ jobs:
           name: package
           path: ${{ runner.temp }}/m4d.zip
           if-no-files-found: error
-          retention-days: 7
+          retention-days: ${{ inputs.retention_days }}

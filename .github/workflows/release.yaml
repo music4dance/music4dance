@@ -69,6 +69,7 @@ jobs:
       contents: read
     with:
       commit: ${{ github.sha }}
+      retention_days: 30 # the longest an approval can wait
 
   # ===== TEST SITE =====
   deploy-test:
@@ -141,8 +142,12 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$DEPLOY_RESULT" = "failure" ]; then
+            # If the API call fails, assume the deploy ran: a needless issue beats a missed one
             STEPS=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
-              --jq '[.jobs[] | select(.name | endswith("Deploy to production")) | .steps | length] | add // 0')
+              --jq '[.jobs[] | select(.name | endswith("Deploy to production")) | .steps | length] | add // 0') || STEPS=1
+            if ! [[ "$STEPS" =~ ^[0-9]+$ ]]; then
+              STEPS=1
+            fi
             if [ "$STEPS" -eq 0 ]; then
               echo "The production deploy never started (approval rejected or the run failed before it): nothing to report"
               exit 0
