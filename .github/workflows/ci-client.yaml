@@ -9,7 +9,52 @@ on:
   workflow_call: # the caller grants the permissions below
 
 jobs:
+  # Decides whether the build job runs: a PR or push that changes only architecture/ docs
+  # skips it. The build job is a required check on main, and a job skipped by its "if" counts
+  # as passing, whereas a workflow left out by a paths-ignore filter would never report and so
+  # would block the PR. Other events (manual runs, Release's workflow_call) always build.
+  changes:
+    name: Check changed paths
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - name: Checkout repository
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 2 # a PR's merge commit and its first parent, the head of main
+
+      - name: Look for changes outside architecture/
+        id: diff
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          code=true
+          files=
+          if [[ "$EVENT" == pull_request ]]; then
+            # The checkout is the PR merged into main: its diff from main is the PR's change
+            files=$(git diff --name-only HEAD^1 HEAD)
+          elif [[ "$EVENT" == push && -n "$BEFORE" && "$BEFORE" != 0000000000000000000000000000000000000000 ]]; then
+            git fetch --no-tags --depth=1 origin "$BEFORE"
+            files=$(git diff --name-only "$BEFORE" HEAD)
+          fi
+          if [[ -n "$files" ]]; then
+            echo "$files"
+            if ! grep -qv '^architecture/' <<< "$files"; then
+              code=false
+            fi
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "Build and test: $code"
+
   build-and-test:
+    needs: changes
+    # Runs unless the changes job found only architecture/ changes, so it also runs when
+    # that job fails: a broken path check must not turn into a silently passing check.
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     # The name of the required status check on main, so renaming it blocks every PR
     name: Client build and test
     runs-on: ubuntu-latest

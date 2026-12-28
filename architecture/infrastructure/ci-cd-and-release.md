@@ -2,7 +2,7 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-12-27
+**Last verified:** 2026-12-28
 **Code:** `.github/workflows/ci-server.yaml`, `.github/workflows/ci-client.yaml`,
 `.github/workflows/dco.yml`, `.github/workflows/e2e.yaml`, `.github/workflows/page-index.yaml`,
 `.github/workflows/error-check.yaml`, `.github/workflows/build-package.yaml`,
@@ -53,6 +53,13 @@ Deploy).
 The PR checks' job names (`Server build and test`, `Client build and test`, `DCO sign-off`) are
 the required checks in the `main` ruleset, so renaming one blocks every PR until the rule is
 changed too.
+
+**Docs-only changes skip the builds.** CI-SERVER and CI-CLIENT each start with a `Check changed
+paths` job. When a PR (diffed as its merge commit against `main`) or a push to `main` changes
+only files under `architecture/`, the build job is skipped. A job skipped by its `if` counts as
+passing for a required check, whereas a `paths-ignore` filter on the trigger would leave the
+check waiting forever and block the PR. The build still runs if the path check fails, and it
+always runs for manual runs and when Release calls the workflow. DCO runs on every PR.
 
 ### CI-SERVER
 
@@ -342,7 +349,7 @@ Things worth knowing that aren't covered there:
 1. **Branch and PR.** Contributors fork and open a PR against `main` (see `CONTRIBUTING.md`);
    maintainers branch in the main repo. Every commit is signed off.
 2. **PR checks.** CI-SERVER, CI-CLIENT and DCO run. They need no secrets, so they behave the same
-   for forks.
+   for forks. A PR that changes only `architecture/` skips the server and client builds.
 3. **Review and merge.** One approval, squash merge.
 4. **Post-merge.** CI-SERVER and CI-CLIENT run again on the push to `main`. E2E runs that night.
 5. **Release.** Run the [Release](#release) workflow. It tests the head of `main`, deploys it to
@@ -397,6 +404,7 @@ deployed". The record of what's live is the repository's deployments for each en
 - 2026-12-27: The three PR checks became required on `main`. Release pipeline phase 2 (#523): the
   Deploy workflow deploys to `m4d-test` from GitHub. Phase 3: the Release workflow, production
   deploys from GitHub with an approval, and an issue when production fails.
+- 2026-12-28: CI-SERVER and CI-CLIENT skip their builds for changes only under `architecture/`.
 
 ## Related
 
