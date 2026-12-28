@@ -225,9 +225,9 @@ jobs:
   playwright:
     runs-on: ubuntu-latest # confirmed - see the OS note below
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22.x"
       - run: corepack enable
@@ -238,7 +238,7 @@ jobs:
           yarn install --network-timeout=300000
           yarn build
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: "10.x"
       # Debug, not Release: playwright.config.ts's webServer runs `dotnet run` with no
@@ -259,7 +259,7 @@ jobs:
         env:
           CI: true
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: (!cancelled())
         with:
           name: playwright-report
