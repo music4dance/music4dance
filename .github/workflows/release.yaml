@@ -1,0 +1,161 @@
+name: Release
+
+# One gated run from the head of main to production: the unit and Playwright tests and the
+# package build run side by side, then the package is deployed to the test site and checked there,
+# and, once the production environment's reviewer approves, the same package is deployed to
+# production and checked again. A failure on production opens an issue, because a failed check
+# doesn't undo the deploy. Every step is also a workflow that can be run on its own.
+# See architecture/infrastructure/ci-cd-and-release.md and architecture/runbooks/deploy.md.
+
+run-name: Release ${{ github.sha }}
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One release at a time; a second one waits rather than cancelling the first
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check the run
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check the branch
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Start a release from main. This run is on $GITHUB_REF."
+            exit 1
+          fi
+
+  # ===== TESTS AND BUILD, SIDE BY SIDE =====
+  # The unit tests run again here: each pull request passed them, but the squash commit a merge
+  # creates is tested only after it lands, and nothing else stops a release when that run fails.
+  server:
+    name: Server tests
+    needs: check
+    uses: ./.github/workflows/ci-server.yaml
+    permissions:
+      contents: read
+
+  client:
+    name: Client tests
+    needs: check
+    uses: ./.github/workflows/ci-client.yaml
+    permissions:
+      checks: write
+      contents: read
+      packages: read
+      pull-requests: write
+
+  e2e:
+    name: Playwright
+    needs: check
+    uses: ./.github/workflows/e2e.yaml
+    permissions:
+      contents: read
+      actions: read
+
+  build:
+    name: Build
+    needs: check
+    uses: ./.github/workflows/build-package.yaml
+    permissions:
+      contents: read
+    with:
+      commit: ${{ github.sha }}
+
+  # ===== TEST SITE =====
+  deploy-test:
+    name: Test site
+    needs: [server, client, e2e, build]
+    uses: ./.github/workflows/deploy.yaml
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      environment: test
+      commit: ${{ needs.build.outputs.commit }}
+      package_ready: true
+
+  check-test:
+    name: Test site error check
+    needs: deploy-test
+    uses: ./.github/workflows/error-check.yaml
+    permissions:
+      contents: read
+    with:
+      site: test
+
+  # ===== PRODUCTION =====
+  # The deploy job waits for the production environment's reviewer
+  deploy-production:
+    name: Production
+    needs: [build, check-test]
+    uses: ./.github/workflows/deploy.yaml
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      environment: production
+      commit: ${{ needs.build.outputs.commit }}
+      package_ready: true
+
+  check-production:
+    name: Production error check
+    needs: deploy-production
+    uses: ./.github/workflows/error-check.yaml
+    permissions:
+      contents: read
+    with:
+      site: production
+
+  # ===== ALERT =====
+  # Opens an issue assigned to whoever started the release when the production deploy or its
+  # check fails. The repository is public, so the issue links to the run and quotes no logs. A
+  # rejected approval also fails the deploy job, but nothing on production changed then, so no
+  # issue: the step tells the two apart by whether the deploy job ran any steps.
+  alert:
+    name: Alert on a production failure
+    needs: [deploy-production, check-production]
+    if: ${{ always() && (needs.deploy-production.result == 'failure' || needs.check-production.result == 'failure') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      issues: write
+    steps:
+      - name: Open an issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          DEPLOY_RESULT: ${{ needs.deploy-production.result }}
+          CHECK_RESULT: ${{ needs.check-production.result }}
+          ASSIGNEE: ${{ github.triggering_actor }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          if [ "$DEPLOY_RESULT" = "failure" ]; then
+            STEPS=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
+              --jq '[.jobs[] | select(.name | endswith("Deploy to production")) | .steps | length] | add // 0')
+            if [ "$STEPS" -eq 0 ]; then
+              echo "The production deploy never started (approval rejected or the run failed before it): nothing to report"
+              exit 0
+            fi
+            WHAT="The production deploy failed"
+          else
+            WHAT="The error check on production failed"
+          fi
+          SHORT=${GITHUB_SHA:0:8}
+          BODY="$WHAT in release run $RUN_URL, for commit $GITHUB_SHA. The site may be serving a broken build: see the Rollback section of architecture/runbooks/deploy.md."
+          TITLE="Release $SHORT failed on production"
+          if ! gh issue create --title "$TITLE" --body "$BODY" --assignee "$ASSIGNEE"; then
+            gh issue create --title "$TITLE" --body "$BODY"
+          fi
+          echo "::error::$WHAT; opened an issue"
+          exit 1

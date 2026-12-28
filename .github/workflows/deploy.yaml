@@ -1,12 +1,13 @@
 name: Deploy
 
-# Builds a commit, deploys it to an App Service and checks that the new build serves a song list.
-# For now it deploys only to the test site (m4d-test); production still deploys from
-# azure-pipelines.yml. See architecture/plans/release-pipeline.md (phase 2) and
-# architecture/runbooks/deploy.md.
+# Deploys a package to an App Service and checks that the new build serves a song list.
+# Run by hand, it builds a commit first (build-package.yaml). release.yaml calls it once per site
+# with a package it has already built, so the test site and production get the same zip.
+# See architecture/infrastructure/ci-cd-and-release.md and architecture/runbooks/deploy.md.
 #
 # Started from main only. The commit input picks the code, which for the test site can be a
-# contributor's pull request. That code is built in a job with no Azure access and no write
+# contributor's pull request; production refuses a commit that isn't on main, and waits for the
+# production environment's reviewer. The code is built in a job with no Azure access and no write
 # token; only the zip it produces reaches the job that signs in to Azure. But once deployed, the
 # app runs with m4d-test's settings, which reach shared production resources, so read a pull
 # request's code before deploying it. See "Before giving anyone else write access" in
@@ -20,146 +21,98 @@ on:
       environment:
         description: Site to deploy to
         type: choice
-        options: [test]
+        options: [test, production]
         default: test
       commit:
-        description: "Full SHA of the commit to build (default: the head of main). Can be a pull request's commit: read its code first"
+        description: "Full SHA of the commit to build (default: the head of main). Can be a pull request's commit for test: read its code first"
         type: string
         required: false
+  workflow_call: # the caller grants contents: read and id-token: write
+    inputs:
+      environment:
+        description: Site to deploy to (test or production)
+        type: string
+        required: true
+      commit:
+        description: Full SHA of the package's commit
+        type: string
+        required: true
+      # Defined for workflow_call only, so it is empty when the workflow is run by hand
+      package_ready:
+        description: The caller has already uploaded the commit's package as the artifact "package" in this run
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
 jobs:
-  build:
-    name: Build package
+  check:
+    name: Check the run
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 5
     outputs:
-      commit: ${{ steps.commit.outputs.sha }}
-
-    env:
-      DOTNET_CLI_TELEMETRY_OPTOUT: 1
-
+      commit: ${{ steps.check.outputs.commit }}
     steps:
-      - name: Check the run
+      - name: Check the branch, site and commit
+        id: check
         env:
+          SITE: ${{ inputs.environment }}
           COMMIT: ${{ inputs.commit }}
+          PACKAGE_READY: ${{ inputs.package_ready }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           if [ "$GITHUB_REF" != "refs/heads/main" ]; then
             echo "::error::Start a deploy from main; use the commit input to pick the code. This run is on $GITHUB_REF."
             exit 1
           fi
+          if [ "$SITE" != "test" ] && [ "$SITE" != "production" ]; then
+            echo "::error::Unknown environment '$SITE': expected test or production"
+            exit 1
+          fi
           if [ -n "$COMMIT" ] && ! [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
             echo "::error::commit must be a full 40-character SHA, not '$COMMIT'"
             exit 1
           fi
-
-      - name: Checkout repository
-        uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.commit || github.sha }}
-          persist-credentials: false
-
-      - name: Record the commit
-        id: commit
-        run: |
-          SHA=$(git rev-parse HEAD)
-          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
-          echo "Building $SHA: $(git log -1 --format=%s)"
-
-      # ===== CLIENT BUILD =====
-      # Before the server build, so that Vite's output in wwwroot/vclient is on disk when
-      # m4d.csproj is evaluated and goes into the publish.
-      - name: Set up Node.js 22.x
-        uses: actions/setup-node@v7
-        with:
-          node-version: "22.x"
-
-      - name: Enable Corepack
-        run: corepack enable
-
-      - name: Install Yarn dependencies
-        working-directory: m4d/ClientApp/
-        run: yarn install --network-timeout=300000
-
-      - name: Build the client
-        working-directory: m4d/ClientApp/
-        run: yarn build
-
-      # On 2026-12-26 a deploy shipped a package with no wwwroot/vclient, and the app crash-looped
-      # at startup for over an hour (ClientBuildFolder.Ensure can't create the folder on the
-      # read-only Run From Package mount). Stop here if the client build left nothing behind.
-      - name: Check the client build output
-        working-directory: m4d/ClientApp/
-        run: |
-          set -euo pipefail
-          if [ ! -f ../wwwroot/vclient/.vite/manifest.json ]; then
-            echo "::error::yarn build left no wwwroot/vclient/.vite/manifest.json"
+          if [ "$PACKAGE_READY" = "true" ] && [ -z "$COMMIT" ]; then
+            echo "::error::A caller with a package ready must pass its commit"
             exit 1
           fi
-          echo "Client build: $(find ../wwwroot/vclient/assets -type f | wc -l) files in wwwroot/vclient/assets"
-
-      # ===== SERVER BUILD =====
-      - name: Set up .NET
-        uses: actions/setup-dotnet@v6
-        with:
-          dotnet-version: "10.x"
-
-      # Build before publishing: m4d.csproj's assets target copies the icon fonts, vendor scripts
-      # and src/assets into wwwroot during the build, after the project's content items were
-      # listed, so only a later evaluation (the publish) picks them up.
-      - name: Build
-        run: dotnet build m4d/m4d.csproj --configuration Release
-
-      # Pinned to m4d/m4d.csproj so the m4d.Sandbox stub host can never be published.
-      # SourceRevisionId stamps the commit into the build; /api/health reports it (BuildInfo),
-      # which is how the smoke test tells the new build from the one it replaced.
-      - name: Publish (framework-dependent, linux-x64)
-        env:
-          COMMIT: ${{ steps.commit.outputs.sha }}
-        run: >-
-          dotnet publish m4d/m4d.csproj --configuration Release --runtime linux-x64
-          --self-contained false --output "$RUNNER_TEMP/publish" -p:SourceRevisionId=$COMMIT
-
-      # zip -r includes the hidden .vite folder. The zip, not the folder, is uploaded:
-      # upload-artifact leaves hidden folders out by default.
-      - name: Zip the package
-        working-directory: ${{ runner.temp }}/publish
-        run: zip -qr "$RUNNER_TEMP/m4d.zip" .
-
-      # The last gate before anything on the app changes: the package must hold the client build.
-      # Without it the app can't start (see "Check the client build output").
-      - name: Check the package holds the client build
-        run: |
-          set -euo pipefail
-          LISTING=$(unzip -Z1 "$RUNNER_TEMP/m4d.zip")
-          for REQUIRED in wwwroot/vclient/.vite/manifest.json m4d.dll; do
-            if ! grep -qx "$REQUIRED" <<< "$LISTING"; then
-              echo "::error::The package has no $REQUIRED: not deploying it"
+          COMMIT=${COMMIT:-$GITHUB_SHA}
+          # Production runs only code that has been through a pull request onto main
+          if [ "$SITE" = "production" ]; then
+            STATUS=$(gh api "repos/$GITHUB_REPOSITORY/compare/$COMMIT...$GITHUB_SHA" --jq .status)
+            if [ "$STATUS" != "ahead" ] && [ "$STATUS" != "identical" ]; then
+              echo "::error::$COMMIT isn't on main (compared with main: $STATUS); production deploys only commits on main"
               exit 1
             fi
-          done
-          echo "m4d.zip: $(grep -c '^wwwroot/vclient/assets/' <<< "$LISTING") client assets, $(wc -l <<< "$LISTING") files, $(du -h "$RUNNER_TEMP/m4d.zip" | cut -f1)"
+          fi
+          echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
+          echo "Deploying $COMMIT to $SITE"
 
-      - name: Upload the package
-        uses: actions/upload-artifact@v7
-        with:
-          name: package
-          path: ${{ runner.temp }}/m4d.zip
-          if-no-files-found: error
-          retention-days: 7
+  build:
+    name: Build
+    needs: check
+    if: ${{ !inputs.package_ready }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/build-package.yaml
+    with:
+      commit: ${{ needs.check.outputs.commit }}
 
   deploy:
     name: Deploy to ${{ inputs.environment }}
-    needs: build
+    needs: [check, build]
+    # The build is skipped when the caller built the package
+    if: ${{ !cancelled() && needs.check.result == 'success' && (needs.build.result == 'success' || (needs.build.result == 'skipped' && inputs.package_ready)) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # The environment can deploy from main only and holds AZURE_CLIENT_ID, AZURE_TENANT_ID and
     # AZURE_SUBSCRIPTION_ID (variables, not secrets). They name a managed identity whose
     # federated credential accepts only this environment and whose one role is Website
-    # Contributor on that environment's app.
+    # Contributor on that environment's app: m4d-deploy-test or m4d-deploy-prod. production
+    # also waits here for its required reviewer.
     environment:
       name: ${{ inputs.environment }}
       url: ${{ steps.site.outputs.url }}
@@ -174,7 +127,7 @@ jobs:
 
     env:
       GROUP: m4d-Web
-      COMMIT: ${{ needs.build.outputs.commit }}
+      COMMIT: ${{ needs.check.outputs.commit }}
 
     # No checkout: nothing from the commit runs here, only the package is deployed
     steps:
@@ -188,6 +141,10 @@ jobs:
             test)
               APP=m4d-test
               { echo "APP=$APP"; echo "ASPNET_ENV=Staging"; echo "SEARCH_INDEX=SongIndexTest"; echo "SEARCH_INDEX_VERSION=3"; } >> "$GITHUB_ENV"
+              ;;
+            production)
+              APP=msc4dnc
+              { echo "APP=$APP"; echo "ASPNET_ENV=Production"; echo "SEARCH_INDEX=SongIndexProd"; echo "SEARCH_INDEX_VERSION=3"; } >> "$GITHUB_ENV"
               ;;
             *)
               echo "::error::Unknown environment '$SITE'"

@@ -38,7 +38,7 @@ Outside the solution:
 - `e2e/`: Playwright tests that run against `m4d.Sandbox`. See
   [playwright-e2e-testing](dev-testing/playwright-e2e-testing.md).
 - `scripts/`: maintenance scripts (blog sitemap updates, line-ending checks, upload preparation).
-- `azure-pipelines.yml`: the deployment pipeline. See [hosting-and-identity](infrastructure/hosting-and-identity.md#deployment).
+- `.github/workflows/release.yaml` and `deploy.yaml`: releases and deploys; `azure-pipelines.yml` is the Azure DevOps fallback. See [hosting-and-identity](infrastructure/hosting-and-identity.md#deployment).
 
 ## Composition root
 

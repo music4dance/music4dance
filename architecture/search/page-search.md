@@ -204,7 +204,7 @@ alternatives considered:
 ## Future improvements
 
 - URL-encode the query in the three search-result components.
-- Start the Page index workflow after each production deploy (from the Azure DevOps pipeline),
+- Start the Page index workflow after each production deploy (from the Release workflow),
   so static text changes reach search the same day.
 - Open an issue when a run fails, rather than rely on the failure email alone.
 

@@ -68,7 +68,8 @@ this. The concepts (`CodeVersion` / `ConfigVersion`, `SongIndexNext`, naming) ar
    role arrives. See [partner-api](../infrastructure/partner-api.md)
    § Index coupling.
 5. **Make it permanent:** fold the `SongIndexNext` / `SongFilterNext` differences into the base
-   classes, bump `CodeVersion` to N+1, and set `SEARCHINDEXVERSION` = N+1 in `azure-pipelines.yml`.
+   classes, bump `CodeVersion` to N+1, and set `SEARCHINDEXVERSION` = N+1 in `.github/workflows/deploy.yaml` (and
+   `azure-pipelines.yml`, while it exists).
    Then deploy.
 6. **Clean up**, in a follow-up PR once the cutover is stable: remove the `TODOIDX` shims, delete
    the `-N` entries from `appsettings.json`, and delete the old indexes in Azure. Search refuses

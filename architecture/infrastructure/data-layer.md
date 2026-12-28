@@ -179,8 +179,8 @@ before any hosted service touches it:
   shared database never changes that database's schema.
 
 So test and production get new migrations when a build containing them is deployed and starts:
-test against `music4dance_test`, production against `music4dance`. Nothing in
-`azure-pipelines.yml` runs migrations.
+test against `music4dance_test`, production against `music4dance`. Nothing in the
+deploy workflows (or `azure-pipelines.yml`) runs migrations.
 
 **Guard rail.** `m4dModels.Tests/PublicApiSchemaTests.cs` asserts that the snapshot matches the
 model (`HasPendingModelChanges()` is false) and that the OpenIddict migration generates reversible

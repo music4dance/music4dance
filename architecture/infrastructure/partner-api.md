@@ -766,7 +766,7 @@ for both the partner and the website, but that's a business decision, not a prer
   `deploy.ps1` under an Owner account; they're rare. Code deploys need only rights to deploy to the
   function app: `deploy.ps1 -SkipInfrastructure`. A separate pipeline is proposed in
   [partner-api-deploy-pipeline](../plans/partner-api-deploy-pipeline.md), so API deploys and web
-  app deploys stay independent. `azure-pipelines.yml` targets the web apps only.
+  app deploys stay independent. The web app's deploy workflows target the web apps only.
 - **Custom domain.** `api.music4dance.net` with a Flex site-scoped managed certificate. DNS points
   straight at the function, not through the web app or an edge proxy. A versioned path (`/v1`) is
   the contract.
@@ -1031,7 +1031,7 @@ minute.
 - [public-api-authorization](../plans/public-api-authorization.md): the in-app OAuth design and
   security checklist
 - [partner-api-deploy-pipeline](../plans/partner-api-deploy-pipeline.md): routine code deploys
-  through Azure DevOps (proposed)
+  through GitHub Actions (proposed)
 - [partner-api-usage-history](../plans/partner-api-usage-history.md): longer-period usage
   (proposed)
 - [shared-id-review](../songs/shared-id-review.md): the pair queue and review page `ambiguous`
