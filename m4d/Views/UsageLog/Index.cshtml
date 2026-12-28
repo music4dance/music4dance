@@ -128,45 +128,66 @@
 
 <div class="row">
     <div class="col">
-    <table style="table-layout:fixed" class="table table-striped table-songs col-sm">
+    <table id="usage-summary" style="table-layout:fixed" class="table table-striped table-songs col-sm">
         <thead>
             <tr>
-                <th scope="col" style="width:2em">
-                    @Html.DisplayNameFor(model => model.Summaries[0].Hits)
+                <th scope="col" style="width:2em" data-sortable aria-sort="descending">
+                    <button type="button" class="btn btn-link p-0 text-reset text-decoration-none fw-bold">
+                        @Html.DisplayNameFor(model => model.Summaries[0].Hits)
+                        <span aria-hidden="true">&#9660;</span>
+                    </button>
                 </th>
                 <th scope="col" style="width:12em">
-                    @Html.DisplayNameFor(model => model.Summaries[0].UsageId)
+                    Usage Ids
                 </th>
                 <th scope="col" style="width:6em">
                     @Html.DisplayNameFor(model => model.Summaries[0].UserName)
                 </th>
-                <th scope="col" style="width:2em">
-                    Days
+                <th scope="col" style="width:2em" data-sortable>
+                    <button type="button" class="btn btn-link p-0 text-reset text-decoration-none fw-bold">
+                        Days
+                        <span aria-hidden="true"></span>
+                    </button>
                 </th>
-                <th scope="col" style="width:8em">
-                    @Html.DisplayNameFor(model => model.Summaries[0].MinDate)
+                <th scope="col" style="width:8em" data-sortable>
+                    <button type="button" class="btn btn-link p-0 text-reset text-decoration-none fw-bold">
+                        @Html.DisplayNameFor(model => model.Summaries[0].MinDate)
+                        <span aria-hidden="true"></span>
+                    </button>
                 </th>
-                <th scope="col" style="width:8em">
-                    @Html.DisplayNameFor(model => model.Summaries[0].MaxDate)
+                <th scope="col" style="width:8em" data-sortable>
+                    <button type="button" class="btn btn-link p-0 text-reset text-decoration-none fw-bold">
+                        @Html.DisplayNameFor(model => model.Summaries[0].MaxDate)
+                        <span aria-hidden="true"></span>
+                    </button>
                 </th>
             </tr>
         </thead>
 
         @foreach (var item in items)
         {
+            var days = (item.MaxDate.LocalDateTime.Date - item.MinDate.LocalDateTime.Date).Days + 1;
+            var ids = item.UsageIds == null ? [] : System.Text.Json.JsonSerializer.Deserialize<string[]>(item.UsageIds);
             <tr>
-                <td>@item.Hits</td>
+                <td data-sort="@item.Hits">@item.Hits</td>
                 <td>
-                    @if (!string.IsNullOrEmpty(item.UsageId))
+                    @if (ids.Length > 0)
                     {
-                        @Html.ActionLink(item.UsageId, "IdLog", new
+                        @Html.ActionLink(ids[0], "IdLog", new { usageId = ids[0] })
+                    }
+                    @if (ids.Length > 1)
+                    {
+                        <details>
+                            <summary>@(ids.Length - 1) more</summary>
+                            @foreach (var id in ids.Skip(1))
                             {
-                                usageId = item.UsageId
-                            })
+                                <div>@Html.ActionLink(id, "IdLog", new { usageId = id })</div>
+                            }
+                        </details>
                     }
                 </td>
                 <td>
-                    @if (!string.IsNullOrEmpty(item.UserName) && item.UserName != "NULL")
+                    @if (item.UserName != null)
                     {
                         @Html.ActionLink(item.UserName, "UserLog", new
                             {
@@ -174,13 +195,13 @@
                             })
                     }
                 </td>
-                <td>
-                    @(((item.MaxDate.LocalDateTime - item.MinDate.LocalDateTime).Days + 1).ToString())
+                <td data-sort="@days">
+                    @days
                 </td>
-                <td>
+                <td data-sort="@item.MinDate.ToUnixTimeMilliseconds()">
                     @item.MinDate.LocalDateTime.ToString()
                 </td>
-                <td>
+                <td data-sort="@item.MaxDate.ToUnixTimeMilliseconds()">
                     @item.MaxDate.LocalDateTime.ToString()
                 </td>
             </tr>
@@ -188,3 +209,39 @@
     </table>
     </div>
 </div>
+
+@* Sorts the rows already on the page, so a header click doesn't re-run the summary query. *@
+@section scripts {
+    <script>
+        (() => {
+            const table = document.getElementById("usage-summary");
+            const body = table.tBodies[0];
+            if (!body) return;
+
+            // The server's order (most hits first) breaks ties in every sort.
+            const rows = Array.from(body.rows);
+            const headers = Array.from(table.tHead.rows[0].cells);
+
+            headers.forEach((header, column) => {
+                if (!header.hasAttribute("data-sortable")) return;
+
+                header.querySelector("button").addEventListener("click", () => {
+                    const ascending = header.getAttribute("aria-sort") === "descending";
+                    const value = (row) => Number(row.cells[column].dataset.sort);
+
+                    body.append(...[...rows].sort((a, b) =>
+                        ascending ? value(a) - value(b) : value(b) - value(a)));
+
+                    headers
+                        .filter((h) => h.hasAttribute("data-sortable"))
+                        .forEach((h) => {
+                            h.removeAttribute("aria-sort");
+                            h.querySelector("span").textContent = "";
+                        });
+                    header.setAttribute("aria-sort", ascending ? "ascending" : "descending");
+                    header.querySelector("span").textContent = ascending ? "\u25B2" : "\u25BC";
+                });
+            });
+        })();
+    </script>
+}

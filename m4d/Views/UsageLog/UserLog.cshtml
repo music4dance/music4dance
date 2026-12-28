@@ -22,6 +22,10 @@
 
 <h1>@ViewBag.Title</h1>
 <p>Count = @items.Count()</p>
+<p>
+    Signed-in hits only. The High Usage totals also count signed-out hits, which are listed under
+    each usage id.
+</p>
 
 <div class="row">
     <partial name="_UsageLog" model="items" />

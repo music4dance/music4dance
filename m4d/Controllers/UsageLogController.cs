@@ -206,12 +206,37 @@ public class UsageLogController : DanceMusicController
         var (rows, notice) = await Guarded(async () =>
         {
             var (where, parameters) = await WindowSql(days);
+            // One row per user, or per UsageId that never signed in. A signed-out hit counts for
+            // the user with the most hits on the same UsageId, unless the UsageId is one that many
+            // visitors share. The minimum applies to the combined count.
+            // Parts is the only read of the table; the later steps work on its groups.
             var sql = $"""
-                SELECT [UsageId], MAX([UserName]) as UserName, MIN([Date]) as MinDate, MAX([Date]) as MaxDate, COUNT(*) as Hits
-                FROM dbo.UsageLog
-                {where} {GetBotFilterSql(botFilter)}
-                GROUP BY [UsageId]
-                HAVING COUNT(*) > 5
+                WITH Parts AS (
+                    SELECT [UsageId], NULLIF(NULLIF([UserName], ''), 'NULL') as UserName,
+                        MIN([Date]) as MinDate, MAX([Date]) as MaxDate, COUNT(*) as Hits
+                    FROM dbo.UsageLog
+                    {where} {GetBotFilterSql(botFilter)}
+                    GROUP BY [UsageId], NULLIF(NULLIF([UserName], ''), 'NULL')
+                ),
+                Owned AS (
+                    SELECT [UsageId], MinDate, MaxDate, Hits,
+                        COALESCE(UserName, CASE WHEN [UsageId] NOT IN ('', '{UsageLog.FallbackUsageId}')
+                            THEN FIRST_VALUE(UserName) OVER (PARTITION BY [UsageId]
+                                ORDER BY CASE WHEN UserName IS NULL THEN 1 ELSE 0 END, Hits DESC, UserName) END) as UserName
+                    FROM Parts
+                ),
+                Ids AS (
+                    SELECT UserName, [UsageId],
+                        MIN(MinDate) as MinDate, MAX(MaxDate) as MaxDate, SUM(Hits) as Hits
+                    FROM Owned
+                    GROUP BY UserName, [UsageId]
+                )
+                SELECT '["' + STRING_AGG(CAST(STRING_ESCAPE(NULLIF([UsageId], ''), 'json') as nvarchar(max)), '","')
+                        WITHIN GROUP (ORDER BY Hits DESC) + '"]' as UsageIds,
+                    UserName, MIN(MinDate) as MinDate, MAX(MaxDate) as MaxDate, SUM(Hits) as Hits
+                FROM Ids
+                GROUP BY UserName, CASE WHEN UserName IS NULL THEN [UsageId] END
+                HAVING SUM(Hits) > 5
                 ORDER BY Hits DESC
                 OPTION (RECOMPILE)
                 """;

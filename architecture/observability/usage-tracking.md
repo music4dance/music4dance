@@ -155,7 +155,10 @@ Every send is `sendBeacon` to `POST /api/usagelog/batch`, as `FormData` containi
 - `Referrer`
 - `UserAgent`
 
-`UsageSummary` is the per-`UsageId` aggregate used by the analysis pages.
+`UsageSummary` is a row of the High Usage page: one per signed-in user, combining every `UsageId`
+they used, or one per `UsageId` that never signed in. Signed-out hits count for the user with the most
+hits on the same `UsageId` within the window and bot filter. The exception is the fallback id that
+every browser without `localStorage` sends, whose signed-out hits stay anonymous.
 
 ## What the history holds
 
