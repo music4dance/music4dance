@@ -2,7 +2,7 @@
 
 **Type:** Runbook
 **Status:** Current
-**Last verified:** 2026-10-01 (structure and links; the portal steps were last walked end to end in January 2026)
+**Last verified:** 2026-10-01 (structure and links; the portal steps were last walked end to end in January 2026); section 4.0 on 2026-12-27
 **Applies to:** music4dance.net on Azure Linux App Service, with managed identity for every Azure service
 
 For *why* things are set up this way (environments, identity model, startup sequence, health
@@ -445,6 +445,36 @@ These settings are in `appsettings.json` (checked into source) and do **not** ne
 Verify these match your current `m4d/appsettings.json` file.
 
 ## Phase 4: Deployment Configuration
+
+### 4.0 Deploy from GitHub (current)
+
+Deploys run from the GitHub Deploy and Release workflows (see
+[ci-cd-and-release § Deploy](../infrastructure/ci-cd-and-release.md#deploy)). A new app needs
+its own GitHub environment and a deploy identity that can reach only that app. For `test` and
+`production` these are `m4d-deploy-test` and `m4d-deploy-prod`; for a new one, replace
+`<env>`, `<identity>` and `<app>`:
+
+```bash
+# A user-assigned identity that GitHub signs in as, for this environment only
+az identity create -g m4d-Web -n <identity> -l westus
+az identity federated-credential create -g m4d-Web --identity-name <identity> -n github-<env> \
+  --issuer https://token.actions.githubusercontent.com \
+  --subject repo:music4dance/music4dance:environment:<env> \
+  --audiences api://AzureADTokenExchange
+
+# Its one role: Website Contributor on this app
+az role assignment create --assignee-object-id "$(az identity show -g m4d-Web -n <identity> --query principalId -o tsv)" \
+  --assignee-principal-type ServicePrincipal --role "Website Contributor" \
+  --scope "$(az webapp show -g m4d-Web -n <app> --query id -o tsv)"
+```
+
+Then, in the repository (Settings → Environments), create `<env>`: deployment branches limited
+to `main`, required reviewers if it's production, and the variables `AZURE_CLIENT_ID` (the
+identity's client ID), `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID`. Finally add the site to the
+`case` in `deploy.yaml`'s "Choose the site" step and to its `environment` choices.
+
+Sections 4.1 to 4.3 set up the Azure DevOps pipeline, `azure-pipelines.yml`, which stays as the
+fallback until it's deleted.
 
 ### 4.1 Configure Deployment Center (Azure DevOps)
 

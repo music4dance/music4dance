@@ -1,0 +1,145 @@
+name: Build package
+
+# Builds the deployable zip for a commit and uploads it as the artifact "package", for the
+# workflows that deploy it: deploy.yaml when run by hand, and release.yaml, which builds once and
+# deploys the same zip to the test site and then production. No Azure access and no write token:
+# this job runs the commit's own build scripts, which for the test site can be a contributor's.
+# See architecture/infrastructure/ci-cd-and-release.md.
+
+on:
+  workflow_call: # the caller grants contents: read
+    inputs:
+      commit:
+        description: "Full SHA of the commit to build (default: the commit the run is on)"
+        type: string
+        required: false
+      # Release waits for the production approval before it downloads the package, and GitHub
+      # waits up to 30 days for that approval, so Release keeps it that long
+      retention_days:
+        description: Days to keep the package artifact
+        type: number
+        default: 7
+    outputs:
+      commit:
+        description: The full SHA that was built
+        value: ${{ jobs.build.outputs.commit }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build package
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      commit: ${{ steps.commit.outputs.sha }}
+
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: 1
+
+    steps:
+      - name: Check the commit
+        env:
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          set -euo pipefail
+          if [ -n "$COMMIT" ] && ! [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::commit must be a full 40-character SHA, not '$COMMIT'"
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.commit || github.sha }}
+          persist-credentials: false
+
+      - name: Record the commit
+        id: commit
+        run: |
+          SHA=$(git rev-parse HEAD)
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "Building $SHA: $(git log -1 --format=%s)"
+
+      # ===== CLIENT BUILD =====
+      # Before the server build, so that Vite's output in wwwroot/vclient is on disk when
+      # m4d.csproj is evaluated and goes into the publish.
+      - name: Set up Node.js 22.x
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22.x"
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install Yarn dependencies
+        working-directory: m4d/ClientApp/
+        run: yarn install --network-timeout=300000
+
+      - name: Build the client
+        working-directory: m4d/ClientApp/
+        run: yarn build
+
+      # On 2026-12-26 a deploy shipped a package with no wwwroot/vclient, and the app crash-looped
+      # at startup for over an hour (ClientBuildFolder.Ensure can't create the folder on the
+      # read-only Run From Package mount). Stop here if the client build left nothing behind.
+      - name: Check the client build output
+        working-directory: m4d/ClientApp/
+        run: |
+          set -euo pipefail
+          if [ ! -f ../wwwroot/vclient/.vite/manifest.json ]; then
+            echo "::error::yarn build left no wwwroot/vclient/.vite/manifest.json"
+            exit 1
+          fi
+          echo "Client build: $(find ../wwwroot/vclient/assets -type f | wc -l) files in wwwroot/vclient/assets"
+
+      # ===== SERVER BUILD =====
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "10.x"
+
+      # Build before publishing: m4d.csproj's assets target copies the icon fonts, vendor scripts
+      # and src/assets into wwwroot during the build, after the project's content items were
+      # listed, so only a later evaluation (the publish) picks them up.
+      - name: Build
+        run: dotnet build m4d/m4d.csproj --configuration Release
+
+      # Pinned to m4d/m4d.csproj so the m4d.Sandbox stub host can never be published.
+      # SourceRevisionId stamps the commit into the build; /api/health reports it (BuildInfo),
+      # which is how the smoke test tells the new build from the one it replaced.
+      - name: Publish (framework-dependent, linux-x64)
+        env:
+          COMMIT: ${{ steps.commit.outputs.sha }}
+        run: >-
+          dotnet publish m4d/m4d.csproj --configuration Release --runtime linux-x64
+          --self-contained false --output "$RUNNER_TEMP/publish" -p:SourceRevisionId=$COMMIT
+
+      # zip -r includes the hidden .vite folder. The zip, not the folder, is uploaded:
+      # upload-artifact leaves hidden folders out by default.
+      - name: Zip the package
+        working-directory: ${{ runner.temp }}/publish
+        run: zip -qr "$RUNNER_TEMP/m4d.zip" .
+
+      # The last gate before anything on the app changes: the package must hold the client build.
+      # Without it the app can't start (see "Check the client build output").
+      - name: Check the package holds the client build
+        run: |
+          set -euo pipefail
+          LISTING=$(unzip -Z1 "$RUNNER_TEMP/m4d.zip")
+          for REQUIRED in wwwroot/vclient/.vite/manifest.json m4d.dll; do
+            if ! grep -qx "$REQUIRED" <<< "$LISTING"; then
+              echo "::error::The package has no $REQUIRED: not deploying it"
+              exit 1
+            fi
+          done
+          echo "m4d.zip: $(grep -c '^wwwroot/vclient/assets/' <<< "$LISTING") client assets, $(wc -l <<< "$LISTING") files, $(du -h "$RUNNER_TEMP/m4d.zip" | cut -f1)"
+
+      - name: Upload the package
+        uses: actions/upload-artifact@v7
+        with:
+          name: package
+          path: ${{ runner.temp }}/m4d.zip
+          if-no-files-found: error
+          retention-days: ${{ inputs.retention_days }}

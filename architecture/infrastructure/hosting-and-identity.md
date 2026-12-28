@@ -2,8 +2,9 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-11-19
-**Code:** `azure-pipelines.yml`, `m4d/Program.cs`, `m4d/Configuration/M4dApplicationExtensions.cs`,
+**Last verified:** 2026-12-27
+**Code:** `.github/workflows/deploy.yaml`, `.github/workflows/build-package.yaml`,
+`azure-pipelines.yml`, `m4d/Program.cs`, `m4d/Configuration/M4dApplicationExtensions.cs`,
 `m4d/Configuration/AppDataPaths.cs`, `m4d/Middleware/BlockAppDataMiddleware.cs`,
 `m4d/Middleware/CacheControlMiddleware.cs`, `m4d/Services/AssetArchive.cs`,
 `m4d/Middleware/ArchivedAssetMiddleware.cs`,
@@ -44,29 +45,43 @@ Resources live in resource group `m4d-Web`.
 
 ## Deployment
 
-`azure-pipelines.yml` is the only pipeline. It's an Azure DevOps pipeline with three runtime
-parameters: **environment** (`test` by default, or `production`), **deploymentMode**
-(`framework-dependent` by default, or `self-contained`) and **runFromPackage** (on by default).
-It runs the YAML from the branch being deployed. It runs these steps:
+Deploys run from GitHub Actions: the Release workflow, or Deploy by hand for one site (how they
+run, their Azure access and the approval are in
+[ci-cd-and-release](ci-cd-and-release.md#deploy)). They deploy framework-dependent with Run From
+Package on. The steps:
 
-1. Builds the Vue client (Node 22, Yarn via Corepack).
-2. Builds and publishes `m4d` for `linux-x64` with the .NET 10 SDK.
-3. Sets `M4D_DATA_ROOT=/home/data/m4d`. It also sets `WEBSITE_RUN_FROM_PACKAGE=1` when
-   **runFromPackage** is on and deletes it when off. This has to happen before the deploy,
-   because Kudu decides when the zip arrives whether to extract or mount it, and the deploy task
-   applies its own app settings only afterwards. The step writes only settings that changed,
-   because each write restarts the app.
-4. Deploys with `AzureWebApp@1` through the `m4d-release` service connection. The same deploy
-   step sets the app settings `SELF_CONTAINED_DEPLOYMENT`, `ASPNETCORE_ENVIRONMENT`,
-   `SEARCHINDEX`, `SEARCHINDEXVERSION` and `WEBSITES_CONTAINER_START_TIME_LIMIT=600`, plus the
-   startup command, so nothing needs to be set by hand in the portal.
-5. Stops and starts the app, but only when step 3 switched `WEBSITE_RUN_FROM_PACKAGE` on or off,
-   then waits for it to answer with a 200. Without this, App Service fails to remount `wwwroot`
+1. Builds the Vue client (Node 22, Yarn via Corepack) and stops if it left no
+   `wwwroot/vclient/.vite/manifest.json`.
+2. Builds and publishes `m4d/m4d.csproj` for `linux-x64` with the .NET 10 SDK, stamped with the
+   commit, zips it and checks that the zip holds the client build. This job has no Azure access.
+3. Signs in as the environment's managed identity (`m4d-deploy-test` or `m4d-deploy-prod`) and,
+   before the deploy, writes whatever differs from what the site needs: the app settings
+   `M4D_DATA_ROOT=/home/data/m4d`, `WEBSITE_RUN_FROM_PACKAGE=1`,
+   `SELF_CONTAINED_DEPLOYMENT=false`, `ASPNETCORE_ENVIRONMENT`, `SEARCHINDEX`,
+   `SEARCHINDEXVERSION` and `WEBSITES_CONTAINER_START_TIME_LIMIT=600` in one write, then the
+   runtime stack (`DOTNETCORE|10.0`), startup command (`dotnet m4d.dll`) and health check path
+   (`/health/ready`) in another. Each write restarts the app, so writing them before the deploy
+   means none lands after the app has started on the new package, and an ordinary deploy writes
+   nothing. Run From Package has to be set before the deploy anyway, because Kudu decides when
+   the zip arrives whether to extract or mount it.
+4. Deploys the zip with `azure/webapps-deploy`, through Kudu with the identity's token (both apps
+   have SCM basic auth off).
+5. Stops and starts the app, but only when step 3 switched `WEBSITE_RUN_FROM_PACKAGE` on, then
+   waits for it to answer with a 200. Without this, App Service fails to remount `wwwroot`
    when the package arrives while the app is mid-startup, stops the site, and waits about five
    minutes before retrying. It's a stop and a start rather than a restart, because a restart that
    lands while a start is in progress cancels that start and leaves the site stopped.
-6. Sets the App Service health check path to `/health/ready`, only if it isn't already, since
-   every config write restarts the app. This step is non-fatal.
+6. Smoke-tests the new build: waits until `/api/health` names the commit, then requires a song
+   list.
+
+`azure-pipelines.yml`, the Azure DevOps pipeline, is the fallback until it's deleted, and the
+only way to deploy self-contained or with Run From Package off. It has three runtime parameters:
+**environment** (`test` by default, or `production`), **deploymentMode**
+(`framework-dependent` by default, or `self-contained`) and **runFromPackage** (on by default),
+and runs the YAML from the branch being deployed. It does the same steps through the
+`m4d-release` service connection, with two differences: `AzureWebApp@1` writes the other app
+settings and the startup command *after* the deploy (only the Run From Package settings go
+first), and the health check path is set last, in a non-fatal step.
 
 ### Run From Package
 
@@ -105,7 +120,7 @@ took 1.2–1.7s against the usual 0.2s, while the new process warmed up.
   that worker logged anything, then 29s pulling the runtime image, then 41s to pass the probe.
   Which worker a start lands on isn't something the pipeline controls.
 
-**Rollback:** run the pipeline with **runFromPackage** off. That deletes the setting and the
+**Rollback:** run the Azure pipeline with **runFromPackage** off. That deletes the setting and the
 deploy extracts into `wwwroot` again, with the switching outage above. `M4D_DATA_ROOT` stays
 set, so the app keeps its data. Deploying a commit from before 2026-11-02 would ignore
 `M4D_DATA_ROOT` and go back to `wwwroot/AppData`.
