@@ -125,6 +125,8 @@ public class UsageLogExportService(
     /// <summary>How long a run deletes for, at most; the next run carries on.</summary>
     public TimeSpan DeleteBudget { get; init; } = TimeSpan.FromMinutes(45);
 
+    private static readonly TimeSpan StatisticsTimeout = TimeSpan.FromMinutes(10);
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         try
@@ -286,7 +288,30 @@ public class UsageLogExportService(
         logger.LogInformation(
             "[UsageExport] Trimmed {Rows} rows dated before {Cutoff:yyyy-MM-dd} in {Batches} batch(es), in {Elapsed}",
             total, cutoff, batches, timeProvider.GetElapsedTime(started));
+        if (total > 0)
+        {
+            await UpdateStatisticsAsync(context, cancellationToken);
+        }
         return total;
+    }
+
+    /// <summary>
+    /// Refreshes the table's statistics after a trim. Bulk deletes leave them stale, and SQL Server
+    /// then rebuilds them inside the next query that needs them. On the S0 that took longer than
+    /// the admin pages' command timeout, which cancelled the rebuild, so the next try started over.
+    /// </summary>
+    private async Task UpdateStatisticsAsync(DanceMusicContext context, CancellationToken cancellationToken)
+    {
+        // Other providers (the tests' in-memory database) keep no statistics.
+        if (!context.Database.IsSqlServer())
+        {
+            return;
+        }
+
+        var started = timeProvider.GetTimestamp();
+        context.Database.SetCommandTimeout(StatisticsTimeout);
+        _ = await context.Database.ExecuteSqlRawAsync("UPDATE STATISTICS dbo.UsageLog", cancellationToken);
+        logger.LogInformation("[UsageExport] Updated statistics in {Elapsed}", timeProvider.GetElapsedTime(started));
     }
 
     private const string DeleteOldestSql =

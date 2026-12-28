@@ -57,13 +57,16 @@ public static class BotUserAgents
 
     /// <summary>
     /// A SQL condition, starting with AND, that keeps or drops rows whose user agent has a known
-    /// fragment. Built only from the constants above, never from input. SQL Server's default
-    /// collation is case-insensitive, so the lower-case fragments match any case.
+    /// fragment. Built only from the constants above, never from input. It lower-cases the column
+    /// and compares bytes (a BIN2 collation): under the database's default collation each LIKE
+    /// costs several times as much CPU, which on production's S0 made this filter take 14 of the
+    /// usage summary's 14 seconds.
     /// </summary>
     public static string SqlFilter(bool botsOnly, string column)
     {
+        var agent = $"LOWER({column}) COLLATE Latin1_General_BIN2";
         return botsOnly
-            ? "AND (" + string.Join(" OR ", Fragments.Select(f => $"{column} LIKE '%{f}%'")) + ")"
-            : string.Join(" ", Fragments.Select(f => $"AND {column} NOT LIKE '%{f}%'"));
+            ? "AND (" + string.Join(" OR ", Fragments.Select(f => $"{agent} LIKE '%{f}%'")) + ")"
+            : string.Join(" ", Fragments.Select(f => $"AND {agent} NOT LIKE '%{f}%'"));
     }
 }

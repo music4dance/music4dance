@@ -2,7 +2,7 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-12-26
+**Last verified:** 2026-12-27
 **Code:** `m4d/ClientApp/src/composables/useUsageTracking.ts`, `m4d/ClientApp/src/config/usageTracking.ts`,
 `m4d/APIControllers/UsageLogController.cs`,
 `m4d/Controllers/UsageLogController.cs` (admin analysis), `m4d/Utilities/UsageLogWindow.cs`,
@@ -262,7 +262,8 @@ run concurrently, and after one fails, they pause for 15 minutes; the page says 
 Bot filtering in these queries is a SQL `LIKE` against `BotUserAgents.Fragments` (the generic
 fragments and `SpiderManager.KnownCrawlerFragments`). The configured lists and `AgentLimits` only
 apply at write time. Rows written since that check went in hold no known bots; the filter matters for older
-rows. How to read the results, and the indexes worth adding locally, are in
+rows. The comparison is `LOWER([UserAgent]) COLLATE Latin1_General_BIN2`: with the default
+collation the 20 wildcard `LIKE`s made the 30-day summary take 14 s on the S0, against 1.4 s. How to read the results, and the indexes worth adding locally, are in
 [runbooks/analyze-usage-logs](../runbooks/analyze-usage-logs.md).
 
 ## Export to blob storage
@@ -308,6 +309,11 @@ archive. Production keeps 13 months; the files keep everything.
   At about 9 s a batch with its wait, a night deletes about 150,000, so that takes three or four
   nights. After that, until about March 2027, it deletes the day 13 months back: 21,000 a night
   through December, 41,000 through January (the archive's monthly counts), then a few hundred.
+- **Statistics.** A night that deletes rows ends with `UPDATE STATISTICS dbo.UsageLog`, logged as
+  `[UsageExport] Updated statistics`. Without it, the next admin query rebuilds the stale
+  statistics itself before it runs. After the 2026-12-25 purge that exceeded the 60 s command
+  timeout, which cancelled the rebuild, so `/UsageLog` kept failing until they were updated by
+  hand.
 - **Failures** are a `[UsageExport] Export or trim failed` warning, retried at the next run. A
   failed export skips that night's trim. Each run logs
   `[UsageExport] Exported N rows in F file(s), through Id X` or `Nothing new past Id X`.
