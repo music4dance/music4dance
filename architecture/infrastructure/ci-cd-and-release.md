@@ -2,7 +2,7 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-12-27
+**Last verified:** 2026-12-28
 **Code:** `.github/workflows/ci-server.yaml`, `.github/workflows/ci-client.yaml`,
 `.github/workflows/dco.yml`, `.github/workflows/e2e.yaml`, `.github/workflows/page-index.yaml`,
 `.github/workflows/error-check.yaml`, `.github/workflows/build-package.yaml`,
@@ -27,9 +27,9 @@ in [runbooks/deploy](../runbooks/deploy.md). This doc doesn't repeat them.
 
 The two are not linked. Releases and deploys now run from GitHub (see
 [Release](#release)); `azure-pipelines.yml` stays as the fallback, and the only way to deploy
-self-contained or with Run From Package off, until a few releases have gone well and phase 3 of
-the [release pipeline](../plans/release-pipeline.md) deletes it. The Azure pipeline doesn't look
-at GitHub check results or run any tests itself.
+self-contained or with Run From Package off, until it's retired (see
+[Future improvements](#future-improvements)). The Azure pipeline doesn't look at GitHub check
+results or run any tests itself.
 
 ## GitHub workflows
 
@@ -240,6 +240,28 @@ check --+-- Server tests (CI-SERVER) --+
   [site-monitoring-and-alerting](../plans/site-monitoring-and-alerting.md)'s job.
 - **The test site is overwritten**, including a contributor's branch being tried there.
 
+Why it's built this way:
+
+- **All in GitHub Actions.** The tests were already there, Azure sign-in needs no stored secret,
+  and a release is one run and one log. The alternatives were moving the tests to Azure
+  Pipelines, or having GitHub queue the Azure pipeline with a stored Azure DevOps token.
+- **An issue for alerts**, rather than GitHub's failure email (easy to miss) or an email service
+  (more access and code).
+- **Manual rollback.** The app applies EF migrations at startup, and an older build doesn't undo
+  them.
+
+Limits to keep in mind:
+
+- **The tests don't cover everything.** Playwright runs against `m4d.Sandbox` (in-memory database
+  and search), so SQL migrations, Azure Search and configuration are first exercised on
+  `m4d-test`.
+- **A flaky check blocks a release.** The Error check reads the console two seconds after each
+  page loads, so a slow error can be blamed on the next page.
+- **The test site is on the F1 plan**, with a daily CPU quota and a slow cold start. If that
+  fails releases for no real reason, first move `m4d-test` onto production's B2 plan
+  (`m4dweb-linux`), which costs nothing extra but shares its CPU and memory; B1 is the other
+  choice.
+
 ### Other automation (repository settings, no workflow file)
 
 These run as GitHub-managed dynamic workflows and have nothing in `.github/workflows/`:
@@ -359,8 +381,22 @@ deployed". The record of what's live is the repository's deployments for each en
 
 ## Future improvements
 
-- **Release pipeline.** Delete `azure-pipelines.yml` after a few good releases, then continuous
-  deployment; see [release-pipeline](../plans/release-pipeline.md).
+- **Continuous deployment** (on hold indefinitely, decided 2026-12-28). Add
+  `push: branches: [main]` to `release.yaml` and drop the production approval. That approval is
+  the `production` environment's reviewer, which hand-run Deploy runs share, so removing it also
+  ungates them; decide first whether they should keep a gate of their own. Also before that,
+  expect a run of manual releases with no false failures, decide how schema and search index
+  changes are held back, and revisit E2E's skip check, which looks at earlier E2E runs.
+- **Retire the Azure pipeline** after a few good releases: delete `azure-pipelines.yml`, the
+  `m4d-release` service connection, and the Azure DevOps sections of
+  [provision-app-service](../runbooks/provision-app-service.md) and other docs. First decide
+  whether self-contained deploys and turning Run From Package off are still needed, since only
+  the Azure pipeline does them.
+- **Try the release alert.** It hasn't fired yet. Rejecting an approval should open no issue; a
+  failed production error check should open one.
+- **Run the read-only Playwright tests** (`song-links`, per the
+  [deploy runbook](../runbooks/deploy.md#verification)) against each deployed site, alongside the
+  Error check.
 - **Partner API pipeline.** `m4d-api` code deploys still run from `m4d-api/infra/deploy.ps1`;
   see [partner-api-deploy-pipeline](../plans/partner-api-deploy-pipeline.md).
 - **Explicit `trigger: none`** in `azure-pipelines.yml`, so its manual-only intent doesn't depend
@@ -397,6 +433,8 @@ deployed". The record of what's live is the repository's deployments for each en
 - 2026-12-27: The three PR checks became required on `main`. Release pipeline phase 2 (#523): the
   Deploy workflow deploys to `m4d-test` from GitHub. Phase 3: the Release workflow, production
   deploys from GitHub with an approval, and an issue when production fails.
+- 2026-12-28: First release through to production, of c7e8dd55 (#528). Continuous deployment
+  put on hold.
 
 ## Related
 
