@@ -78,6 +78,9 @@ catching up by hand, such as after a long outage of the export.
    PowerShell snippet in [searches-query-hash-index § Steps](searches-query-hash-index.md#steps)
    with a `CommandTimeout` of an hour. Each reads a whole index, so DTU sits at 100% while it
    runs; the site keeps working, more slowly.
+   Then run `UPDATE STATISTICS dbo.UsageLog;` the same way. Without it the first admin query
+   after the purge has to rebuild the stale statistics, and can time out every time (it did on
+   2026-12-27). The nightly trim does this itself.
 6. **Merge the migration's PR and deploy.** The app log shows
    `Applying migration '20261225212736_UsageLogDate'` with no error. Build the index on
    `music4dance_test` the same way before deploying there, or its startup migration builds it

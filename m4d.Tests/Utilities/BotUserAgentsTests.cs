@@ -82,8 +82,12 @@ public class BotUserAgentsTests
 
         foreach (var fragment in BotUserAgents.Fragments)
         {
-            StringAssert.Contains(exclude, $"AND u.[UserAgent] NOT LIKE '%{fragment}%'");
-            StringAssert.Contains(only, $"[UserAgent] LIKE '%{fragment}%'");
+            StringAssert.Contains(exclude,
+                $"AND LOWER(ISNULL(u.[UserAgent], '')) COLLATE Latin1_General_BIN2 NOT LIKE '%{fragment}%'");
+            StringAssert.Contains(only,
+                $"LOWER(ISNULL([UserAgent], '')) COLLATE Latin1_General_BIN2 LIKE '%{fragment}%'");
+            // The comparison is binary, against a lower-cased column
+            Assert.AreEqual(fragment.ToLowerInvariant(), fragment);
             Assert.IsFalse(fragment.Contains('\'') || fragment.Contains('[') || fragment.Contains('_'),
                 $"{fragment} would need escaping in LIKE");
         }
