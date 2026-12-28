@@ -267,36 +267,45 @@ public class UsageLogExportService(
         var started = timeProvider.GetTimestamp();
         long total = 0;
         var batches = 0;
-        while (true)
+        try
         {
-            var batchStarted = timeProvider.GetTimestamp();
-            var deleted = await DeleteOldestAsync(context, through, cutoff, cancellationToken);
-            total += deleted;
-            batches++;
-            if (deleted < DeleteRows)
+            while (true)
             {
-                break;
+                var batchStarted = timeProvider.GetTimestamp();
+                var deleted = await DeleteOldestAsync(context, through, cutoff, cancellationToken);
+                total += deleted;
+                batches++;
+                if (deleted < DeleteRows)
+                {
+                    break;
+                }
+                if (timeProvider.GetElapsedTime(started) >= DeleteBudget)
+                {
+                    logger.LogInformation("[UsageExport] Trim stopped after {Budget}; the next run carries on", DeleteBudget);
+                    break;
+                }
+                var took = timeProvider.GetElapsedTime(batchStarted);
+                await Task.Delay(took > DeletePause ? took : DeletePause, timeProvider, cancellationToken);
             }
-            if (timeProvider.GetElapsedTime(started) >= DeleteBudget)
-            {
-                logger.LogInformation("[UsageExport] Trim stopped after {Budget}; the next run carries on", DeleteBudget);
-                break;
-            }
-            var took = timeProvider.GetElapsedTime(batchStarted);
-            await Task.Delay(took > DeletePause ? took : DeletePause, timeProvider, cancellationToken);
+            logger.LogInformation(
+                "[UsageExport] Trimmed {Rows} rows dated before {Cutoff:yyyy-MM-dd} in {Batches} batch(es), in {Elapsed}",
+                total, cutoff, batches, timeProvider.GetElapsedTime(started));
         }
-        logger.LogInformation(
-            "[UsageExport] Trimmed {Rows} rows dated before {Cutoff:yyyy-MM-dd} in {Batches} batch(es), in {Elapsed}",
-            total, cutoff, batches, timeProvider.GetElapsedTime(started));
-        if (total > 0)
+        finally
         {
-            await UpdateStatisticsAsync(context, cancellationToken);
+            // Also after a batch that failed, and on a night with nothing to delete, which retries
+            // an update that failed or that a shutdown skipped.
+            if (!cancellationToken.IsCancellationRequested)
+            {
+                await UpdateStatisticsAsync(context, cancellationToken);
+            }
         }
         return total;
     }
 
     /// <summary>
-    /// Refreshes the table's statistics after a trim. Bulk deletes leave them stale, and SQL Server
+    /// Refreshes the table's statistics after a trim. A failure is only a warning, so it doesn't
+    /// hide the trim's own exception. Bulk deletes leave them stale, and SQL Server
     /// then rebuilds them inside the next query that needs them. On the S0 that took longer than
     /// the admin pages' command timeout, which cancelled the rebuild, so the next try started over.
     /// </summary>
@@ -309,9 +318,16 @@ public class UsageLogExportService(
         }
 
         var started = timeProvider.GetTimestamp();
-        context.Database.SetCommandTimeout(StatisticsTimeout);
-        _ = await context.Database.ExecuteSqlRawAsync("UPDATE STATISTICS dbo.UsageLog", cancellationToken);
-        logger.LogInformation("[UsageExport] Updated statistics in {Elapsed}", timeProvider.GetElapsedTime(started));
+        try
+        {
+            context.Database.SetCommandTimeout(StatisticsTimeout);
+            _ = await context.Database.ExecuteSqlRawAsync("UPDATE STATISTICS dbo.UsageLog", cancellationToken);
+            logger.LogInformation("[UsageExport] Updated statistics in {Elapsed}", timeProvider.GetElapsedTime(started));
+        }
+        catch (Exception e) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning(e, "[UsageExport] Updating statistics failed; retrying after the next trim");
+        }
     }
 
     private const string DeleteOldestSql =

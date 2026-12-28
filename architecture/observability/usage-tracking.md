@@ -262,8 +262,9 @@ run concurrently, and after one fails, they pause for 15 minutes; the page says 
 Bot filtering in these queries is a SQL `LIKE` against `BotUserAgents.Fragments` (the generic
 fragments and `SpiderManager.KnownCrawlerFragments`). The configured lists and `AgentLimits` only
 apply at write time. Rows written since that check went in hold no known bots; the filter matters for older
-rows. The comparison is `LOWER([UserAgent]) COLLATE Latin1_General_BIN2`: with the default
-collation the 20 wildcard `LIKE`s made the 30-day summary take 14 s on the S0, against 1.4 s. How to read the results, and the indexes worth adding locally, are in
+rows. The comparison is `LOWER(ISNULL([UserAgent], '')) COLLATE Latin1_General_BIN2`, so a row
+with no user agent isn't a bot. On the S0 the 30-day summary took 14 s with the default
+collation, 1.4 s with BIN2 and 0.16 s with no bot filter. How to read the results, and the indexes worth adding locally, are in
 [runbooks/analyze-usage-logs](../runbooks/analyze-usage-logs.md).
 
 ## Export to blob storage
@@ -309,8 +310,9 @@ archive. Production keeps 13 months; the files keep everything.
   At about 9 s a batch with its wait, a night deletes about 150,000, so that takes three or four
   nights. After that, until about March 2027, it deletes the day 13 months back: 21,000 a night
   through December, 41,000 through January (the archive's monthly counts), then a few hundred.
-- **Statistics.** A night that deletes rows ends with `UPDATE STATISTICS dbo.UsageLog`, logged as
-  `[UsageExport] Updated statistics`. Without it, the next admin query rebuilds the stale
+- **Statistics.** Each nightly trim ends with `UPDATE STATISTICS dbo.UsageLog`, logged as
+  `[UsageExport] Updated statistics`, even when it deleted nothing or a batch failed. If the
+  update itself fails, it warns and the next night retries. Without it, the next admin query rebuilds the stale
   statistics itself before it runs. After the 2026-12-25 purge that exceeded the 60 s command
   timeout, which cancelled the rebuild, so `/UsageLog` kept failing until they were updated by
   hand.

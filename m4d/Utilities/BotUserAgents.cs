@@ -57,14 +57,15 @@ public static class BotUserAgents
 
     /// <summary>
     /// A SQL condition, starting with AND, that keeps or drops rows whose user agent has a known
-    /// fragment. Built only from the constants above, never from input. It lower-cases the column
-    /// and compares bytes (a BIN2 collation): under the database's default collation each LIKE
-    /// costs several times as much CPU, which on production's S0 made this filter take 14 of the
-    /// usage summary's 14 seconds.
+    /// fragment. Built only from the constants above, never from input. A missing (NULL) user
+    /// agent counts as empty, so those rows aren't bots. It lower-cases the column and compares
+    /// bytes (a BIN2 collation), which costs much less CPU than the database's default collation:
+    /// on production's S0 the usage summary took 14 s with the default collation, 1.4 s with BIN2
+    /// and 0.16 s with no bot filter.
     /// </summary>
     public static string SqlFilter(bool botsOnly, string column)
     {
-        var agent = $"LOWER({column}) COLLATE Latin1_General_BIN2";
+        var agent = $"LOWER(ISNULL({column}, '')) COLLATE Latin1_General_BIN2";
         return botsOnly
             ? "AND (" + string.Join(" OR ", Fragments.Select(f => $"{agent} LIKE '%{f}%'")) + ")"
             : string.Join(" ", Fragments.Select(f => $"AND {agent} NOT LIKE '%{f}%'"));
