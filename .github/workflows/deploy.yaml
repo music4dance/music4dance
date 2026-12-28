@@ -57,7 +57,7 @@ jobs:
           fi
 
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ inputs.commit || github.sha }}
           persist-credentials: false
@@ -73,7 +73,7 @@ jobs:
       # Before the server build, so that Vite's output in wwwroot/vclient is on disk when
       # m4d.csproj is evaluated and goes into the publish.
       - name: Set up Node.js 22.x
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "22.x"
 
@@ -103,7 +103,7 @@ jobs:
 
       # ===== SERVER BUILD =====
       - name: Set up .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: "10.x"
 
@@ -144,7 +144,7 @@ jobs:
           echo "m4d.zip: $(grep -c '^wwwroot/vclient/assets/' <<< "$LISTING") client assets, $(wc -l <<< "$LISTING") files, $(du -h "$RUNNER_TEMP/m4d.zip" | cut -f1)"
 
       - name: Upload the package
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: package
           path: ${{ runner.temp }}/m4d.zip
@@ -197,13 +197,13 @@ jobs:
           echo "url=https://$APP.azurewebsites.net" >> "$GITHUB_OUTPUT"
 
       - name: Download the package
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: package
           path: ${{ runner.temp }}/package
 
       - name: Sign in to Azure
-        uses: azure/login@v2
+        uses: azure/login@v3
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
