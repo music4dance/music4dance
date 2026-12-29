@@ -14,8 +14,9 @@ namespace SelfCrawler;
 /// <summary>
 /// Builds the pages index behind site search by crawling the site map's content pages. Run by
 /// hand (architecture/runbooks/refresh-page-index.md); settings come from environment
-/// variables, see <see cref="CrawlerSettings"/>, <see cref="OutputPath"/> and
-/// <see cref="AllowShrink"/>. How the index is used: architecture/search/page-search.md.
+/// variables, see <see cref="CrawlerSettings"/>, <see cref="OutputPath"/>,
+/// <see cref="AllowShrink"/> and <see cref="WriteIndex"/>. How the index is used:
+/// architecture/search/page-search.md.
 /// </summary>
 [TestClass]
 public class Indexer : IDisposable
@@ -77,11 +78,18 @@ public class Indexer : IDisposable
     /// </summary>
     private static bool AllowShrink => CrawlerSettings.Flag("M4D_CRAWL_ALLOW_SHRINK");
 
+    /// <summary>
+    /// <c>M4D_CRAWL_WRITE_INDEX=true</c>: allow writes to the live index. Without it the tests that
+    /// write fail before they crawl, so running the whole project can't change site search.
+    /// </summary>
+    private static bool WriteIndex => CrawlerSettings.Flag("M4D_CRAWL_WRITE_INDEX");
+
     [TestMethod]
     public void CrawlAndStore()
     {
+        var client = CreateSearchClient();
         var pages = ActiveCrawler.CrawlPages(CrawlPage);
-        ReplaceIndex(pages, saveCrawl: true);
+        ReplaceIndex(client, pages, saveCrawl: true);
     }
 
     /// <summary>
@@ -104,14 +112,16 @@ public class Indexer : IDisposable
     [TestMethod]
     public void LoadAndStore()
     {
+        var client = CreateSearchClient();
         var pages = LoadPages();
         _bodyFallbacks.AddRange(LoadBodyFallbacks());
-        ReplaceIndex(pages, saveCrawl: false);
+        ReplaceIndex(client, pages, saveCrawl: false);
     }
 
     [TestMethod]
     public void SinglePage()
     {
+        var client = CreateSearchClient();
         var url = "/home/readinglist";
         var page = ActiveCrawler.SinglePage(CrawlPage, url);
         var problems = PageIndexSync.Problems([page], 0, _bodyFallbacks);
@@ -119,7 +129,7 @@ public class Indexer : IDisposable
         {
             Assert.Fail($"Not uploading {url}:\n{string.Join("\n", problems)}");
         }
-        Upload(CreateSearchClient(), [page.GetEncoded()]);
+        Upload(client, [page.GetEncoded()]);
     }
 
     /// <summary>
@@ -127,9 +137,8 @@ public class Indexer : IDisposable
     /// and deletes the pages the crawl didn't find. Writes nothing if the crawl looks broken.
     /// With <paramref name="saveCrawl"/>, also saves the crawl (see <see cref="SaveCrawl"/>).
     /// </summary>
-    private void ReplaceIndex(List<PageSearch> pages, bool saveCrawl)
+    private void ReplaceIndex(SearchClient client, List<PageSearch> pages, bool saveCrawl)
     {
-        var client = CreateSearchClient();
         var indexedKeys = GetIndexedKeys(client);
 
         var problems = PageIndexSync.Problems(pages, indexedKeys.Count, _bodyFallbacks, AllowShrink);
@@ -286,8 +295,17 @@ public class Indexer : IDisposable
         return ActiveCrawler.TryFindElement(by);
     }
 
+    // Each test that writes calls this first. It fails rather than reporting the test as skipped,
+    // so the Page index workflow can't pass without updating the index.
     private static SearchClient CreateSearchClient(string id = "pages")
     {
+        if (!WriteIndex)
+        {
+            Assert.Fail(
+                "This test writes to the live index behind site search. " +
+                "Set M4D_CRAWL_WRITE_INDEX=true to allow it.");
+        }
+
         var endpoint = new Uri(@"https://m4d.search.windows.net");
         // Never a managed identity: GitHub's Windows runners are Azure VMs, so the IMDS probe
         // can answer there (or fail without falling through) instead of reaching the Azure CLI

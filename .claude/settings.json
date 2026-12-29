@@ -45,7 +45,12 @@
       "Bash(az appconfig kv set *)",
       "Bash(az appconfig kv delete *)",
       "Bash(az webapp config *)",
+      "Bash(*M4D_CRAWL_WRITE_INDEX=*)",
+      "PowerShell(*M4D_CRAWL_WRITE_INDEX*)",
       "Bash(dotnet test *Indexer*)",
+      "Bash(dotnet test *CrawlAndStore*)",
+      "Bash(dotnet test *LoadAndStore*)",
+      "Bash(dotnet test *SinglePage*)",
       "Bash(dotnet test SelfCrawler)",
       "Bash(dotnet test SelfCrawler/SelfCrawler.csproj)"
     ]

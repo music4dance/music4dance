@@ -14,7 +14,8 @@ Web app matching music to competitive/social ballroom dance styles based on mete
     test run or a CI check, and don't let them hold up other work. When the work is on SelfCrawler
     itself, or on what it checks, do run the `ErrorChecker` or `LinkChecker` test that covers it,
     by name with `--filter`. Run the `Indexer` tests, or the whole project unfiltered, only when
-    explicitly asked: they write to the live `pages` search index. (The weekly Page index workflow,
+    explicitly asked. The `Indexer` tests that write to the live `pages` search index fail unless
+    `M4D_CRAWL_WRITE_INDEX=true`; never set it yourself. (The weekly Page index workflow,
     `.github/workflows/page-index.yaml`, runs the indexer against production on its own; nothing
     else should run them automatically. The Error check workflow,
     `.github/workflows/error-check.yaml`, runs the error checker against `m4d-test` or production,

@@ -117,6 +117,7 @@ checker's test-site runs read one of them, `M4D_CRAWL_HEADLESS`.
 | `M4D_CRAWL_HEADLESS` | `false` | `true` runs Chrome without a window |
 | `M4D_CRAWL_OUTPUT` | `C:\Temp\SearchIndex.json` | Where the JSON is saved and `LoadAndStore` reads it from |
 | `M4D_CRAWL_ALLOW_SHRINK` | `false` | `true` skips the 90% check, after removing pages on purpose |
+| `M4D_CRAWL_WRITE_INDEX` | `false` | `true` lets `CrawlAndStore`, `LoadAndStore` and `SinglePage` write to the index. Without it they fail before crawling, so running the whole project can't change site search |
 
 The crawler appends `m4d-indexer` to Chrome's user agent (and turns `HeadlessChrome` into
 `Chrome`), so its requests are easy to find in the request log and the BotFilter lists don't
@@ -223,6 +224,7 @@ alternatives considered:
   Two pages and deleted the two stale documents. The weekly Page index workflow (#448) then ran
   for the first time (77 pages, nothing to delete), and the page-index-automation plan was
   folded into this doc.
+- 2026-12-29: Index writes need `M4D_CRAWL_WRITE_INDEX=true` (#533).
 
 ## Related
 
