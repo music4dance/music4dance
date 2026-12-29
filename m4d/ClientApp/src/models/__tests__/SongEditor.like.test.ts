@@ -79,8 +79,8 @@ describe("SongEditor like votes", () => {
     expect(edits(editor).some((p) => p.startsWith("DanceRating"))).toBe(false);
   });
 
-  it("doesn't toggle off a matching vote, and flips an opposite one", () => {
-    const up = myVote("Tag+=Cha Cha:Dance\tDanceRating=CHA+1");
+  it("doesn't toggle off a matching vote, and flips one that came with the saved like", () => {
+    const up = myVote("Like=true\tTag+=Cha Cha:Dance\tDanceRating=CHA+1");
 
     const same = makeEditor(up);
     same.setLike(true, makeFilter(cha));
@@ -94,6 +94,45 @@ describe("SongEditor like votes", () => {
     opposite.setLike(null, makeFilter(cha));
     expect(opposite.song.danceVote("CHA")).toBe(true);
     expect(weight(opposite)).toBe(6);
+  });
+
+  it("leaves a saved vote alone when it didn't agree with the saved like", () => {
+    ["", "Like=true\t"].forEach((like) => {
+      const editor = makeEditor(myVote(`${like}Tag+=!Cha Cha:Dance\tDanceRating=CHA-1`));
+      editor.setLike(true, makeFilter(cha));
+      expect(editor.likeState).toBe(true);
+      expect(editor.song.danceVote("CHA")).toBe(false);
+      expect(weight(editor)).toBe(4);
+    });
+  });
+
+  it("confirms the like's vote with the chosen family, and then toggles it off", () => {
+    const editor = makeEditor();
+    const vote = new DanceRatingVote("CHA", VoteDirection.Up, ["American"]);
+    editor.setLike(true, makeFilter(cha));
+
+    editor.danceVote(vote);
+    expect([editor.song.danceVote("CHA"), weight(editor)]).toEqual([true, 6]);
+    expect(edits(editor)).toContain("Tag+:CHA=American:Style");
+
+    editor.danceVote(vote);
+    expect([editor.song.danceVote("CHA"), weight(editor)]).toEqual([undefined, 5]);
+  });
+
+  it("lets a direct vote reverse the like's vote and keeps it", () => {
+    const editor = makeEditor();
+    editor.setLike(true, makeFilter(cha));
+    editor.danceVote(new DanceRatingVote("CHA", VoteDirection.Down));
+    editor.setLike(true, makeFilter(cha));
+    expect([editor.song.danceVote("CHA"), weight(editor)]).toEqual([false, 4]);
+  });
+
+  it("votes from the like after a direct vote was cancelled", () => {
+    const editor = makeEditor();
+    editor.danceVote(new DanceRatingVote("CHA", VoteDirection.Down));
+    editor.danceVote(new DanceRatingVote("CHA", VoteDirection.Down));
+    editor.setLike(true, makeFilter(cha));
+    expect([editor.song.danceVote("CHA"), weight(editor)]).toEqual([true, 6]);
   });
 
   it("leaves a vote made directly in the same edit alone", () => {

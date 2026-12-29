@@ -125,7 +125,11 @@ is the one behind "Back to Search". The logic is in `SongEditor.setLike(value, f
   the vote has no family; `FamilyChoiceModal` isn't shown.
 - Until the edit is saved, changing the like again replaces the vote, and going back to "neither"
   restores the vote the user had before.
-- A dance vote the user makes directly in the same edit wins over the like.
+- A dance vote the user makes directly in the same edit wins over the like, unless they cancel it.
+- Voting directly in the same direction as the like's vote confirms it, with any families chosen,
+  instead of toggling it off. A second direct vote toggles it off as usual.
+- A saved vote follows the like only if it agreed with the saved like (favorite and up, or blocked
+  and down). Any other saved vote was made deliberately, so the like leaves it alone.
 - Removing a saved like leaves the saved dance vote in place.
 - Nothing happens if the song has no rating for the dance.
 

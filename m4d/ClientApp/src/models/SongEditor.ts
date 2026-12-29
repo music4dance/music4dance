@@ -21,8 +21,8 @@ export class SongEditor {
   // These are initializers to mollify linting, shouldn't be necessary
   public initialSong: Song = new Song();
   private initialHistory: SongHistory = new SongHistory();
-  // Unsaved properties for the dance vote that followed from the like state (see setLike)
-  private likeVoteProperties: SongProperty[] = [];
+  // The unsaved dance vote that followed from the like state (see setLike)
+  private likeVote?: { vote: DanceRatingVote; properties: SongProperty[] };
   // Dances the user has voted on directly since the last save
   private directVotes: string[] = [];
 
@@ -49,7 +49,7 @@ export class SongEditor {
       properties: [...history.properties],
     });
     this.initialCount = history.properties.length;
-    this.likeVoteProperties = [];
+    this.likeVote = undefined;
     this.directVotes = [];
   }
 
@@ -149,7 +149,7 @@ export class SongEditor {
 
   public revert(): void {
     this.properties = [...this.initialHistory.properties];
-    this.likeVoteProperties = [];
+    this.likeVote = undefined;
     this.directVotes = [];
     this.modified = false;
     this.admin = false;
@@ -171,7 +171,8 @@ export class SongEditor {
    * Set whether the song is in the user's favorites (true), blocked list (false) or neither.
    * When the filter that led to the song is for a single dance, the like also counts as a vote on
    * that dance: up for a favorite, down for a block. Changing the like again before saving replaces
-   * that vote, and a vote that the user made directly is left alone.
+   * that vote. A vote that the user made directly is left alone, whether it is part of this edit or
+   * was saved without a matching like.
    */
   public setLike(value?: boolean | null, filter?: SongFilter): void {
     let like = "null";
@@ -205,35 +206,60 @@ export class SongEditor {
     }
 
     // Take back the vote from an earlier unsaved like, so that we start from the user's own vote
-    this.properties = this.properties.filter((p) => !this.likeVoteProperties.includes(p));
-    this.likeVoteProperties = [];
+    this.takeBackLikeVote();
 
     const song = this.song;
-    if (
-      typeof like !== "boolean" ||
-      !song.findDanceRatingById(danceId) ||
-      song.danceVote(danceId) === like
-    ) {
+    if (typeof like !== "boolean" || !song.findDanceRatingById(danceId)) {
+      return;
+    }
+
+    // A saved vote only follows the like if it agreed with the saved like: otherwise it was deliberate
+    const vote = song.danceVote(danceId);
+    const savedLike = this.initialSong.getUserModified(this.user)?.like;
+    if (vote === like || (vote !== undefined && vote !== savedLike)) {
       return;
     }
 
     // Don't interrupt with a choice of families: only tag one if there is no doubt about it
     const families = safeDanceDatabase().getStyleFamilies(danceId);
     const family = families.length === 1 ? families[0] : filter?.familyTag;
-    const start = this.properties.length;
-    this.applyVote(
-      new DanceRatingVote(
-        danceId,
-        like ? VoteDirection.Up : VoteDirection.Down,
-        family ? [family] : undefined,
-      ),
+    const likeVote = new DanceRatingVote(
+      danceId,
+      like ? VoteDirection.Up : VoteDirection.Down,
+      family ? [family] : undefined,
     );
-    this.likeVoteProperties = this.properties.slice(start);
+    const start = this.properties.length;
+    this.applyVote(likeVote);
+    this.likeVote = { vote: likeVote, properties: this.properties.slice(start) };
   }
 
+  private takeBackLikeVote(): void {
+    const properties = this.likeVote?.properties ?? [];
+    this.properties = this.properties.filter((p) => !properties.includes(p));
+    this.likeVote = undefined;
+  }
+
+  /**
+   * Vote on a dance directly. Repeating a direct vote cancels it, but repeating the vote that came
+   * from a like confirms it, so that it picks up any families that the user chose.
+   */
   public danceVote(vote: DanceRatingVote): void {
-    this.directVotes.push(vote.danceId);
+    const { danceId, direction } = vote;
+    if (this.likeVote?.vote.danceId === danceId) {
+      if (this.likeVote.vote.direction === direction) {
+        this.takeBackLikeVote();
+      }
+      this.likeVote = undefined;
+    }
     this.applyVote(vote);
+
+    // A vote that was made and then cancelled in the same edit doesn't count as a choice
+    const cancelled =
+      this.song.danceVote(danceId) === undefined &&
+      this.initialSong.danceVote(danceId) === undefined;
+    this.directVotes = this.directVotes
+      .filter((id) => id !== danceId)
+      .concat(cancelled ? [] : [danceId]);
   }
 
   private applyVote(vote: DanceRatingVote): void {

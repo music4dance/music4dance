@@ -19,7 +19,7 @@ vi.mock("bootstrap-vue-next", () => ({
   useModal: () => ({ create: vi.fn(), hide: vi.fn() }),
 }));
 
-const likeWithFilter = async (dances?: string): Promise<Song> => {
+const likeWithFilter = async (dances?: string, chooseFamily?: string): Promise<Song> => {
   const filter = new SongFilter();
   filter.dances = dances;
   const wrapper = shallowMount(SongCore, {
@@ -46,6 +46,12 @@ const likeWithFilter = async (dances?: string): Promise<Song> => {
   const button = wrapper.findComponent({ name: "SongLikeButton" });
   button.vm.$emit("click-like", "song-1");
   await wrapper.vm.$nextTick();
+  if (chooseFamily) {
+    wrapper
+      .findComponent({ name: "DanceChooser" })
+      .vm.$emit("choose-dance", "CHA", false, chooseFamily);
+    await wrapper.vm.$nextTick();
+  }
   const song = button.props("song") as Song;
   wrapper.unmount();
   return song;
@@ -56,6 +62,14 @@ describe("SongCore like votes", () => {
     const song = await likeWithFilter("CHA");
     expect(song.getUserModified("me")?.like).toBe(true);
     expect(song.danceVote("CHA")).toBe(true);
+  });
+
+  it("keeps the vote when the user then picks a style of the same dance", async () => {
+    const song = await likeWithFilter("CHA", "International");
+    expect(song.danceVote("CHA")).toBe(true);
+    expect(song.findDanceRatingById("CHA")?.tags.map((t) => t.key)).toContain(
+      "International:Style",
+    );
   });
 
   it("only likes the song otherwise", async () => {
