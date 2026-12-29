@@ -123,7 +123,9 @@ The first time `modified` becomes true, a "Don't Forget!" bootstrap-vue-next toa
   value the song's history has set. `FieldEditor` shows those that differ from the current value as
   links under the input, and clicking one sets the field. They matter most after a merge, when the
   history holds each source song's values.
-- **Like button** (`<SongLikeButton>`) — toggling calls `editor.toggleLike()`, which appends a `Like` property.
+- **Like button** (`<SongLikeButton>`) — toggling calls `editor.toggleLike(filter)`, which appends a
+  `Like` property. When the page's filter is for a single dance, it also votes on that dance; see
+  [Votes from the like button](dance-family-voting.md#votes-from-the-like-button).
 - **Action buttons** (right column, visible when `editing || context.canTag`):
   - Environment links (admin only): Production / Test / Local shortcuts.
   - **Delete** (admin only, not editing) — links to `/song/delete?id=`.

@@ -114,6 +114,23 @@ if (hasSingleStyle) {
 }
 ```
 
+### Votes from the Like Button
+
+When the current `SongFilter` is for a single dance, adding a song to favorites also votes the dance
+up, and blocking the song votes it down. This applies to `LikeModal` (opened from `SongTable`: search
+results and a dance page's top 10) and to the like button on the song details page, where the filter
+is the one behind "Back to Search". The logic is in `SongEditor.setLike(value, filter)`:
+
+- A family tag is added only for a single-family dance or when the filter names a family. Otherwise
+  the vote has no family; `FamilyChoiceModal` isn't shown.
+- Until the edit is saved, changing the like again replaces the vote, and going back to "neither"
+  restores the vote the user had before.
+- A dance vote the user makes directly in the same edit wins over the like.
+- Removing a saved like leaves the saved dance vote in place.
+- Nothing happens if the song has no rating for the dance.
+
+As with a direct down vote, `SongTable` drops the row if the song loses its last vote for the dance.
+
 ### Vote Processing Flow
 
 **User clicks vote button:**

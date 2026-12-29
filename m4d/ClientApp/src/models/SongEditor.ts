@@ -2,6 +2,7 @@ import { DanceRatingDelta, DanceRatingVote, VoteDirection } from "./DanceRatingD
 import { serializeArtists } from "./ArtistNames";
 import type { AxiosInstance } from "axios";
 import { Song } from "./Song";
+import type { SongFilter } from "./SongFilter";
 import { SongHistory } from "./SongHistory";
 import { PropertyType, type PropertyValue, SongProperty } from "./SongProperty";
 import { TrackModel } from "./TrackModel";
@@ -20,6 +21,10 @@ export class SongEditor {
   // These are initializers to mollify linting, shouldn't be necessary
   public initialSong: Song = new Song();
   private initialHistory: SongHistory = new SongHistory();
+  // Unsaved properties for the dance vote that followed from the like state (see setLike)
+  private likeVoteProperties: SongProperty[] = [];
+  // Dances the user has voted on directly since the last save
+  private directVotes: string[] = [];
 
   public constructor(axios?: AxiosInstance, user?: string, history?: SongHistory) {
     history = history ? history : new SongHistory();
@@ -44,6 +49,8 @@ export class SongEditor {
       properties: [...history.properties],
     });
     this.initialCount = history.properties.length;
+    this.likeVoteProperties = [];
+    this.directVotes = [];
   }
 
   public get history(): SongHistory {
@@ -142,6 +149,8 @@ export class SongEditor {
 
   public revert(): void {
     this.properties = [...this.initialHistory.properties];
+    this.likeVoteProperties = [];
+    this.directVotes = [];
     this.modified = false;
     this.admin = false;
   }
@@ -151,13 +160,20 @@ export class SongEditor {
     return modifiedRecord ? modifiedRecord.like : undefined;
   }
 
-  public toggleLike(): void {
-    const modifiedRecord = this.song.getUserModified(this.user);
-    const like = this.rotateLike(modifiedRecord ? modifiedRecord.like : undefined);
-    this.addProperty(PropertyType.likeTag, like);
+  /**
+   * Rotate through favorite -> blocked -> neither. See setLike for the filter parameter.
+   */
+  public toggleLike(filter?: SongFilter): void {
+    this.setLike(this.rotateLike(this.likeState), filter);
   }
 
-  public setLike(value?: boolean | null): void {
+  /**
+   * Set whether the song is in the user's favorites (true), blocked list (false) or neither.
+   * When the filter that led to the song is for a single dance, the like also counts as a vote on
+   * that dance: up for a favorite, down for a block. Changing the like again before saving replaces
+   * that vote, and a vote that the user made directly is left alone.
+   */
+  public setLike(value?: boolean | null, filter?: SongFilter): void {
     let like = "null";
     switch (value) {
       case true:
@@ -168,20 +184,59 @@ export class SongEditor {
         break;
     }
     this.addProperty(PropertyType.likeTag, like);
+    this.voteFromLike(value, filter);
   }
 
-  private rotateLike(like?: boolean): string {
+  private rotateLike(like?: boolean): boolean | undefined {
     switch (like) {
       case true:
-        return "false";
+        return false;
       case false:
-        return "null";
+        return undefined;
       default:
-        return "true";
+        return true;
     }
   }
 
+  private voteFromLike(like?: boolean | null, filter?: SongFilter): void {
+    const danceId = filter?.singleDance ? filter.danceQuery.danceList[0] : undefined;
+    if (!danceId || this.directVotes.includes(danceId)) {
+      return;
+    }
+
+    // Take back the vote from an earlier unsaved like, so that we start from the user's own vote
+    this.properties = this.properties.filter((p) => !this.likeVoteProperties.includes(p));
+    this.likeVoteProperties = [];
+
+    const song = this.song;
+    if (
+      typeof like !== "boolean" ||
+      !song.findDanceRatingById(danceId) ||
+      song.danceVote(danceId) === like
+    ) {
+      return;
+    }
+
+    // Don't interrupt with a choice of families: only tag one if there is no doubt about it
+    const families = safeDanceDatabase().getStyleFamilies(danceId);
+    const family = families.length === 1 ? families[0] : filter?.familyTag;
+    const start = this.properties.length;
+    this.applyVote(
+      new DanceRatingVote(
+        danceId,
+        like ? VoteDirection.Up : VoteDirection.Down,
+        family ? [family] : undefined,
+      ),
+    );
+    this.likeVoteProperties = this.properties.slice(start);
+  }
+
   public danceVote(vote: DanceRatingVote): void {
+    this.directVotes.push(vote.danceId);
+    this.applyVote(vote);
+  }
+
+  private applyVote(vote: DanceRatingVote): void {
     switch (vote.direction) {
       case VoteDirection.Up:
         this.upVote(vote.danceId, vote.familyTags);

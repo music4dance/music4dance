@@ -7,6 +7,7 @@ import { SongChange } from "@/models/SongChange";
 import { SongEditor } from "@/models/SongEditor";
 import { SongFilter } from "@/models/SongFilter";
 import { SongHistory } from "@/models/SongHistory";
+import type { SongProperty } from "@/models/SongProperty";
 import { SongSort, SortOrder } from "@/models/SongSort";
 import { Tag, TagContext } from "@/models/Tag";
 import { TaggableObject } from "@/models/TaggableObject";
@@ -436,12 +437,28 @@ const onDanceVote = (editor: SongEditor, vote: DanceRatingVote): void => {
   const idx = histories.value.findIndex((h) => h.id === editor.songId);
   const local = buildEditor(histories.value[idx] as SongHistory);
   local.danceVote(vote);
-  const history = local.editHistory;
-  const remove =
-    !local.song.findDanceRatingById(vote.danceId) &&
-    filter.value.singleDance &&
-    filter.value.danceQuery.danceList[0] == vote.danceId;
-  onEditSong(history, remove);
+  onEditSong(local.editHistory, lostFilterDance(local));
+};
+
+// In a list for a single dance, a song that has just lost its last vote for that dance doesn't belong
+const lostFilterDance = (editor: SongEditor): boolean => {
+  const danceId = singleDance.value;
+  return !!danceId && !editor.song.findDanceRatingById(danceId);
+};
+
+const onLikeSong = (history: SongHistory): void => {
+  const current = histories.value.find((h) => h.id === history.id);
+  if (!current) {
+    console.error("Couldn't find song for history", history);
+    return;
+  }
+  const updated = buildEditor(
+    new SongHistory({
+      id: history.id,
+      properties: [...current.properties, ...history.properties] as SongProperty[],
+    }),
+  );
+  onEditSong(history, lostFilterDance(updated));
 };
 
 const onAddDance = (danceId?: string, persist?: boolean, styleTag?: string): void => {
@@ -819,7 +836,8 @@ const onEditSong = (history: SongHistory, remove: boolean = false): void => {
     <LikeModal
       v-model="likeModalVisible"
       :editor="currentSong as SongEditor"
-      @edit-song="onEditSong"
+      :filter="filter"
+      @edit-song="onLikeSong"
     />
     <PlayModal v-model="playModalVisible" :song="currentSong.song as Song" />
     <DanceChooser
