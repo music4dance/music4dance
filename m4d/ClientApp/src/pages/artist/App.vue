@@ -34,9 +34,11 @@ const danceIds = [
 ];
 
 const invalidDanceIds: string[] = danceIds.filter((id) => !danceDB.dances.some((d) => d.id === id));
-console.warn(
-  `Invalid dance IDs found in artist model ${model.artist}: ${invalidDanceIds.join(", ")}`,
-);
+if (invalidDanceIds.length > 0) {
+  console.warn(
+    `Invalid dance IDs found in artist model ${model.artist}: ${invalidDanceIds.join(", ")}`,
+  );
+}
 const dances = danceIds
   .filter((id) => !invalidDanceIds.includes(id))
   .map((id) => danceDB.dances.find((d) => d.id === id)!);

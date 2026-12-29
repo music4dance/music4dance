@@ -74,7 +74,8 @@ class, so it's run with `dotnet test`).
    `SiteMapInfo.LoadCategories` (the dance style pages, Country, Wedding, the Holiday, Halloween
    and Broadway custom searches, Home, About, FAQ, Credits, Reading List and the other info
    pages) plus one "Info" link per dance from `SiteMap.cshtml`. Adding `Crawl = true` to a
-   site-map entry is how a page gets into search.
+   site-map entry is how a page gets into search. `Check = true` only has the error checker load
+   it.
 2. **Rendering.** The pages are Vue apps rendered in the browser, so the crawler drives a real
    Chrome through Selenium (in a window by default, headless with `M4D_CRAWL_HEADLESS=true`;
    `--ignore-certificate-errors`, 2-minute timeouts) rather than fetching HTML. Chrome starts

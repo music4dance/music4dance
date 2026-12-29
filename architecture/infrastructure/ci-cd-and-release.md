@@ -157,10 +157,22 @@ the checks work is in [search/page-search](../search/page-search.md); running it
 
 Runs `ErrorChecker.CheckDeployedSiteForErrors` headless against the site chosen when it's
 started: `test` (`https://m4d-test.azurewebsites.net`, the default) or `production`
-(`https://msc4dnc.azurewebsites.net`, since Cloudflare's Bot Fight Mode blocks `www`). It loads the site map and each content page linked from it, and fails if Chrome's console logs
-anything not in the checker's known-messages list. It reads the log two seconds after each page
-loads, so a slower failure is reported against the next page, or missed on the last one. The failed pages and their messages are in the test
-step's log. It needs no Azure access or secrets.
+(`https://msc4dnc.azurewebsites.net`, since Cloudflare's Bot Fight Mode blocks `www`). It fails if
+Chrome's console logs anything not in the checker's known-messages list, or if a page's
+`#body-content` is empty. It loads:
+
+- the site map, and the pages on it marked `Crawl` (content, also in site search) or `Check`
+  (tools, forms and lists that stay out of site search) in `SiteMapInfo.LoadCategories`, plus every
+  dance page. Saved Searches and Profile have neither: the checker isn't signed in, so it would
+  only see the login page.
+- one song, artist and album page, found by following links from the song list, so no id is
+  hard-coded. The song page has to name the song, and the other two have to list songs.
+
+To check a new page, add it to the site map with one of the two flags.
+
+It reads the log two seconds after each page loads, so a slower failure is reported against the
+next page, or missed on the last one. The failed pages and their messages are in the test step's
+log. It needs no Azure access or secrets.
 
 - **Ad scripts can't fail it.** A console message from an ad or old-browser notice host
   (`SelfCrawler/ThirdPartyLogs.cs`) is written to the log as ignored. Every other host counts,

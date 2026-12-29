@@ -56,6 +56,12 @@ public class Crawler<T> : IDisposable
     private readonly string _root;
     private const string _altRoot = "https://www.music4dance.net";
 
+    /// <summary>Site-map links to content pages, the ones that belong in site search.</summary>
+    public const string ContentLinks = "a.m4d-content";
+
+    /// <summary>Content pages plus the tools, forms and lists that are only checked for errors.</summary>
+    public const string CheckedLinks = "a.m4d-content, a.m4d-check";
+
     private readonly ChromeDriver _driver;
 
     public Crawler() : this(CrawlerSettings.DefaultRoot)
@@ -111,11 +117,11 @@ public class Crawler<T> : IDisposable
     }
 
     public List<T> CrawlPages(Func<string, string, IWebDriver, T> crawl,
-        Action<IWebDriver>? siteMapLoaded = null)
+        Action<IWebDriver>? siteMapLoaded = null, string links = ContentLinks)
     {
         _driver.Navigate().GoToUrl($"{_root}/home/sitemap");
 
-        var elements = _driver.FindElements(By.CssSelector("a.m4d-content"));
+        var elements = _driver.FindElements(By.CssSelector(links));
         Assert.IsNotNull(elements);
         siteMapLoaded?.Invoke(_driver);
 
@@ -162,7 +168,8 @@ public class Crawler<T> : IDisposable
             url.StartsWith(_altRoot, StringComparison.OrdinalIgnoreCase);
     }
 
-    private string RemoveRoot(string url)
+    /// <summary>The path of a URL on this site, whichever of its host names the link used.</summary>
+    public string RemoveRoot(string url)
     {
         if (url.StartsWith(_root, StringComparison.OrdinalIgnoreCase))
         {

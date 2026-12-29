@@ -37,7 +37,8 @@ deploys it to `m4d-test`, checks it, and after your approval deploys the same pa
 1. Actions → **Release** → **Run workflow**, from `main`, or `gh workflow run release.yaml`.
 2. Server tests, client tests, Playwright and the package build run side by side (about 15
    minutes, mostly Playwright). Then **Test site / Deploy to test** deploys and smoke-tests the
-   package, and **Test site error check** loads every page on the site map.
+   package, and **Test site error check** loads the site map's pages and a sample song,
+   artist and album page.
 3. The run then waits at **Production / Deploy to production**, and GitHub notifies the
    reviewer. Look at `m4d-test` if you want, then **Review deployments** → `production` →
    **Approve and deploy** (or `gh run view <run-id>` to find it). Rejecting ends the release

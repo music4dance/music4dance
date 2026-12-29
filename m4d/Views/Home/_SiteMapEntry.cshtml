@@ -4,7 +4,9 @@
 @{
     var entry = Model.Item1;
 var type = Model.Item2;
-var crawl = entry.Crawl ? "class=m4d-content" : "";
+// SelfCrawler picks its pages by these classes: m4d-content for the page indexer, both for the
+// error checker
+var crawl = entry.Crawl ? "class=m4d-content" : entry.Check ? "class=m4d-check" : "";
 
 if (string.IsNullOrWhiteSpace(entry.FullPath))
 {
