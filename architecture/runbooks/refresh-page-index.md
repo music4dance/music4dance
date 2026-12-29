@@ -2,7 +2,7 @@
 
 **Type:** Runbook
 **Status:** Current
-**Last verified:** 2026-11-28
+**Last verified:** 2026-12-29
 **Code:** `.github/workflows/page-index.yaml`, `SelfCrawler/Indexer.cs`, `m4dModels/PageIndexSync.cs`
 
 Re-crawls the site's content pages and replaces the `pages` index on `m4d.search.windows.net`,
@@ -60,14 +60,17 @@ Crawl locally only when the workflow can't run, or to test a change to the crawl
 
    Optionally set `$env:M4D_CRAWL_HEADLESS = "true"` to run without a Chrome window, and
    `$env:M4D_CRAWL_OUTPUT` to save the JSON somewhere other than `C:\Temp\SearchIndex.json`.
-2. Run just the indexing test:
+2. Run just the indexing test. It writes to the live index, so it needs the opt-in variable;
+   without it, the test fails before crawling:
 
    ```powershell
+   $env:M4D_CRAWL_WRITE_INDEX = "true"
    dotnet test SelfCrawler/SelfCrawler.csproj --filter "FullyQualifiedName~Indexer.CrawlAndStore" --logger "console;verbosity=detailed"
    ```
 
    (The `Server: Test SelfCrawler` task runs every SelfCrawler test and crawls the site three
-   times.) A full crawl takes two to three minutes.
+   times.) A full crawl takes two to three minutes. Clear the variable afterwards
+   (`Remove-Item Env:M4D_CRAWL_WRITE_INDEX`), so a later run in the same window can't write.
 3. If the test **fails**, read its message. Problems with the crawl itself (too few pages, an
    empty page, an error or challenge page, a page with no `#body-content`) mean nothing was
    written to the index, and the crawl was saved as `SearchIndex.rejected.json` beside the
@@ -79,7 +82,7 @@ Crawl locally only when the workflow can't run, or to test a change to the crawl
 
 To check a crawl without touching the index, run `Indexer.Crawl` instead: it runs the checks
 that don't need the index and saves the JSON (or the rejected JSON), and needs no Azure access. To upload one page only, change the URL in
-`Indexer.SinglePage` and run that test.
+`Indexer.SinglePage` and run that test (with `M4D_CRAWL_WRITE_INDEX` set).
 
 ## Verification
 
@@ -91,7 +94,7 @@ that don't need the index and saves the JSON (or the rejected JSON), and needs n
 
 Every workflow run keeps its crawl as the `page-index` artifact for 90 days, so the usual way
 back is to download `SearchIndex.json` from the last good run. A local crawl that passes the
-checks overwrites the local JSON file, so copy it first if you want it. To restore a saved crawl, point `M4D_CRAWL_OUTPUT` at it and run `Indexer.LoadAndStore`
+checks overwrites the local JSON file, so copy it first if you want it. To restore a saved crawl, point `M4D_CRAWL_OUTPUT` at it, set `M4D_CRAWL_WRITE_INDEX` to `true` and run `Indexer.LoadAndStore`
 (which doesn't start Chrome). That runs the same checks and makes the index match the file
 exactly, deleting pages that aren't in it.
 

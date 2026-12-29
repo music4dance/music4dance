@@ -28,6 +28,7 @@ public class SiteMapInfoTests
                             new() { Title = "Saved Searches", Reference = "searches/index" },
                         ],
                     },
+                    new() { Title = "Artists", Reference = "song/artists", Check = true },
                     new()
                     {
                         Title = "Ballroom", Reference = "dances/ballroom-competition-categories",
@@ -65,6 +66,7 @@ public class SiteMapInfoTests
             new[]
             {
                 "https://www.music4dance.net/song",
+                "https://www.music4dance.net/song/artists",
                 "https://www.music4dance.net/dances/ballroom-competition-categories",
                 "https://www.music4dance.net/dances/international-standard",
                 "https://www.music4dance.net/customsearch?name=holiday",

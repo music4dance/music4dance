@@ -74,7 +74,8 @@ class, so it's run with `dotnet test`).
    `SiteMapInfo.LoadCategories` (the dance style pages, Country, Wedding, the Holiday, Halloween
    and Broadway custom searches, Home, About, FAQ, Credits, Reading List and the other info
    pages) plus one "Info" link per dance from `SiteMap.cshtml`. Adding `Crawl = true` to a
-   site-map entry is how a page gets into search.
+   site-map entry is how a page gets into search. `Check = true` only has the error checker load
+   it.
 2. **Rendering.** The pages are Vue apps rendered in the browser, so the crawler drives a real
    Chrome through Selenium (in a window by default, headless with `M4D_CRAWL_HEADLESS=true`;
    `--ignore-certificate-errors`, 2-minute timeouts) rather than fetching HTML. Chrome starts
@@ -116,6 +117,7 @@ checker's test-site runs read one of them, `M4D_CRAWL_HEADLESS`.
 | `M4D_CRAWL_HEADLESS` | `false` | `true` runs Chrome without a window |
 | `M4D_CRAWL_OUTPUT` | `C:\Temp\SearchIndex.json` | Where the JSON is saved and `LoadAndStore` reads it from |
 | `M4D_CRAWL_ALLOW_SHRINK` | `false` | `true` skips the 90% check, after removing pages on purpose |
+| `M4D_CRAWL_WRITE_INDEX` | `false` | `true` lets `CrawlAndStore`, `LoadAndStore` and `SinglePage` write to the index. Without it they fail before crawling, so running the whole project can't change site search |
 
 The crawler appends `m4d-indexer` to Chrome's user agent (and turns `HeadlessChrome` into
 `Chrome`), so its requests are easy to find in the request log and the BotFilter lists don't
@@ -222,6 +224,7 @@ alternatives considered:
   Two pages and deleted the two stale documents. The weekly Page index workflow (#448) then ran
   for the first time (77 pages, nothing to delete), and the page-index-automation plan was
   folded into this doc.
+- 2026-12-29: Index writes need `M4D_CRAWL_WRITE_INDEX=true` (#533).
 
 ## Related
 

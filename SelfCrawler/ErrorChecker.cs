@@ -11,6 +11,17 @@ public class ErrorChecker : PageChecker, IDisposable
     // Time for requests a page starts after loading to finish and log any failure
     private static readonly TimeSpan SettleTime = TimeSpan.FromSeconds(2);
 
+    // How long a page has to show some content, on top of SettleTime
+    private static readonly TimeSpan ContentTimeout = TimeSpan.FromSeconds(10);
+
+    // The list the sample song comes from, and how many of its songs to try
+    private const string SampleList = "/song";
+    private const int MaxSampleSongs = 5;
+
+    private const string SongLinks = "#body-content a[href*='/song/details/']";
+    private const string ArtistLinks = "#body-content h1 a[href*='/song/artist?name=']";
+    private const string AlbumLinks = "#body-content a[href*='/song/album?title=']";
+
     private readonly string[] _knownLogs =
     [
         @"Ads paused",
@@ -28,6 +39,9 @@ public class ErrorChecker : PageChecker, IDisposable
         // Injected by the Visual Studio / C# Dev Kit dev tooling (Browser Link / hot reload),
         // never served in production; it trips Chrome's "unload is not allowed" policy.
         @"/_vs/browserLink",
+        // Google's reCAPTCHA frames on the register page, when Chrome blocks third-party cookies.
+        // Only this message: any other reCAPTCHA error still fails the check.
+        @"requestStorageAccess: Permission denied",
     ];
 
     [TestMethod]
@@ -69,8 +83,108 @@ public class ErrorChecker : PageChecker, IDisposable
     protected override bool CrawlPage(string relativePath, string root, IWebDriver driver)
     {
         NavigateTo(relativePath, root, driver);
-        return CheckLogs(relativePath, driver);
+        // Both, so a page that fails one still reports the other
+        return CheckLogs(relativePath, driver) & CheckContent(relativePath, driver);
     }
+
+    protected override string SiteMapLinks => Crawler<bool>.CheckedLinks;
+
+    protected override bool CheckOtherPages(Crawler<bool> crawler) =>
+        crawler.SinglePage(CheckSamplePages, SampleList);
+
+    /// <summary>
+    /// Checks one song, artist and album page. The site map doesn't list any, so this follows the
+    /// links a visitor would: a song from the song list, then its artist and album. Nothing is
+    /// hard-coded, because any one song can be merged or deleted.
+    /// </summary>
+    private bool CheckSamplePages(string listPath, string root, IWebDriver driver)
+    {
+        var passed = CrawlPage(listPath, root, driver);
+
+        var songs = FindLinks(SongLinks, driver)
+            .DistinctBy(l => l.Path).Take(MaxSampleSongs).ToList();
+        foreach (var song in songs)
+        {
+            passed &= CrawlPage(song.Path, root, driver);
+            // When search is down the song page is a 200 with no song on it
+            passed &= Expect(
+                Text("#body-content h1", driver).Contains(song.Text, StringComparison.Ordinal),
+                song.Path, $"the heading doesn't name the song '{song.Text}'");
+
+            var artist = FindLinks(ArtistLinks, driver).FirstOrDefault();
+            var album = FindLinks(AlbumLinks, driver).FirstOrDefault();
+            if (artist == null || album == null)
+            {
+                continue;
+            }
+
+            return passed & CheckSongListPage(artist.Path, root, driver)
+                & CheckSongListPage(album.Path, root, driver);
+        }
+
+        return Expect(false, listPath,
+            $"none of the first {songs.Count} songs links to both an artist and an album");
+    }
+
+    // An artist or album page that rendered lists at least the song that linked to it
+    private bool CheckSongListPage(string relativePath, string root, IWebDriver driver)
+    {
+        return CrawlPage(relativePath, root, driver)
+            & Expect(FindLinks(SongLinks, driver).Count > 0, relativePath, "no songs on the page");
+    }
+
+    /// <summary>
+    /// Fails a page with nothing in its #body-content: the Vue app didn't mount, which can happen
+    /// without anything in the console.
+    /// </summary>
+    private bool CheckContent(string relativePath, IWebDriver driver)
+    {
+        var deadline = DateTime.UtcNow + ContentTimeout;
+        while (Text("#body-content", driver).Length == 0)
+        {
+            if (DateTime.UtcNow > deadline)
+            {
+                return Expect(false, relativePath, "the page has no content");
+            }
+            Thread.Sleep(250);
+        }
+        return true;
+    }
+
+    private bool Expect(bool condition, string relativePath, string problem)
+    {
+        if (!condition)
+        {
+            TestContext?.WriteLine($"FAILED (CONTENT): {relativePath}: {problem}");
+        }
+        return condition;
+    }
+
+    private sealed record PageLink(string Path, string Text);
+
+    // These query with script because FindElement waits out the driver's two-minute implicit
+    // wait when nothing matches
+    private List<PageLink> FindLinks(string selector, IWebDriver driver)
+    {
+        var links = (IEnumerable<object>)((IJavaScriptExecutor)driver).ExecuteScript(
+            "return Array.from(document.querySelectorAll(arguments[0]))" +
+            ".filter(a => a.textContent.trim()).map(a => [a.href, a.textContent])", selector)!;
+        return
+        [
+            .. links.Cast<IEnumerable<object>>().Select(l => l.Cast<string>().ToArray())
+                .Select(l => new PageLink(Crawler!.RemoveRoot(l[0]), Normalize(l[1])))
+        ];
+    }
+
+    /// <summary>The text of the first match, or an empty string if there isn't one.</summary>
+    private static string Text(string selector, IWebDriver driver)
+    {
+        return Normalize((string)((IJavaScriptExecutor)driver).ExecuteScript(
+            "return document.querySelector(arguments[0])?.textContent ?? ''", selector)!);
+    }
+
+    private static string Normalize(string text) =>
+        string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
     protected override bool CheckSiteMap(IWebDriver driver) => CheckLogs("/home/sitemap", driver);
 

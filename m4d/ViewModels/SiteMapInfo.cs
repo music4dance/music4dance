@@ -12,7 +12,19 @@ public class SiteMapEntry
     public virtual string Reference { get; set; }
     public virtual string Description { get; set; }
     public virtual bool OneTime { get; set; }
+
+    /// <summary>
+    /// The page is content: the page indexer adds it to site search, and the error checker
+    /// loads it.
+    /// </summary>
     public virtual bool Crawl { get; set; }
+
+    /// <summary>
+    /// The error checker loads the page, but it stays out of site search: a tool, a form or a
+    /// list, not something to read. <see cref="Crawl"/> already implies this.
+    /// </summary>
+    public virtual bool Check { get; set; }
+
     public virtual IEnumerable<SiteMapEntry> Children { get; set; }
     public virtual string Date { get; set; }
 
@@ -232,19 +244,22 @@ public static class SiteMapInfo
                 [
                     new()
                     {
-                        Title = "Song Library", Reference = "song",
+                        Title = "Song Library", Reference = "song", Check = true,
                         Children =
                         [
                             new()
                             {
-                                Title = "Advanced Search", Reference = "song/advancedsearchform"
+                                Title = "Advanced Search", Reference = "song/advancedsearchform",
+                                Check = true,
                             },
-                            new() { Title = "Add Songs", Reference = "song/augment" },
-                            new() { Title = "New Music", Reference = "song/newmusic" },
+                            new() { Title = "Add Songs", Reference = "song/augment", Check = true },
+                            new() { Title = "New Music", Reference = "song/newmusic", Check = true },
                             new() { Title = "Saved Searches", Reference = "searches/index" }
                         ]
                     },
-                    new() { Title = "Dance Index", Reference = "dances" },
+                    new() { Title = "Artists", Reference = "song/artists", Check = true },
+                    new() { Title = "Tags", Reference = "tag", Check = true },
+                    new() { Title = "Dance Index", Reference = "dances", Check = true },
                     new()
                     {
                         Title = "Ballroom Competition Categories",
@@ -314,13 +329,13 @@ public static class SiteMapInfo
                 [
                     new()
                     {
-                        Title = "Dance Counter", Reference = "home/counter",
+                        Title = "Dance Counter", Reference = "home/counter", Check = true,
                         Description =
                             "Count out the tempo of a song and see a list of dance styles that can be danced at that tempo."
                     },
                     new()
                     {
-                        Title = "Dance Tempi", Reference = "home/tempi",
+                        Title = "Dance Tempi", Reference = "home/tempi", Check = true,
                         Description =
                             "A table of ballroom and social dances organized by tempo."
                     }
@@ -333,8 +348,8 @@ public static class SiteMapInfo
                 Entries =
                 [
                     new() { Title = "Profile", Reference = "identity/Account/Manage" },
-                    new() { Title = "Log In", Reference = "identity/account/login" },
-                    new() { Title = "Register", Reference = "identity/account/register" }
+                    new() { Title = "Log In", Reference = "identity/account/login", Check = true },
+                    new() { Title = "Register", Reference = "identity/account/register", Check = true }
                 ]
             }
         ];

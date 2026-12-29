@@ -26,7 +26,8 @@ Do the test index first. Index steps are on **Admin → Site & Data → Search I
 (`/Admin/SearchIndex`); the artists steps are on **Admin → Songs & Tags → Catalog Jobs**
 (`/Admin/CatalogJobs`, pick the index first).
 
-1. Deploy with `ArtistIndex` **off**. Nothing changes: the field isn't in the live index, and the
+1. Deploy with `ArtistIndex` **off** (it defaults to on, so set the flag off for the environment
+   first). Nothing changes: the field isn't in the live index, and the
    save hook is dormant until `artist-bot` exists.
 2. **Take an index backup** (**Backup & Restore → Back up the index**) — the rollback artifact.
 3. **Add missing fields** on the index's row. Read what it reports: it adds *every* missing field, not just `Artists`.
@@ -70,7 +71,9 @@ John Upegui and Steve Rice).
 
 ## Rollback
 
-Turn the flag off; artist pages revert to credit matching. Bad bot edits are corrected by re-running
+Turn the flag off; artist pages revert to credit matching. The site map still links
+`/song/artists`, which then returns 404, so the error check (and a release) fails until the flag is
+back on or the `SiteMapInfo` entry is removed. Bad bot edits are corrected by re-running
 with a fixed splitter — human and service lists are never touched. The unused field is harmless.
 
 ## Verification

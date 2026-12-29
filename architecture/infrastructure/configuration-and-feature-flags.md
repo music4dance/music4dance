@@ -2,7 +2,7 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-12-26
+**Last verified:** 2026-12-29
 **Code:** `m4d/Configuration/M4dApplicationExtensions.cs`, `m4d/Program.cs`,
 `m4d/Utilities/FeatureFlags.cs`, `m4d/appsettings.json`, `m4d/appsettings.Development.json`,
 `m4d.Sandbox/appsettings.json`, `m4d/Properties/launchSettings.json`
@@ -52,7 +52,7 @@ every flag the feature manager knows and its current value.
 | Flag | What it gates | Checked in | `appsettings.json` | `appsettings.Development.json` | Sandbox |
 | --- | --- | --- | --- | --- | --- |
 | `ActivityLogging` | Writing `ActivityLog` rows for Spotify exports, payments and profile changes (offer claims and revocations are logged whether it is on or not) | `SongController`, `PaymentController`, `SpotifyPlaylistController`, `Manage/Index.cshtml.cs` | (unset: off) | `true` | (unset) |
-| `ArtistIndex` | Artist page and artist suggestions; `artistIndex` in the client `menuContext` | `SongController`, `SuggestionController`, the Admin area's `SearchIndexController`, `_head.cshtml` | `false` | `true` | `true` |
+| `ArtistIndex` | Artist page and artist suggestions; `artistIndex` in the client `menuContext` | `SongController`, `SuggestionController`, the Admin area's `SearchIndexController`, `_head.cshtml` | `true` | `true` | `true` |
 | `Captcha` | reCAPTCHA on login (once escalated by failures or rate limiting), register and anonymous contribute/checkout | `Login.cshtml.cs`, `Register.cshtml.cs`, `PaymentController`, `Contribute.cshtml` | (unset: off) | `true` | `false` |
 | `CustomerReminder` | Premium-upgrade reminder for signed-in non-premium users (also suppresses Google ads on that page) | `_head.cshtml` | (unset: off) | `true` | (unset) |
 | `GoogleTagManager` | GTM container snippet | `_head.cshtml`, `_bs5-Layout.cshtml`, `_vue-Layout.cshtml` | (unset: off) | `false` | (unset) |
@@ -247,6 +247,8 @@ splitter analyses. These only affect opt-in analysis tests.
 - 2026-12-26: `UsageLogging` and `ClientSideUsageLogging` flags removed with the server-side
   usage path; `UsageTracking:Enabled` is the off switch. Their Production App Configuration
   entries can be deleted.
+- 2026-12-29: `ArtistIndex` on by default in `appsettings.json`, since the site map always lists
+  the artist index (#533).
 
 ## Related
 

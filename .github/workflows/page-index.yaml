@@ -77,6 +77,7 @@ jobs:
       - name: Update the index
         run: dotnet test SelfCrawler/SelfCrawler.csproj --no-build --filter "FullyQualifiedName=SelfCrawler.Indexer.LoadAndStore" --logger "console;verbosity=detailed" -- RunConfiguration.TreatNoTestsAsError=true
         env:
+          M4D_CRAWL_WRITE_INDEX: "true" # the indexer refuses to write without it
           M4D_CRAWL_OUTPUT: ${{ runner.temp }}/page-index/SearchIndex.json
 
       # The crawl that was indexed (SearchIndex.json), or the one the checks rejected

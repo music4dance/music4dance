@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { loadTestPage, testPageSnapshot } from "@/helpers/TestPageSnapshot";
 import { model } from "./model";
 import App from "../App.vue";
@@ -6,6 +6,18 @@ import App from "../App.vue";
 describe("Artist", () => {
   test("renders an artist page", () => {
     testPageSnapshot(App, model);
+  }, 50000);
+
+  test("logs no warning when every dance is known", () => {
+    // The post-deploy error check fails on anything a page writes to the console
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      loadTestPage(App, model);
+      const messages = warn.mock.calls.map((call) => String(call[0]));
+      expect(messages.filter((m) => m.includes("Invalid dance IDs"))).toEqual([]);
+    } finally {
+      warn.mockRestore();
+    }
   }, 50000);
 
   test("encodes the artist in its search links", () => {
