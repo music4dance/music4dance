@@ -186,7 +186,7 @@ const addProperty = (property: SongProperty): void => {
   safeEditor.value.addProperty(property.name, property.value);
 };
 const onClickLike = (): void => {
-  safeEditor.value.toggleLike();
+  safeEditor.value.toggleLike(filter.value);
 };
 
 const addDance = (danceId?: string, persist?: boolean, familyTag?: string): void => {

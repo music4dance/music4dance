@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { DanceRatingVote } from "@/models/DanceRatingDelta";
 import { SongEditor } from "@/models/SongEditor";
+import type { SongFilter } from "@/models/SongFilter";
 import { computed, ref } from "vue";
 import type { DanceRating } from "@/models/DanceRating";
 import type { SongHistory } from "@/models/SongHistory";
 
 const props = defineProps<{
   editor: SongEditor;
+  filter?: SongFilter; // When this is for a single dance, liking/blocking also votes on that dance
 }>();
 
 const emit = defineEmits<{
@@ -43,7 +45,7 @@ const setDanceVote = (vote: DanceRatingVote): void => {
 };
 
 const setLike = (value: boolean | null): void => {
-  instance.value?.setLike(value);
+  instance.value?.setLike(value, props.filter);
 };
 
 const resetModal = (): void => {
