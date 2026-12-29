@@ -11,11 +11,14 @@ Web app matching music to competitive/social ballroom dance styles based on mete
   - `m4d/` — web app (controllers, views, config)
   - `m4dModels/` — data models and EF context
   - `SelfCrawler/` — manual-only web crawling tests. Never run them as part of a routine local
-    test run or a CI check; run them only when explicitly asked. Some of them write to the live
-    `pages` search index. (The weekly Page index workflow, `.github/workflows/page-index.yaml`,
-    runs the indexer against production on its own; nothing else should run them automatically. The Error check workflow,
-    `.github/workflows/error-check.yaml`, runs the error checker against `m4d-test` or
-    production, when started by hand or by the Release workflow.)
+    test run or a CI check, and don't let them hold up other work. When the work is on SelfCrawler
+    itself, or on what it checks, do run the `ErrorChecker` or `LinkChecker` test that covers it,
+    by name with `--filter`. Run the `Indexer` tests, or the whole project unfiltered, only when
+    explicitly asked: they write to the live `pages` search index. (The weekly Page index workflow,
+    `.github/workflows/page-index.yaml`, runs the indexer against production on its own; nothing
+    else should run them automatically. The Error check workflow,
+    `.github/workflows/error-check.yaml`, runs the error checker against `m4d-test` or production,
+    when started by hand or by the Release workflow.)
 - **Frontend**: Vue 3 + TypeScript, Vite, Vitest, Bootstrap 5 + SCSS
 - **Package manager**: Yarn (not npm)
 

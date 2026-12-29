@@ -45,7 +45,9 @@
       "Bash(az appconfig kv set *)",
       "Bash(az appconfig kv delete *)",
       "Bash(az webapp config *)",
-      "Bash(dotnet test *SelfCrawler*)"
+      "Bash(dotnet test *Indexer*)",
+      "Bash(dotnet test SelfCrawler)",
+      "Bash(dotnet test SelfCrawler/SelfCrawler.csproj)"
     ]
   }
 }
