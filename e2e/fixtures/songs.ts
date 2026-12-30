@@ -20,3 +20,13 @@ export async function findSeededSong(page: Page, danceId: string): Promise<strin
 
   return match[1];
 }
+
+// Saves the edits on a song page and waits until the server has them. The button goes away only
+// once the save request has been answered (SongCore's saveChanges), so it's safe to reload after
+// this. "Undo My Changes" isn't a substitute: it can already be showing from an earlier save, and a
+// reload that beats the request loses the edit.
+export async function saveSongChanges(page: Page): Promise<void> {
+  const save = page.getByRole("button", { name: "Save Changes" });
+  await save.click();
+  await expect(save).toBeHidden();
+}

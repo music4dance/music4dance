@@ -59,9 +59,10 @@ internal class RoleLogger : ILogger<RoleManager<IdentityRole>>
 /// </summary>
 public static class SandboxServiceFactory
 {
-    public static async Task<bool> LoadDances()
+    public static Task<bool> LoadDances() => LoadDances(new LocalDanceStatsFileManager());
+
+    public static async Task<bool> LoadDances(LocalDanceStatsFileManager files)
     {
-        var files = new LocalDanceStatsFileManager();
         _ = DanceLibrary.Dances.Reset(
             DanceLibrary.Dances.Load(
                 await files.GetDances(), await files.GetGroups()));

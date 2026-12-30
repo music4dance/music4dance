@@ -1,7 +1,8 @@
-import { expect, type Page, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
 import { login } from "../fixtures/auth";
-import { findSeededSong } from "../fixtures/songs";
+import { findSeededSong, saveSongChanges } from "../fixtures/songs";
+import { expect, test } from "../fixtures/test";
 
 // As the plain "tester" account, likes a seeded song from its details page (SongLikeButton in
 // m4d/ClientApp/src/pages/song/components/SongCore.vue), checking after each reload that the
@@ -14,7 +15,7 @@ import { findSeededSong } from "../fixtures/songs";
 // the server used to anonymize to their user id. A saved like then read as no like at all after
 // a reload, so clicking again re-liked the song instead of moving it to the blocked list.
 async function saveChanges(page: Page) {
-  await page.getByRole("button", { name: "Save Changes" }).click();
+  await saveSongChanges(page);
   await expect(page.getByRole("button", { name: "Undo My Changes" })).toBeVisible();
 }
 

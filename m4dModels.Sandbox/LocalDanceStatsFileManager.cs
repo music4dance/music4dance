@@ -6,17 +6,20 @@ namespace m4dModels.Sandbox;
 /// host. Mirrors the production DanceStatsFileManager's "fall back to what's in source control"
 /// shape, just reading from embedded resources instead of the filesystem.
 /// </summary>
-public class LocalDanceStatsFileManager : IDanceStatsFileManager
+/// <param name="contentDirectory">
+/// Where to read the current dances.json and dancegroups.json from. The sandbox host passes the
+/// client's content folder, so its server and client agree on the dances. Tests leave it null and
+/// get the embedded copies, which don't change when the catalog does.
+/// </param>
+public class LocalDanceStatsFileManager(string contentDirectory = null) : IDanceStatsFileManager
 {
-    public Task<string> GetDances()
-    {
-        return SandboxServiceFactory.ReadResourceFile("test-dances.json");
-    }
+    public Task<string> GetDances() => Read("dances.json", "test-dances.json");
 
-    public Task<string> GetGroups()
-    {
-        return SandboxServiceFactory.ReadResourceFile("test-groups.json");
-    }
+    public Task<string> GetGroups() => Read("dancegroups.json", "test-groups.json");
+
+    private Task<string> Read(string contentFile, string resource) => contentDirectory == null
+        ? SandboxServiceFactory.ReadResourceFile(resource)
+        : File.ReadAllTextAsync(Path.Combine(contentDirectory, contentFile));
 
     public async Task<string> GetStats()
     {

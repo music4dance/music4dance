@@ -1,7 +1,8 @@
-import { expect, type Locator, type Page, test } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { login } from "../fixtures/auth";
 import { findSeededSong } from "../fixtures/songs";
+import { expect, test } from "../fixtures/test";
 
 // Adds and removes tags on a seeded song via TagListEditor.vue, verifying they round-trip through
 // the song's tag list. Uses fabricated tag names (via TagCategorySelector's add-a-new-tag

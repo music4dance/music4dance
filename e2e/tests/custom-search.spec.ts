@@ -1,4 +1,7 @@
-import { expect, type Page, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+
+import { submitAdvancedSearch } from "../fixtures/search";
+import { expect, test } from "../fixtures/test";
 
 // Builds a dance+tag filter through the real advanced-search UI (DanceSelector +
 // TagQuerySelector, both backed by DanceQueryItem/Tag.fromParts - see CLAUDE.md's "Filter / Tag
@@ -49,19 +52,7 @@ test("builds a dance+tag filter through the custom search UI", async ({ page }) 
   );
   await page.waitForTimeout(300);
 
-  // #sort is `required`, and its "Default: ..." option binds to a null value - HTML5 validation
-  // treats that as unselected, so the form silently refuses to submit until a real option is
-  // chosen.
-  await page.locator("#sort").selectOption({ label: "Dance Rating (Argentine Tango)" });
-
-  // The Submit click occasionally doesn't register as a real form submission (BForm's
-  // :validated re-render appears to occasionally swap the button out from under the click) -
-  // retry rather than fail the whole filter-construction test on that unrelated flake.
-  const submit = page.getByRole("button", { name: "Submit", exact: true });
-  await expect(async () => {
-    await submit.click();
-    await expect(page).toHaveURL(/\/song\/filtersearch\?filter=/, { timeout: 3_000 });
-  }).toPass({ timeout: 20_000 });
+  await submitAdvancedSearch(page, "Dance Rating (Argentine Tango)");
 
   const url = new URL(page.url());
   const filter = decodeURIComponent(url.searchParams.get("filter") ?? "");

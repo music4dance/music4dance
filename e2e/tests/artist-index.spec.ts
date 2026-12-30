@@ -1,6 +1,5 @@
-import { expect, test } from "@playwright/test";
-
 import { artistSearchBox, contentHeading, openArtistIndex } from "../fixtures/artists";
+import { expect, test } from "../fixtures/test";
 
 // The browsable index of individual artists (/song/artists), behind the ArtistIndex feature
 // flag, which m4d.Sandbox/appsettings.json turns on. See

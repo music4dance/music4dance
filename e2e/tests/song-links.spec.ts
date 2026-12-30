@@ -1,4 +1,6 @@
-import { expect, type Locator, type Page, test } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+
+import { expect, test } from "../fixtures/test";
 
 // The links a reader follows from a dance or tag to a filtered song list: the "List all <dance>
 // songs" item in DanceModal, the options in TagModal, and the filtersearch URLs that the site

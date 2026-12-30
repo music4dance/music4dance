@@ -21,14 +21,15 @@ const emit = defineEmits<{
 const singleDance = computed(() => props.filter.singleDance);
 const song = computed(() => props.editor.song);
 const danceId = computed(() => props.filter.danceQuery?.danceList?.[0] ?? "XXX");
-const danceRating = computed(() => song.value.findDanceRatingById(danceId.value)!);
+// Can be missing: a history whose users the server couldn't look up adds up differently here
+const danceRating = computed(() => song.value.findDanceRatingById(danceId.value));
 const filterFamilyTag = computed(() => props.filter.familyTag);
 </script>
 
 <template>
   <span>
     <DanceVote
-      v-if="singleDance"
+      v-if="singleDance && danceRating"
       :vote="editor.song.danceVote(danceId)"
       :dance-rating="danceRating"
       :authenticated="!!context.userName"

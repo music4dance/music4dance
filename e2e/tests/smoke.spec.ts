@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "../fixtures/test";
 
 // Cheapest possible regression guard for "the app boots and serves the real client build" -
 // exactly the class of bug the wwwroot/vclient 500 and the missing Vite:Server config were

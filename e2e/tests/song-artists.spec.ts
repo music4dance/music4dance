@@ -1,7 +1,7 @@
-import { expect, test } from "@playwright/test";
-
 import { login } from "../fixtures/auth";
 import { artistLinks, contentHeading, findSplitSong } from "../fixtures/artists";
+import { saveSongChanges } from "../fixtures/songs";
+import { expect, test } from "../fixtures/test";
 
 // Individual artists on the song-details page: the credit renders verbatim with each derived
 // artist linked inside it (ArtistCredit.vue), and privileged users can correct the derived list
@@ -37,7 +37,7 @@ test("edits and restores the individual artist list as a canEdit account", async
 
   // BFormTags renders one remove control per artist; dropping one should drop a link
   await editor.getByRole("button", { name: /Remove/ }).first().click();
-  await page.getByRole("button", { name: "Save Changes" }).click();
+  await saveSongChanges(page);
   await expect(page.getByRole("button", { name: "Undo My Changes" })).toBeVisible();
 
   expect(await artistLinks(page).count()).toBeLessThan(before);
@@ -48,7 +48,7 @@ test("edits and restores the individual artist list as a canEdit account", async
   // as a human edit rather than a bot one.
   await page.getByRole("button", { name: "Edit", exact: true }).click();
   await editor.getByRole("button", { name: "Reset to automatic" }).click();
-  await page.getByRole("button", { name: "Save Changes" }).click();
+  await saveSongChanges(page);
 
   // Reload rather than trusting the client's own state: re-splitting happens in the save hook on
   // the server (SongIndex.UpdateArtists), so only a round-trip shows what was actually stored.
