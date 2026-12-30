@@ -114,7 +114,9 @@ cd e2e && yarn test
 
 `playwright.config.ts`'s `webServer` option launches `dotnet run --project ../m4d.Sandbox`
 itself (Playwright's built-in support for "start a server, wait for it to respond, then run
-tests, then tear it down") — so a contributor doesn't need two terminals.
+tests, then tear it down") — so a contributor doesn't need two terminals. The sandbox answers
+every request with a 503 until its songs are seeded, which Playwright doesn't count as ready, so
+no test starts on an empty song library.
 
 That command passes **`-p:BaseOutputPath=local/build-out/`**, the same escape hatch CLAUDE.md
 documents for `Server: Build (Unlocked)`. `m4d.Sandbox` references `m4d`, so without it the

@@ -110,6 +110,25 @@ using (var scope = app.Services.CreateScope())
     await UserManagerHelpers.SeedData(userManager, roleManager, builder.Configuration);
 }
 
+// Kestrel has to start before the songs can be seeded (see StartAsync below), so answer 503 until
+// they are. Otherwise a client that waits for the server, as Playwright's webServer check does,
+// would start on an empty song library.
+var seeded = false;
+app.Use(async (context, next) =>
+{
+    if (!Volatile.Read(ref seeded))
+    {
+        context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+        context.Response.Headers.RetryAfter = "1";
+        // Reloads the page in a browser that a launch profile opened too early
+        context.Response.Headers["Refresh"] = "1";
+        await context.Response.WriteAsync("The sandbox is still seeding its songs. Try again in a moment.");
+        return;
+    }
+
+    await next(context);
+});
+
 await app.UseM4dPipeline(connectionString: null, useProdDb: false, useTestDb: false, appOptions: sandboxOptions);
 
 // Starts Kestrel and runs every IHostedService.StartAsync - including DanceStatsHostedService,
@@ -140,6 +159,8 @@ using (var scope = app.Services.CreateScope())
     }
     seededSongs = await SeedSongs(dms, seedVoters: !useLocalDb);
 }
+
+Volatile.Write(ref seeded, true);
 
 PrintStartupBanner(app, builder.Configuration, seededSongs, useLocalDb);
 

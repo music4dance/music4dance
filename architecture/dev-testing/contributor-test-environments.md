@@ -460,6 +460,9 @@ production:
 
 The dance rows and users are skipped with `SANDBOX_USE_LOCALDB`, since that database is persistent.
 
+Kestrel has to start before the songs can be seeded, so the host answers every request with a 503
+until seeding is done.
+
 This was flagged as needed back in the original L1a table (_"gains free-text title/artist
 search, dance-filter matching, and paging — needed once results get rendered for a person
 instead of just asserted on in a test"_) but got deferred out of PR #250's scope, and there was
