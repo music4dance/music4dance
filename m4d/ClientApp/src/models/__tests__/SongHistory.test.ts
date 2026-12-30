@@ -784,9 +784,9 @@ describe("SongHistory", () => {
       { name: "User", value: "batch-e|P" },
       { name: "Time", value: "12/18/2020 16:51:12" },
       { name: "Tempo", value: "173.0" },
-      // roblosapiens — negative Lindy Hop vote (Tag+=!Lindy Hop:Dance)
+      // UserJM — negative Lindy Hop vote (Tag+=!Lindy Hop:Dance)
       { name: ".Edit", value: "" },
-      { name: "User", value: "roblosapiens" },
+      { name: "User", value: "UserJM" },
       { name: "Time", value: "11/24/2021 02:02:56" },
       { name: "DanceRating", value: "LHP-1" },
       { name: "Tag+", value: "!Lindy Hop:Dance" },
@@ -818,15 +818,15 @@ describe("SongHistory", () => {
       { name: "Tag+", value: "Lindy Hop:Dance|Single Swing:Dance" },
       { name: "DanceRating", value: "SSW+1" },
       { name: "DanceRating", value: "LHP+1" },
-      // annebaaner (2/25/2025) — negative Lindy Hop vote
+      // UserJN (2/25/2025) — negative Lindy Hop vote
       { name: ".Edit", value: "" },
-      { name: "User", value: "annebaaner" },
+      { name: "User", value: "UserJN" },
       { name: "Time", value: "02/25/2025 09:02:56" },
       { name: "DanceRating", value: "LHP-1" },
       { name: "Tag+", value: "!Lindy Hop:Dance" },
-      // Jazzup'n'Dance (4/14/2026) — negative Lindy Hop vote (after Carmichael re-adds)
+      // User'J'O (4/14/2026) — negative Lindy Hop vote (after Carmichael re-adds)
       { name: ".Edit", value: "" },
-      { name: "User", value: "Jazzup'n'Dance" },
+      { name: "User", value: "User'J'O" },
       { name: "Time", value: "04/14/2026 03:24:36" },
       { name: "DanceRating", value: "LHP-1" },
       { name: "Tag+", value: "!Lindy Hop:Dance" },
@@ -959,8 +959,8 @@ describe("SongHistory", () => {
         "MaggieHaggerty|P",
         "Arthur Murray Carmichael|P",
       ]);
-      // Down: the three explicit negative votes (roblosapiens, annebaaner, Jazzup'n'Dance).
-      expect(voters.down).toEqual(["roblosapiens", "annebaaner", "Jazzup'n'Dance"]);
+      // Down: the three explicit negative votes (UserJM, UserJN, User'J'O).
+      expect(voters.down).toEqual(["UserJM", "UserJN", "User'J'O"]);
     });
   });
 

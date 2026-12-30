@@ -1928,7 +1928,7 @@ export const model = {
         },
         {
           name: "User",
-          value: "pjyoung2013",
+          value: "UserJA",
         },
         {
           name: "Time",
@@ -1944,7 +1944,7 @@ export const model = {
         },
         {
           name: "User",
-          value: "pjyoung2013",
+          value: "UserJA",
         },
         {
           name: "Time",
