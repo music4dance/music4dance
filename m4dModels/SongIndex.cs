@@ -165,20 +165,19 @@ public class SongIndex
     private static InvalidOperationException SearchTimedOut(Exception ex) =>
         new("Azure Search service is unavailable: the request timed out", ex);
 
+    /// <summary>
+    /// The saved songs, never DanceStats' cached copies: callers merge and edit these, and the cache
+    /// may hold the fallback snapshot, whose histories have anonymized users.
+    /// </summary>
     public async Task<IEnumerable<Song>> FindSongs(IEnumerable<Guid> ids)
     {
         // Apparently EF won't let me do these in parallel
         var songs = new List<Song>();
         foreach (var id in ids)
         {
-            songs.Add(await InternalFindSong(id));
+            songs.Add(await FindSong(id));
         }
         return songs;
-    }
-
-    private async Task<Song> InternalFindSong(Guid id)
-    {
-        return DanceMusicService.DanceStats.FindSongDetails(id) ?? await FindSong(id);
     }
 
     internal async Task<IEnumerable<Song>> SongsFromList(string list)

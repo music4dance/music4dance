@@ -501,4 +501,27 @@ public class MergeTests
             },
             actions);
     }
+
+    [TestMethod]
+    public async Task FindSongs_ReturnsTheSavedSongNotTheCachedOne()
+    {
+        // The cache may hold the fallback snapshot, whose users are anonymized; merging or editing
+        // that copy would save the anonymized users
+        var dms = await DanceMusicTester.CreateService("TestDb_FindSongs_Saved", useTestSongIndex: true);
+        var cached = await Song.Create(".Create=\tUser=*UNAVAILABLE*\tTitle=Cached\tArtist=A\tTempo=120.0", dms);
+        dms.DanceStats.UpdateSong(cached);
+        var saved = await Song.Create(cached.SongId,
+            [.. (await Song.Create(".Create=\tUser=dwgray\tTitle=Saved\tArtist=A\tTempo=120.0", dms)).SongProperties], dms);
+
+        var index = new SavedSongIndex(saved);
+        index.AttachToService(dms);
+        var songs = await index.FindSongs([cached.SongId]);
+
+        Assert.AreEqual("Saved", songs.Single().Title);
+    }
+
+    private class SavedSongIndex(Song saved) : m4dModels.Sandbox.SongIndexLocal
+    {
+        public override Task<Song> FindSong(Guid id) => Task.FromResult(id == saved.SongId ? saved : null);
+    }
 }

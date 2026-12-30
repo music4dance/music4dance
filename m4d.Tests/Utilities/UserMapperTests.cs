@@ -184,4 +184,104 @@ public class UserMapperTests
 
         Assert.AreEqual("dave", result.Properties[0].Value);
     }
+
+    [TestMethod]
+    public void AnonymizeHistory_AnonymizesTheProxyUserToo()
+    {
+        var user = new ApplicationUser("bob", pseudo: false) { Id = Guid.NewGuid().ToString() };
+        var dict = BuildDictionary(user);
+        var history = new SongHistory
+        {
+            Id = Guid.NewGuid(),
+            Properties = [new SongPropertySparse { Name = Song.UserProxy, Value = "bob" }]
+        };
+
+        Assert.AreEqual(user.Id,
+            UserMapper.AnonymizeHistory(history, dict, isAuthenticated: false).Properties[0].Value);
+        Assert.AreEqual(user.Id,
+            UserMapper.AnonymizeHistory(history, dict, currentUser: "erin").Properties[0].Value);
+    }
+
+    [TestMethod]
+    public void DeanonymizeHistory_RestoresTheProxyUserToo()
+    {
+        var user = new ApplicationUser("bob", pseudo: false) { Id = Guid.NewGuid().ToString() };
+        var ids = new Dictionary<string, UserInfo> { [user.Id] = new() { User = user, Roles = [], Logins = [] } };
+        var history = new SongHistory
+        {
+            Id = Guid.NewGuid(),
+            Properties = [new SongPropertySparse { Name = Song.UserProxy, Value = user.Id }]
+        };
+
+        Assert.AreEqual("bob", UserMapper.DeanonymizeHistory(history, ids).Properties[0].Value);
+    }
+
+    [TestMethod]
+    public void AnonymizeDanceStats_ChangesOnlyTheUsersOfCachedSongs()
+    {
+        var bob = new ApplicationUser("bob", pseudo: false) { Id = Guid.NewGuid().ToString(), Privacy = 255 };
+        var batch = new ApplicationUser("batch-a", pseudo: true) { Id = Guid.NewGuid().ToString() };
+        const string json = """
+            {
+              "dances": [ { "danceId": "SWZ", "description": "bob User=bob", "maxWeight": 0.1, "modified": "2014-03-19T12:35:23" } ],
+              "cachedSongs": [
+                "SongId={b8021347-433d-4607-99b5-33fe2184e655}\t.Create=\tUser=bob\tTime=3/19/2014 12:35:23 PM\tTitle=User=bob\tArtist=bob\t.Edit=\tUser=batch-a|P\tUserProxy=Bob\t.Edit=\tUser=stranger"
+              ]
+            }
+            """;
+
+        var result = UserMapper.AnonymizeDanceStats(json, BuildDictionary(bob, batch));
+
+        var expected = json
+            .Replace("\\tUser=bob", $"\\tUser={bob.Id}")
+            .Replace("UserProxy=Bob", $"UserProxy={bob.Id}")
+            .Replace("User=stranger", "User=*UNAVAILABLE*");
+        Assert.IsTrue(Newtonsoft.Json.Linq.JToken.DeepEquals(
+            Newtonsoft.Json.Linq.JToken.Parse(expected), Newtonsoft.Json.Linq.JToken.Parse(result)), result);
+        Assert.Contains("\"2014-03-19T12:35:23\"", result);
+    }
+
+    [TestMethod]
+    public void AnonymizeDanceStats_WithNoUsersLoaded_Throws()
+    {
+        _ = Assert.ThrowsExactly<InvalidOperationException>(
+            () => UserMapper.AnonymizeDanceStats("{}", BuildDictionary()));
+    }
+
+    /// <summary>
+    /// The snapshot is public, in source control and on the site, so its songs may only name
+    /// pseudo-users. Export it with /Admin/Operations/ExportFallbacks, which anonymizes the rest.
+    /// </summary>
+    [TestMethod]
+    public void FallbackSnapshot_NamesNoRealUsers()
+    {
+        var songs = Newtonsoft.Json.Linq.JObject.Parse(ReadFallbackSnapshot())["cachedSongs"]!;
+        var users = songs
+            .SelectMany(s => ((string)s)!.Split('\t'))
+            .Where(p => p.StartsWith("User=") || p.StartsWith("UserProxy="))
+            .Select(p => p[(p.IndexOf('=') + 1)..])
+            .ToList();
+        Assert.IsTrue(users.Count > 1000, "Found too few users in the snapshot's songs");
+
+        var named = users
+            .Where(u => !u.EndsWith("|P") && u != "*UNAVAILABLE*" && !Guid.TryParse(u, out _))
+            .Distinct()
+            .Count();
+        Assert.AreEqual(0, named, "The snapshot's songs name real users");
+    }
+
+    private static string ReadFallbackSnapshot()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
+        {
+            var path = Path.Combine(dir.FullName, "m4d", "ClientApp", "src", "assets", "content",
+                "dance-environment-fallback.json");
+            if (File.Exists(path))
+            {
+                return File.ReadAllText(path);
+            }
+        }
+        Assert.Fail("Couldn't find dance-environment-fallback.json above the test directory");
+        return null;
+    }
 }

@@ -2,7 +2,7 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-10-12 (own-entries exception in `Anonymize` traced end to end)
+**Last verified:** 2026-12-30 (`UserProxy` and the fallback snapshot)
 **Code:** `m4d/Controllers/UsersController.cs`, `m4d/Utilities/UserMapper.cs`
 
 ## Overview
@@ -19,7 +19,7 @@ different for each:
 
 | Kind                   | Examples                                  | `IsPseudo` | Privacy applies?  |
 | ---------------------- | ----------------------------------------- | ---------- | ----------------- |
-| Real registered user   | `dwgray`, `forrest.csuy`                  | `false`    | yes               |
+| Real registered user   | `dwgray`, `jane.doe`                      | `false`    | yes               |
 | Pseudo/proxy user      | m4d service accounts, Spotify proxy users | `true`     | no — always shown |
 | Batch/algorithmic user | `batch`, `batch-s`, `tempo-bot`, etc.     | `true`     | no — always shown |
 
@@ -65,6 +65,11 @@ renders as:
    │ (public)        │               │  ("Anonymous")  │
    └────────────────┴───────────────┴───────────────┘
 ```
+
+The rules cover both history properties that name a user, `User` and `UserProxy`. The checked-in
+dance stats snapshot is public, so its songs are anonymized as for an unauthenticated viewer
+(`UserMapper.AnonymizeDanceStats`; see
+[refresh-fallback-snapshots](../runbooks/refresh-fallback-snapshots.md)).
 
 Pseudo and batch/algorithmic users are exempt from this table entirely —
 they always render as themselves (or their friendly display name) to every

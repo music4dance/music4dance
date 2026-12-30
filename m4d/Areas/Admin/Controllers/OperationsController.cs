@@ -91,7 +91,9 @@ public class OperationsController(
     // POST: /Admin/Operations/ExportFallbacks
     //
     // Writes the checked-in cold-start snapshots under ClientApp/src/assets/content:
-    //   dance-environment-fallback.json - the current in-memory dance stats (DanceStatsManager.Instance)
+    //   dance-environment-fallback.json - the current in-memory dance stats (DanceStatsManager.Instance),
+    //                                     with the users in its songs anonymized, since the file is
+    //                                     public
     //   artist-index-fallback.json      - an artist index built fresh from the search index, not the
     //                                     one ArtistIndexCache holds, which may have been read back
     //                                     from the old fallback itself
@@ -112,6 +114,15 @@ public class OperationsController(
         {
             ViewBag.Success = false;
             ViewBag.Message = $"Fallback snapshot not found at {string.Join(", ", missing)}";
+            return View("Results");
+        }
+
+        // Doesn't throw when the database is down: it answers with whatever users it already had
+        var users = await UserMapper.GetUserNameDictionary(UserManager, ServiceHealth);
+        if (users.Count == 0)
+        {
+            ViewBag.Success = false;
+            ViewBag.Message = "The users couldn't be loaded to anonymize the songs; no snapshots were written";
             return View("Results");
         }
 
@@ -138,7 +149,8 @@ public class OperationsController(
 
         try
         {
-            System.IO.File.WriteAllText(dancePath, DanceStatsManager.Instance.SaveToJson(), Encoding.UTF8);
+            System.IO.File.WriteAllText(dancePath,
+                UserMapper.AnonymizeDanceStats(DanceStatsManager.Instance.SaveToJson(), users), Encoding.UTF8);
             // Indented with a trailing newline: prettier owns the format of files under src/
             System.IO.File.WriteAllText(artistPath, artists.SaveToJson(Newtonsoft.Json.Formatting.Indented) + "\n");
             ViewBag.Success = true;

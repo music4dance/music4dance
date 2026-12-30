@@ -2,7 +2,7 @@
 
 **Type:** Runbook
 **Status:** Current
-**Last verified:** 2026-11-02 (against `ExportFallbacks`, now `OperationsController.ExportFallbacks`)
+**Last verified:** 2026-12-30 (against `OperationsController.ExportFallbacks`)
 
 ## When to use
 
@@ -43,13 +43,16 @@ Refresh them:
    (`POST /Admin/Operations/ClearSongCache`, `reloadFromStore=true`).
    This rebuilds the in-memory dance stats from the database and index.
 4. Click **Export fallbacks** and confirm. It overwrites both files:
-   - the dance file with `DanceStatsManager.Instance.SaveToJson()`
+   - the dance file with `DanceStatsManager.Instance.SaveToJson()`, with the users in its songs'
+     histories anonymized by `UserMapper.AnonymizeDanceStats`. The file is public, both in the
+     repo and at `/content/dance-environment-fallback.json`, so real users become their ids, as
+     they do for a visitor who isn't signed in. Pseudo-users (`batch|P`) keep their names.
    - the artist file with an artist index built fresh by one streaming pass over the search index.
      It doesn't reuse the one `ArtistIndexCache` holds, which may have been read back from the old
      fallback. The pass takes a while on the full catalog, so expect the request to be slow.
 
-   If the artist index comes back empty (for example, the index is mid-rebuild), neither file is
-   written.
+   If the artist index comes back empty (for example, the index is mid-rebuild), or the users
+   can't be loaded from the database, neither file is written.
 5. Review the diffs. Expect count changes and new top songs and artists, but not dances
    disappearing. Then commit them in a PR.
 
@@ -62,6 +65,8 @@ backup instead of a live index (see
 
 ## Verification
 
+- `UserMapperTests.FallbackSnapshot_NamesNoRealUsers` passes. It fails if a song in the snapshot
+  names anyone but a pseudo-user.
 - The Results page reports `Wrote dance stats snapshot to … and N artists to …`.
 - To exercise the files, stop the app, delete `wwwroot/AppData/dance-environment.json` and
   `wwwroot/AppData/artist-index.json` (locally; under `M4D_DATA_ROOT` if it's set), then start

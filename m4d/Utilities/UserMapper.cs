@@ -2,6 +2,9 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Data.SqlClient;
 
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+
 namespace m4d.Utilities;
 
 public static class UserMapper
@@ -130,7 +133,7 @@ public static class UserMapper
         {
             Id = history.Id,
             Properties = [.. history.Properties.Select(
-                p => p.Name == Song.UserField
+                p => IsUserProperty(p.Name)
                     ? new SongPropertySparse
                     {
                         Name = p.Name,
@@ -139,6 +142,43 @@ public static class UserMapper
                     : p
             )],
         };
+    }
+
+    private static bool IsUserProperty(string name) => name is Song.UserField or Song.UserProxy;
+
+    /// <summary>
+    /// Dance stats (<see cref="DanceStatsInstance.SaveToJson"/>) with the users in the cached
+    /// songs' histories anonymized as they are for a visitor who isn't signed in. For the snapshot
+    /// in source control, which is public both there and under wwwroot/content.
+    /// </summary>
+    public static string AnonymizeDanceStats(string json, IReadOnlyDictionary<string, UserInfo> dictionary)
+    {
+        // Without the users every name, pseudo-users included, would become the same placeholder
+        if (dictionary.Count == 0)
+        {
+            throw new InvalidOperationException("Can't anonymize the dance stats: no users are loaded");
+        }
+
+        using var reader = new JsonTextReader(new StringReader(json)) { DateParseHandling = DateParseHandling.None };
+        var stats = JObject.Load(reader);
+        if (stats["cachedSongs"] is JArray songs)
+        {
+            stats["cachedSongs"] = new JArray(songs.Select(s => AnonymizeSong((string)s, dictionary)));
+        }
+
+        return stats.ToString(Formatting.Indented);
+    }
+
+    // A serialized song is name=value properties separated by tabs
+    private static string AnonymizeSong(string song, IReadOnlyDictionary<string, UserInfo> dictionary)
+    {
+        return string.Join('\t', song.Split('\t').Select(property =>
+        {
+            var split = property.IndexOf('=');
+            return split > 0 && IsUserProperty(property[..split])
+                ? $"{property[..split]}={AnonymizeAll(property[(split + 1)..], dictionary)}"
+                : property;
+        }));
     }
 
     // Anonymizes real users to their ID for unauthenticated visitors.
