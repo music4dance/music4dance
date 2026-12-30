@@ -164,7 +164,8 @@ The snapshot exists for fresh deployments, where the runtime cache hasn't been b
 goes stale between refreshes; see
 [runbooks/refresh-fallback-snapshots](../runbooks/refresh-fallback-snapshots.md). Its songs'
 histories have anonymized users, so nothing may save them: `SongIndex.FindSongs`, which merges and
-bulk edits read from, always returns the saved song rather than the cached one.
+bulk edits read from, takes a cached song only if this process saved it (its upload may still be
+queued), and otherwise reads the index.
 `artist-index-fallback.json` plays the same role for the artist index (see
 [individual-artists](../songs/individual-artists.md)).
 

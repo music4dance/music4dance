@@ -554,6 +554,20 @@ describe("SongHistory", () => {
       expect(deanon.properties.find((p) => p.value.includes(uuid))).toBeUndefined();
     });
 
+    it("replaces the id of a proxy user too", () => {
+      const uuid = "7c91b359-13a5-44e6-bc13-0f6be61b2e39";
+      const h = makeHistory([
+        { name: ".Edit", value: "" },
+        { name: "User", value: "batch|P" },
+        { name: "UserProxy", value: uuid },
+        { name: "Time", value: "3/17/2014 5:46:07 PM" },
+        { name: "Tag+", value: "East Coast Swing:Dance" },
+      ]);
+      const deanon = h.Deanonymize("dwgray", uuid);
+      expect(deanon.properties.map((p) => p.value)).toContain("dwgray");
+      expect(deanon.properties.map((p) => p.value)).not.toContain(uuid);
+    });
+
     it("leaves other users unchanged", () => {
       const h = makeHistory([
         { name: ".Edit", value: "" },

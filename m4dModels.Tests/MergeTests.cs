@@ -502,26 +502,78 @@ public class MergeTests
             actions);
     }
 
-    [TestMethod]
-    public async Task FindSongs_ReturnsTheSavedSongNotTheCachedOne()
-    {
-        // The cache may hold the fallback snapshot, whose users are anonymized; merging or editing
-        // that copy would save the anonymized users
-        var dms = await DanceMusicTester.CreateService("TestDb_FindSongs_Saved", useTestSongIndex: true);
-        var cached = await Song.Create(".Create=\tUser=*UNAVAILABLE*\tTitle=Cached\tArtist=A\tTempo=120.0", dms);
-        dms.DanceStats.UpdateSong(cached);
-        var saved = await Song.Create(cached.SongId,
-            [.. (await Song.Create(".Create=\tUser=dwgray\tTitle=Saved\tArtist=A\tTempo=120.0", dms)).SongProperties], dms);
+    // FindSongs' songs get merged, edited and deleted
 
-        var index = new SavedSongIndex(saved);
-        index.AttachToService(dms);
-        var songs = await index.FindSongs([cached.SongId]);
+    [TestMethod]
+    public async Task FindSongs_ReturnsTheSavedSongNotOneLoadedFromASnapshot()
+    {
+        // A snapshot's users are anonymized; merging or editing that copy would save them that way
+        var (index, id, dms) = await SetupFindSongs("Snapshot");
+        dms.SetStatsInstance(new DanceStatsInstance([], [], dms.DanceStats.TagManager,
+            [await CreateSong(dms, id, "Loaded")]));
+
+        var songs = await index.FindSongs([id]);
 
         Assert.AreEqual("Saved", songs.Single().Title);
     }
 
+    [TestMethod]
+    public async Task FindSongs_ReturnsAnEditTheIndexDoesNotHaveYet()
+    {
+        // SaveSongsImmediate uploads in the background
+        var (index, id, dms) = await SetupFindSongs("Queued");
+        dms.DanceStats.UpdateSong(await CreateSong(dms, id, "Edited"));
+
+        var songs = await index.FindSongs([id]);
+
+        Assert.AreEqual("Edited", songs.Single().Title);
+    }
+
+    [TestMethod]
+    public async Task FindSongs_LeavesOutASongThatDoesNotExist()
+    {
+        var (index, id, _) = await SetupFindSongs("Missing");
+
+        var songs = await index.FindSongs([id, Guid.NewGuid()]);
+
+        Assert.AreEqual(id, songs.Single().SongId);
+    }
+
+    [TestMethod]
+    public async Task FindSongs_ThrowsWhenSearchCannotAnswer()
+    {
+        var (index, id, _) = await SetupFindSongs("Throttled");
+        index.FailureStatus = 503;
+
+        var ex = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => index.FindSongs([id]));
+
+        // What the controllers recognize as a Search outage
+        Assert.Contains("Azure Search service is unavailable", ex.Message);
+        Assert.IsNull(await index.FindSong(id));
+    }
+
+    private static async Task<(SavedSongIndex index, Guid id, DanceMusicService dms)> SetupFindSongs(string name)
+    {
+        var dms = await DanceMusicTester.CreateService($"TestDb_FindSongs_{name}", useTestSongIndex: true);
+        var id = Guid.NewGuid();
+        var index = new SavedSongIndex(await CreateSong(dms, id, "Saved"));
+        index.AttachToService(dms);
+        return (index, id, dms);
+    }
+
+    private static async Task<Song> CreateSong(DanceMusicCoreService dms, Guid id, string title)
+    {
+        var song = await Song.Create($".Create=\tUser=dwgray\tTitle={title}\tArtist=A\tTempo=120.0", dms);
+        return await Song.Create(id, [.. song.SongProperties], dms);
+    }
+
     private class SavedSongIndex(Song saved) : m4dModels.Sandbox.SongIndexLocal
     {
-        public override Task<Song> FindSong(Guid id) => Task.FromResult(id == saved.SongId ? saved : null);
+        public int FailureStatus { get; set; } = 404;
+
+        protected override Task<Song> LoadSong(Guid id) =>
+            FailureStatus == 404 && id == saved.SongId
+                ? Task.FromResult(saved)
+                : throw new Azure.RequestFailedException(FailureStatus, "Lookup failed");
     }
 }

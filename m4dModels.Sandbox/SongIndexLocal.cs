@@ -165,10 +165,11 @@ public class SongIndexLocal : SongIndex
     }
 
     /// <summary>
-    /// Override FindSong to return from the local store populated by SaveSong.
+    /// Override LoadSong, which FindSong and FindSongs use, to return from the local store
+    /// populated by SaveSong.
     /// Avoids Azure Search client creation in tests.
     /// </summary>
-    public override Task<Song> FindSong(Guid id)
+    protected override Task<Song> LoadSong(Guid id)
     {
         _songStore.TryGetValue(id, out var song);
         return Task.FromResult(song);

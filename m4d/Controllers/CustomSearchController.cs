@@ -118,10 +118,7 @@ public class CustomSearchController : ContentController
                 playListId = playlist?.Id;
             }
 
-            var dictionary = await UserMapper.GetUserNameDictionary(UserManager, ServiceHealth);
-            var histories = ForListViewer(results.Songs
-                .Select(s => UserMapper.AnonymizeHistory(s.GetHistory(Mapper), dictionary,
-                    User.Identity?.IsAuthenticated == true, User.Identity?.Name)));
+            var histories = await ForListViewer(results.Songs.Select(s => s.GetHistory(Mapper)));
 
             return Page(search.Description, histories, (int)results.TotalCount, playListId);
         }

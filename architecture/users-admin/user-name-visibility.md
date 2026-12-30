@@ -12,7 +12,7 @@ The site shows user attribution in two places: the **profile page**
 lists, the edit log shown on song detail pages and search results). Both
 places must decide, per viewer and per user, whether to show a real
 username, a pseudonymous label, an opaque GUID ("anonymous"), or
-`*UNAVAILABLE*`/`UNAVAILABLE`.
+a made-up GUID when the user can't be found.
 
 There are three kinds of "user" in this system, and the visibility rule is
 different for each:
@@ -75,9 +75,8 @@ Pseudo and batch/algorithmic users are exempt from this table entirely —
 they always render as themselves (or their friendly display name) to every
 viewer, authenticated or not, because they aren't personal data.
 
-`*UNAVAILABLE*` (server) / `UNAVAILABLE` (client display) is a third,
-orthogonal state: it means the lookup itself failed (user deleted, or the
-user database is unreachable and there's no cache), not a privacy decision.
+A user who can't be looked up at all (deleted, or the user database is
+unreachable and there's no cache) gets a made-up GUID.
 See [Failure mode: `*UNAVAILABLE*`](#failure-mode-unavailable) below.
 
 ---
@@ -135,9 +134,11 @@ edit history must pass the real `User.Identity.IsAuthenticated` value, and
 the viewer's name wherever the client edits as that user (all but `DownloadJson`):
 
 - `APIControllers/SongController.cs` — batch song GET, single-song GET
-- `Controllers/SongController.cs` — `AnonymizeSongs()` (used by song list
-  pages) and `GetSongDetails()`
-- `Controllers/CustomSearchController.cs` — holiday/custom search page
+- `APIControllers/ServiceTrackController.cs` — the song found or created for a service track
+- `Controllers/DMController.cs` — `ForListViewer()`, which every page that sends a list of songs
+  must use: song lists, custom search, album, artist and dance pages. Until 2026-12-30 it only
+  trimmed albums, and the album, artist and dance pages sent real names to everybody
+- `Controllers/SongController.cs` — `GetSongDetails()`
 - `Controllers/SongController.cs:DownloadJson` (admin-only, `[Authorize(Roles = SiteAdminRole)]`)
   calls the 4-argument overload with no explicit flag — defaults to
   `isAuthenticated = true`, which is correct because the endpoint is gated
@@ -255,7 +256,7 @@ Two important asymmetries versus the profile page:
   look up the base name, and confirm `DecoratedName` matches before letting
   it through unchanged — a plain dictionary miss on the full decorated
   string would otherwise fall through to the "not found" branch and get
-  replaced with `*UNAVAILABLE*` or left untouched incorrectly.
+  replaced with a made-up GUID.
 
 ### Round-tripping for edits (`Deanonymize` / client `SongHistory.Deanonymize`)
 
@@ -278,27 +279,21 @@ since the index is keyed by username, not GUID.
 
 ## Failure mode: `*UNAVAILABLE*`
 
-`*UNAVAILABLE*` (server-side constant in `UserMapper.cs`) / `UNAVAILABLE`
-(client-side display string from `UserQuery.displayName`, detected via
-`isUnavailable` when `userName === "*unavailable*"`) is returned when a
-lookup cannot be resolved — it overlaps with, but is distinct from, "is
-private":
+The server doesn't send `*UNAVAILABLE*` any more. A user it can't look up gets a made-up GUID
+(`UserMapper.UnknownUserId`), so they show as "Anonymous" like any other hidden user. One
+placeholder for everybody was a problem: votes are counted once per user and dance, so it merged
+different people's votes. Each name gets its own GUID, the same one until the process restarts, and
+it can't be matched to a name from outside.
 
-- `Anonymize`: if the user dictionary is empty (DB unavailable, no cache) →
-  `*UNAVAILABLE*`. If the dictionary has data but this particular name
-  isn't in it, the value is assumed to already be a previously-anonymized
-  GUID and is passed through unchanged.
-- `AnonymizeAll`: same empty-dictionary case → `*UNAVAILABLE*`. If the
-  dictionary has data but the name isn't found, it's passed through
-  unchanged only if it already looks like a GUID (36 chars, contains `-`);
-  otherwise it's replaced with `*UNAVAILABLE*` rather than leaking an
-  unrecognized raw string to an unauthenticated viewer.
+- `AnonymizeAll` makes one for any name with no account, and for every name when the user dictionary
+  is empty (the database is down and nothing was cached).
+- `Anonymize` makes one only when the dictionary is empty. With a loaded dictionary, a name with no
+  account passes through, since it's most likely a pseudo-user or an ID already.
+- A value that is already a GUID always passes through, so the fallback snapshot's users stay as
+  they are when the database is down.
 
-In short: an empty user dictionary always means `*UNAVAILABLE*`; a
-populated dictionary with a miss is treated as "already anonymized" by
-`Anonymize` but as "leak risk, hide it" by `AnonymizeAll` — `AnonymizeAll`
-is intentionally the more conservative of the two since its whole purpose
-is protecting users from an audience that hasn't even logged in.
+Both look a name up as written, then HTML decoded and trimmed, because some old histories hold it
+that way. The client still displays the old constant (`UserQuery.displayName`).
 
 ---
 
@@ -311,7 +306,7 @@ is protecting users from an audience that hasn't even logged in.
 | Real user               | no                   | any              | GUID ("Anonymous")  | GUID ("Anonymous")                   |
 | Pseudo/proxy user       | yes or no            | n/a              | real (pseudo) name  | real (decorated) name                |
 | Batch/algorithmic user  | yes or no            | n/a              | n/a (not a profile) | friendly system name (client-mapped) |
-| Lookup failed / DB down | yes or no            | n/a              | n/a                 | `*UNAVAILABLE*` / `UNAVAILABLE`      |
+| Lookup failed / DB down | yes or no            | n/a              | n/a                 | made-up GUID ("Anonymous")           |
 
 ---
 

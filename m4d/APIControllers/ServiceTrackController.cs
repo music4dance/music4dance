@@ -1,4 +1,5 @@
-﻿using AutoMapper;
+﻿using m4d.Utilities;
+using AutoMapper;
 
 using m4d.Services.ServiceHealth;
 using m4d.ViewModels;
@@ -81,7 +82,8 @@ ServiceHealthManager serviceHealth) : DanceMusicApiController(context, userManag
                 {
                     Created = created,
                     Title = song.Title,
-                    SongHistory = song.GetHistory(mapper)
+                    SongHistory = await UserMapper.AnonymizeHistory(song.GetHistory(mapper), UserManager,
+                        ServiceHealth, User.Identity?.IsAuthenticated == true, User.Identity?.Name)
                 });
         }
 

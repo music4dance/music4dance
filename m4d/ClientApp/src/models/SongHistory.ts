@@ -230,7 +230,8 @@ export class SongHistory {
     return new SongHistory({
       id: this.id,
       properties: this.properties.map((p) =>
-        p.baseName === PropertyType.userField && p.value.indexOf(userId) != -1
+        (p.baseName === PropertyType.userField || p.baseName === PropertyType.userProxy) &&
+        p.value.indexOf(userId) != -1
           ? new SongProperty({
               name: p.name,
               value: p.value.replace(userId, userName),

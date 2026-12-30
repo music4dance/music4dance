@@ -111,6 +111,49 @@ public class SongControllerTests
 
     #endregion
 
+    #region Song List Privacy Tests
+
+    // Every page that sends a list of songs gets its histories from ForListViewer
+
+    [TestMethod]
+    [DoNotParallelize] // Uses UserMapper's process-wide user cache
+    public async Task ForListViewer_AnonymizesUsersForAnonymousVisitors()
+    {
+        UserMapper.Clear();
+        try
+        {
+            var controller = await CreateController(artistIndexEnabled: true);
+            var histories = new List<SongHistory>
+            {
+                new()
+                {
+                    Id = Guid.NewGuid(),
+                    Properties =
+                    [
+                        new SongPropertySparse { Name = Song.CreateCommand, Value = "" },
+                        new SongPropertySparse { Name = Song.UserField, Value = "dwgray" },
+                        new SongPropertySparse { Name = Song.UserProxy, Value = "nobody" }
+                    ]
+                }
+            };
+
+            var method = typeof(SongController).GetMethod("ForListViewer",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            var result = await (Task<List<SongHistory>>)method.Invoke(controller, [histories]);
+
+            var users = result.Single().Properties.Where(p => p.Name != Song.CreateCommand).ToList();
+            Assert.HasCount(2, users);
+            Assert.IsTrue(users.All(p => Guid.TryParse(p.Value, out _)),
+                string.Join(", ", users.Select(p => p.Value)));
+        }
+        finally
+        {
+            UserMapper.Clear();
+        }
+    }
+
+    #endregion
+
     #region Bare /song/artist Tests
 
     // Every artist link the site emits carries a name, so a bare /song/artist is a crawler that

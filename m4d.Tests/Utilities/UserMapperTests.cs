@@ -105,7 +105,7 @@ public class UserMapperTests
     }
 
     [TestMethod]
-    public void AnonymizeHistory_Unauthenticated_PipeValueForNonPseudoUserIsUnavailable()
+    public void AnonymizeHistory_Unauthenticated_PipeValueForNonPseudoUserIsTheirId()
     {
         // A pipe-formatted value where the base name IS in the dictionary but is NOT pseudo
         // should not bypass anonymization.
@@ -115,11 +115,11 @@ public class UserMapperTests
 
         var result = UserMapper.AnonymizeHistory(history, dict, isAuthenticated: false);
 
-        Assert.AreEqual("*UNAVAILABLE*", result.Properties[0].Value);
+        Assert.AreEqual(realUser.Id, result.Properties[0].Value);
     }
 
     [TestMethod]
-    public void AnonymizeHistory_Unauthenticated_UnknownPipeValueIsUnavailable()
+    public void AnonymizeHistory_Unauthenticated_UnknownPipeValueGetsAnId()
     {
         // A pipe-formatted value whose base name is not in the dictionary at all.
         var dict = BuildDictionary(new ApplicationUser("other", pseudo: false) { Id = Guid.NewGuid().ToString() });
@@ -127,7 +127,7 @@ public class UserMapperTests
 
         var result = UserMapper.AnonymizeHistory(history, dict, isAuthenticated: false);
 
-        Assert.AreEqual("*UNAVAILABLE*", result.Properties[0].Value);
+        Assert.IsTrue(Guid.TryParse(result.Properties[0].Value, out _));
     }
 
     [TestMethod]
@@ -235,10 +235,62 @@ public class UserMapperTests
         var expected = json
             .Replace("\\tUser=bob", $"\\tUser={bob.Id}")
             .Replace("UserProxy=Bob", $"UserProxy={bob.Id}")
-            .Replace("User=stranger", "User=*UNAVAILABLE*");
+            .Replace("User=stranger", $"User={StrangerId(result)}");
         Assert.IsTrue(Newtonsoft.Json.Linq.JToken.DeepEquals(
             Newtonsoft.Json.Linq.JToken.Parse(expected), Newtonsoft.Json.Linq.JToken.Parse(result)), result);
         Assert.Contains("\"2014-03-19T12:35:23\"", result);
+    }
+
+    private static string StrangerId(string stats)
+    {
+        var id = System.Text.RegularExpressions.Regex.Match(stats, @"\\tUser=([^\\""]*)""").Groups[1].Value;
+        Assert.IsTrue(Guid.TryParse(id, out _), $"'{id}' isn't an id");
+        return id;
+    }
+
+    [TestMethod]
+    [DataRow(true, false, DisplayName = "No such users")]
+    [DataRow(false, false, DisplayName = "Database down")]
+    [DataRow(false, true, DisplayName = "Database down, signed in")]
+    public void AnonymizeHistory_UnmatchedUsersStayDistinct(bool usersLoaded, bool isAuthenticated)
+    {
+        // Votes are counted per user, so one name for everybody would merge them
+        var dict = usersLoaded
+            ? BuildDictionary(new ApplicationUser("other", pseudo: false) { Id = Guid.NewGuid().ToString() })
+            : BuildDictionary();
+
+        var values = UserMapper.AnonymizeHistory(
+                BuildHistory("ann", "ben", "Ann"), dict, isAuthenticated)
+            .Properties.Select(p => p.Value).ToList();
+
+        Assert.IsTrue(values.All(v => Guid.TryParse(v, out _)), string.Join(", ", values));
+        Assert.AreEqual(values[0], values[2]);
+        Assert.AreNotEqual(values[0], values[1]);
+    }
+
+    [TestMethod]
+    public void AnonymizeHistory_KeepsAnIdWhenTheDatabaseIsDown()
+    {
+        // The fallback snapshot's users are ids already
+        var id = Guid.NewGuid().ToString();
+
+        var result = UserMapper.AnonymizeHistory(BuildHistory(id), BuildDictionary(), isAuthenticated: false);
+
+        Assert.AreEqual(id, result.Properties[0].Value);
+    }
+
+    [TestMethod]
+    public void AnonymizeHistory_FindsEncodedAndPaddedNames()
+    {
+        var dancer = new ApplicationUser("Rock'n'Roll", pseudo: false) { Id = Guid.NewGuid().ToString() };
+        var pseudo = new ApplicationUser("batch-a", pseudo: true) { Id = Guid.NewGuid().ToString() };
+
+        var result = UserMapper.AnonymizeHistory(
+            BuildHistory("Rock&#x27;n&#x27;Roll", "batch-a |P"), BuildDictionary(dancer, pseudo),
+            isAuthenticated: false);
+
+        Assert.AreEqual(dancer.Id, result.Properties[0].Value);
+        Assert.AreEqual("batch-a |P", result.Properties[1].Value);
     }
 
     [TestMethod]
@@ -264,7 +316,7 @@ public class UserMapperTests
         Assert.IsTrue(users.Count > 1000, "Found too few users in the snapshot's songs");
 
         var named = users
-            .Where(u => !u.EndsWith("|P") && u != "*UNAVAILABLE*" && !Guid.TryParse(u, out _))
+            .Where(u => !u.EndsWith("|P") && !Guid.TryParse(u, out _))
             .Distinct()
             .Count();
         Assert.AreEqual(0, named, "The snapshot's songs name real users");

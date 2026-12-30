@@ -55,7 +55,7 @@ public class DanceController : ContentController
 
     // GET: Dances/{dance}
     [AllowAnonymous]
-    public ActionResult Index(string dance)
+    public async Task<ActionResult> Index(string dance)
     {
         BuildEnvironment3(FileProvider, danceEnvironment: true);
         if (string.IsNullOrWhiteSpace(dance))
@@ -144,7 +144,7 @@ public class DanceController : ContentController
         var model = new DanceModel(ds, DanceStatsManager.Instance, Mapper);
         if (model.Histories != null)
         {
-            model.Histories = ForListViewer(model.Histories);
+            model.Histories = await ForListViewer(model.Histories);
         }
 
         return Vue3(

@@ -107,7 +107,24 @@ public class SongIndex
 
     #region Lookup
 
-    public virtual async Task<Song> FindSong(Guid id)
+    public async Task<Song> FindSong(Guid id)
+    {
+        try
+        {
+            return await LoadSong(id);
+        }
+        catch (RequestFailedException e)
+        {
+            Trace.WriteLineIf(TraceLevels.General.TraceVerbose, e.Message);
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The song from the index. Throws <see cref="RequestFailedException"/> when the lookup fails:
+    /// a 404 when there's no such song, anything else when Search couldn't answer.
+    /// </summary>
+    protected virtual async Task<Song> LoadSong(Guid id)
     {
         try
         {
@@ -137,11 +154,6 @@ public class SongIndex
         {
             throw SearchTimedOut(ex);
         }
-        catch (RequestFailedException e)
-        {
-            Trace.WriteLineIf(TraceLevels.General.TraceVerbose, e.Message);
-            return null;
-        }
     }
 
     /// <summary>
@@ -166,8 +178,9 @@ public class SongIndex
         new("Azure Search service is unavailable: the request timed out", ex);
 
     /// <summary>
-    /// The saved songs, never DanceStats' cached copies: callers merge and edit these, and the cache
-    /// may hold the fallback snapshot, whose histories have anonymized users.
+    /// The songs as last saved, leaving out any that don't exist. Callers merge, edit and delete
+    /// these, so they never come from the fallback snapshot, whose histories have anonymized users,
+    /// and a lookup that fails throws rather than looking like a song that isn't there.
     /// </summary>
     public async Task<IEnumerable<Song>> FindSongs(IEnumerable<Guid> ids)
     {
@@ -175,9 +188,29 @@ public class SongIndex
         var songs = new List<Song>();
         foreach (var id in ids)
         {
-            songs.Add(await FindSong(id));
+            var song = DanceMusicService.DanceStats.FindUpdatedSong(id) ?? await LoadSavedSong(id);
+            if (song != null)
+            {
+                songs.Add(song);
+            }
         }
         return songs;
+    }
+
+    private async Task<Song> LoadSavedSong(Guid id)
+    {
+        try
+        {
+            return await LoadSong(id);
+        }
+        catch (RequestFailedException ex) when (ex.Status == 404)
+        {
+            return null;
+        }
+        catch (RequestFailedException ex)
+        {
+            throw new InvalidOperationException($"Azure Search service is unavailable: {ex.Status}", ex);
+        }
     }
 
     internal async Task<IEnumerable<Song>> SongsFromList(string list)
