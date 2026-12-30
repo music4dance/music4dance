@@ -6,8 +6,12 @@ using m4d.Utilities;
 using m4dModels;
 
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+
+using Moq;
 
 namespace m4d.Tests.Services;
 
@@ -240,6 +244,66 @@ public class UsageLogExportTests
         // Row 4 is 13 months less a minute old: still kept
         CollectionAssert.AreEqual(new long[] { 4, 5, 6, 8 }, Ids(context));
     }
+
+    /// <summary>Fails every async save after the first <paramref name="succeed"/>.</summary>
+    private sealed class FailingSaves(int succeed) : SaveChangesInterceptor
+    {
+        private int _saves;
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData,
+            InterceptionResult<int> result, CancellationToken cancellationToken = default) =>
+            ++_saves > succeed
+                ? throw new TimeoutException("Execution Timeout Expired")
+                : base.SavingChangesAsync(eventData, result, cancellationToken);
+    }
+
+    /// <summary>The log entries written to a mock logger (as in TimedTokenCredentialTests).</summary>
+    private static List<(LogLevel Level, string Message, Exception Exception)> Entries(
+        Mock<ILogger<UsageLogExportService>> logger) =>
+    [
+        .. logger.Invocations
+            .Where(i => i.Method.Name == nameof(ILogger.Log))
+            .Select(i => (i.Arguments[0] is LogLevel level ? level : LogLevel.None,
+                $"{i.Arguments[2]}", (i.Arguments[3] as Exception)!)),
+    ];
+
+    [TestMethod]
+    public async Task Trim_AFailedBatch_KeepsTheEarlierBatches_AndSaysHowFarItGot()
+    {
+        var store = new FakeStore();
+        store.Files["archive/usage-2025-10-1-3.tsv.gz"] = [];
+        var name = $"usage-trim-{Guid.NewGuid()}";
+        using (var seed = Context(name))
+        {
+            seed.UsageLog.AddRange(Aged(1, 15), Aged(2, 15, 1), Aged(3, 15, 2));
+            _ = await seed.SaveChangesAsync();
+        }
+        var logger = new Mock<ILogger<UsageLogExportService>>();
+        var trimmer = new UsageLogExportService(store,
+            new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
+            logger.Object, new FixedTime(Now))
+        {
+            RetentionMonths = 13,
+            DeleteRows = 1,
+            DeletePause = TimeSpan.Zero,
+        };
+
+        using var context = Context(name, new FailingSaves(succeed: 1));
+        var deleted = await trimmer.TrimAsync(context, CancellationToken.None);
+
+        Assert.AreEqual(1L, deleted);
+        using (var check = Context(name))
+        {
+            CollectionAssert.AreEqual(new long[] { 2, 3 }, Ids(check));
+        }
+        var warning = Entries(logger).Single(e => e.Level == LogLevel.Warning);
+        Assert.IsInstanceOfType<TimeoutException>(warning.Exception);
+        Assert.Contains("Trim batch 2 failed after 1 rows", warning.Message);
+    }
+
+    private static DanceMusicContext Context(string name, params IInterceptor[] interceptors) =>
+        new(new DbContextOptionsBuilder<DanceMusicContext>().UseInMemoryDatabase(name)
+            .AddInterceptors(interceptors).Options);
 
     [TestMethod]
     public async Task Trim_KeepsRowsNoFileHas()
