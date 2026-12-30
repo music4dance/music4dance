@@ -320,7 +320,9 @@ archive. Production keeps 13 months; the files keep everything.
   timeout, which cancelled the rebuild, so `/UsageLog` kept failing until they were updated by
   hand.
 - **Failures** are a `[UsageExport] Export or trim failed` warning, retried at the next run. A
-  failed export skips that night's trim. Each run logs
+  failed export skips that night's trim. A failed trim batch is its own warning,
+  `[UsageExport] Trim batch N failed after R rows … in B batch(es)`: the batches before it stay
+  deleted, and the statistics are still updated. Each run logs
   `[UsageExport] Exported N rows in F file(s), through Id X` or `Nothing new past Id X`.
 - **Reading it:** `fetch_logs.py usage` downloads new files into `local/logs/usage/`, and the
   local Backup & Restore page's **Pull usage from production** loads them

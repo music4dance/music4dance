@@ -243,7 +243,8 @@ public class UsageLogExportService(
     /// <summary>
     /// Deletes the rows dated more than <see cref="RetentionMonths"/> ago whose Ids are in the
     /// stored files (<see cref="ExportedThrough"/>), oldest first, <see cref="DeleteRows"/> at a
-    /// time, for up to <see cref="DeleteBudget"/>. Returns the number deleted.
+    /// time, for up to <see cref="DeleteBudget"/>. Returns the number deleted. A batch that fails
+    /// ends the trim with a warning, not an exception: the batches before it stay deleted.
     /// </summary>
     public async Task<long> TrimAsync(DanceMusicContext context, CancellationToken cancellationToken)
     {
@@ -290,6 +291,14 @@ public class UsageLogExportService(
             logger.LogInformation(
                 "[UsageExport] Trimmed {Rows} rows dated before {Cutoff:yyyy-MM-dd} in {Batches} batch(es), in {Elapsed}",
                 total, cutoff, batches, timeProvider.GetElapsedTime(started));
+        }
+        catch (Exception e) when (!cancellationToken.IsCancellationRequested)
+        {
+            // Logged here, not left to TryExportAsync, so the warning says how far the night got:
+            // the batches before the failed one are committed, and only it rolls back.
+            logger.LogWarning(e,
+                "[UsageExport] Trim batch {Batch} failed after {Rows} rows dated before {Cutoff:yyyy-MM-dd} in {Batches} batch(es), in {Elapsed}; the next run carries on",
+                batches + 1, total, cutoff, batches, timeProvider.GetElapsedTime(started));
         }
         finally
         {
