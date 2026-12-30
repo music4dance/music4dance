@@ -1,7 +1,9 @@
-import { expect, type Page, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
 import { login } from "../fixtures/auth";
+import { submitAdvancedSearch } from "../fixtures/search";
 import { findSeededSong } from "../fixtures/songs";
+import { expect, test } from "../fixtures/test";
 
 // Builds a user activity search ("songs I voted for Argentine Tango") through the Advanced Search
 // form's activity rows and checks it finds a song the tester just voted for. The vote clause
@@ -68,19 +70,7 @@ test("finds the songs the signed-in user voted for through an activity row", asy
       "including songs I voted for Argentine Tango",
     );
 
-    // #sort is `required` and its default option binds to null (see custom-search.spec.ts)
-    await page.locator("#sort").selectOption({ label: "Title" });
-
-    const submit = page.getByRole("button", {
-      name: "Submit",
-      exact: true,
-    });
-    await expect(async () => {
-      await submit.click();
-      await expect(page).toHaveURL(/\/song\/filtersearch\?filter=/, {
-        timeout: 3_000,
-      });
-    }).toPass({ timeout: 20_000 });
+    await submitAdvancedSearch(page, "Title");
 
     const filter = decodeURIComponent(new URL(page.url()).searchParams.get("filter") ?? "");
     expect(filter).toContain("me|d:ATN");

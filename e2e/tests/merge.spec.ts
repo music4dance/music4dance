@@ -1,6 +1,7 @@
-import { expect, type Page, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
 import { login } from "../fixtures/auth";
+import { expect, test } from "../fixtures/test";
 
 // Merging songs from a song list (AdminFooter's Multi-Edit → Merge): SongIndex.SimpleMergeSongs
 // weaves both histories together, then the merged song opens in the editor, where each key field

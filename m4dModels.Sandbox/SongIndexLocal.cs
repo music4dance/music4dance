@@ -51,10 +51,79 @@ public class SongIndexLocal : SongIndex
     /// </summary>
     protected override Task<IEnumerable<Song>> SongsFromTitle(string title)
     {
-        var words = System.Text.RegularExpressions.Regex.Split(title ?? "", @"\W+").Where(w => w.Length > 0).ToList();
+        var words = Words(title);
         return Task.FromResult<IEnumerable<Song>>(_songStore.Values
             .Where(s => words.Any(w => ContainsText(s.Title, w)))
             .ToList());
+    }
+
+    private static List<string> Words(string text) =>
+        [.. System.Text.RegularExpressions.Regex.Split(text ?? "", @"\W+").Where(w => w.Length > 0)];
+
+    /// <summary>
+    /// The Add Song page's catalog search (GET /api/song?title=&amp;artist=), over the saved songs:
+    /// like the search service, any word may match in either field and up to 50 songs come back.
+    /// Songs matching more of the words come first, which is as close as this gets to relevance.
+    /// </summary>
+    public override Task<IEnumerable<Song>> SongsFromTitleArtist(string title, string artist,
+        SearchClient client = null)
+    {
+        var words = Words($"{title} {artist}").Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        return Task.FromResult<IEnumerable<Song>>([.. _songStore.Values
+            .Where(s => !s.IsNull)
+            .Select(s => (Song: s, Hits: words.Count(w => ContainsText(s.Title, w) || ContainsText(s.Artist, w))))
+            .Where(m => m.Hits > 0)
+            .OrderByDescending(m => m.Hits)
+            .Take(50)
+            .Select(m => m.Song)]);
+    }
+
+    /// <summary>
+    /// The search box's type-ahead, over the titles, artists and albums of the saved songs that a
+    /// default search can show. The real suggester also covers tags and matches word prefixes only.
+    /// </summary>
+    public override Task<SuggestionList> AzureSuggestions(string query)
+    {
+        var suggestions = _songStore.Values
+            .Where(s => !s.IsNull && PassesCruft(s, CruftFilter.NoCruft))
+            .SelectMany(s => new[] { s.Title, s.Artist }.Concat(s.Albums?.Select(a => a.Name) ?? [])
+                .Where(text => ContainsText(text, query))
+                .Select(text => new Suggestion { Value = text, Data = s.SongId.ToString() }))
+            .Distinct(new SuggestionComparer())
+            .Take(10)
+            .ToList();
+
+        return Task.FromResult(new SuggestionList { Query = query, Suggestions = suggestions });
+    }
+
+    /// <summary>The counts on a user's profile page, from the same filter as the real index.</summary>
+    public override async Task<int> UserSongCount(string user, bool? like)
+    {
+        var filter = SongFilter.Create(false, "");
+        filter.User = new UserQuery(user, true, like).Query;
+        return (int)(await Search(filter, 1, CruftFilter.AllCruft)).TotalCount;
+    }
+
+    /// <summary>
+    /// Mirrors SongIndex.FindAlbum: songs with an album whose name contains
+    /// <paramref name="name"/>. Returns copies, because the album page trims each song it's given
+    /// down to the one album (AlbumViewModel.Create), and these are the stored songs themselves.
+    /// </summary>
+    public override async Task<IEnumerable<Song>> FindAlbum(
+        string name, CruftFilter cruft = CruftFilter.NoCruft)
+    {
+        var matches = _songStore.Values
+            .Where(s => !s.IsNull && PassesCruft(s, cruft) &&
+                (s.Albums?.Any(a => ContainsText(a.Name, name)) ?? false))
+            .ToList();
+
+        var copies = new List<Song>();
+        foreach (var song in matches)
+        {
+            copies.Add(await Song.Create(song, DanceMusicService));
+        }
+
+        return copies;
     }
 
     // Override the virtual EditSong method to capture calls
@@ -277,12 +346,10 @@ public class SongIndexLocal : SongIndex
     /// generating and re-parsing an OData filter string against a real Azure index - see
     /// architecture/dev-testing/contributor-test-environments.md L1f, option A. Covers the common
     /// cases (dance selection/threshold, tags, tempo/length range, keyword substring match, sort,
-    /// paging, cruft, and every user clause through UserFilter.Matches, so SongSearch sends
-    /// predicate searches here rather than through StreamAll). Known gaps, left for a later pass
-    /// since a partially-correct filter already beats today's always-empty result:
-    /// raw/customsearch filters (SongFilter.IsRaw - falls back to keyword+sort+paging only, no
-    /// filtering), per-dance-scoped tag queries (DanceQueryItem.TagQuery), and
-    /// Purchase/service-availability filtering.
+    /// paging, cruft, per-dance tags, music services, and every user clause through
+    /// UserFilter.Matches, so SongSearch sends predicate searches here rather than through
+    /// StreamAll). Known gap: raw/customsearch filters (SongFilter.IsRaw) fall back to
+    /// keyword+sort+paging only, with no filtering.
     /// </summary>
     public override Task<SearchResults> Search(
         SongFilter filter, int? pageSize = null, CruftFilter cruft = CruftFilter.NoCruft,
@@ -306,12 +373,19 @@ public class SongIndexLocal : SongIndex
                 .Where(s => PassesCruft(s, cruft))
                 .Where(s => MatchesDanceQuery(s, filter.DanceQuery, cruft))
                 .Where(s => MatchesTagQuery(s, filter.TagQuery))
+                .Where(s => MatchesPurchase(s, filter))
                 .Where(s => filter.UserFilter.Matches(s, SafeTagManager(), filter.DanceQuery.Dances))
                 .Where(s => MatchesRange(s, filter, singleDanceId));
 
             if (filter.SongSort.Id == SongSort.Comments)
             {
                 matches = matches.Where(HasAnyComments);
+            }
+
+            // Mirrors SongFilter.BuildOdataFilter: a numeric sort drops the songs with no value
+            if (filter.SongSort.Numeric)
+            {
+                matches = matches.Where(s => HasSortValue(s, filter.SongSort.Id, singleDanceId));
             }
         }
 
@@ -390,7 +464,8 @@ public class SongIndexLocal : SongIndex
             }
 
             itemResults.Add(matchingDances.Any(d =>
-                VoteMatches(song.FindRating(d.Id), item.Threshold, includeUnconfirmed)));
+                VoteMatches(song.FindRating(d.Id), item.Threshold, includeUnconfirmed) &&
+                MatchesDanceTagQuery(song.FindRating(d.Id), item.TagQuery)));
         }
 
         if (itemResults.Count == 0)
@@ -422,23 +497,33 @@ public class SongIndexLocal : SongIndex
             return true;
         }
 
+        var (songTags, danceAllTags) = BuildTagSets(song);
+        return MatchesTagQuery(tagQuery, (tagClass, name) =>
+            TagPresent(tagClass, name, songTags, danceAllTags, tagQuery.ExcludeDanceTags));
+    }
+
+    // Tags attached to one selected dance (DanceQueryItem.TagQuery) are looked up only on that
+    // dance's rating, never on the song
+    private static bool MatchesDanceTagQuery(DanceRating dr, TagQuery tagQuery) =>
+        tagQuery == null || tagQuery.IsEmpty || MatchesTagQuery(tagQuery, (tagClass, name) =>
+            dr?.TagSummary.GetTagSet(tagClass).Contains(name, StringComparer.OrdinalIgnoreCase) ?? false);
+
+    private static bool MatchesTagQuery(TagQuery tagQuery, Func<string, string, bool> isPresent)
+    {
         var tagList = tagQuery.TagList;
         var include = tagList.IsQualified ? tagList.ExtractAdd() : tagList;
         var exclude = tagList.IsQualified ? tagList.ExtractRemove() : new TagList();
 
-        var (songTags, danceAllTags) = BuildTagSets(song);
-
         foreach (var tagClass in s_tagClasses)
         {
             var incNames = include.Filter(tagClass).Strip();
-            if (incNames.Count > 0 &&
-                !incNames.All(n => TagPresent(tagClass, n, songTags, danceAllTags, tagQuery.ExcludeDanceTags)))
+            if (!incNames.All(n => isPresent(tagClass, n)))
             {
                 return false;
             }
 
             var excNames = exclude.Filter(tagClass).Strip();
-            if (excNames.Any(n => TagPresent(tagClass, n, songTags, danceAllTags, tagQuery.ExcludeDanceTags)))
+            if (excNames.Any(n => isPresent(tagClass, n)))
             {
                 return false;
             }
@@ -530,6 +615,29 @@ public class SongIndexLocal : SongIndex
 
         return true;
     }
+
+    // Mirrors SongFilter.ODataPurchase: on any of the included services, on none of the excluded
+    private static bool MatchesPurchase(Song song, SongFilter filter)
+    {
+        var (include, exclude) = filter.SplitPurchase();
+        var included = KnownServices(include);
+        return (included.Count == 0 || included.Any(IsOn)) && !KnownServices(exclude).Any(IsOn);
+
+        bool IsOn(char cid) => song.Purchase?.Contains(cid) ?? false;
+    }
+
+    private static List<char> KnownServices(string services) =>
+        [.. (services ?? "").Where(c => MusicService.GetService(c) != null)];
+
+    private static bool HasSortValue(Song song, string sortId, string singleDanceId) =>
+        sortId switch
+        {
+            SongSort.Tempo => (GetEffectiveTempo(song, singleDanceId) ?? 0) != 0,
+            SongIndex.BeatField => (song.Danceability ?? 0) != 0,
+            Song.EnergyField => (song.Energy ?? 0) != 0,
+            SongIndex.MoodField => (song.Valence ?? 0) != 0,
+            _ => true,
+        };
 
     private static bool ContainsText(string haystack, string needle) =>
         !string.IsNullOrEmpty(haystack) && haystack.Contains(needle, StringComparison.OrdinalIgnoreCase);

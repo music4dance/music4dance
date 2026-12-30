@@ -325,7 +325,7 @@ public class SongFilter
     // means available on neither, "SNR" means available on Spotify but not ISRC.
     private const char ExcludeSplit = 'N';
 
-    private (string Include, string Exclude) SplitPurchase()
+    public (string Include, string Exclude) SplitPurchase()
     {
         if (string.IsNullOrWhiteSpace(Purchase))
         {

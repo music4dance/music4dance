@@ -1,4 +1,4 @@
-import { test } from "@playwright/test";
+import { test } from "../fixtures/test";
 
 // Deferred out of the first round (see architecture/dev-testing/playwright-e2e-testing.md's
 // Coverage Plan): PlayListController's Create/Update actions are [Authorize(Roles = SiteAdminRole)] and

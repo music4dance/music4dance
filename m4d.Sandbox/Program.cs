@@ -1,12 +1,18 @@
 using m4d.Areas.Identity;
 using m4d.Configuration;
 using m4d.Services.ServiceHealth;
+using m4d.Utilities;
 
 using m4dModels;
 using m4dModels.Sandbox;
 
+using Azure;
+using Azure.Search.Documents;
+using Azure.Search.Documents.Models;
+
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Azure;
 using Microsoft.Extensions.FileProviders;
 
 // The no-external-service local server: builds on the real m4d controllers/views/middleware
@@ -18,10 +24,15 @@ const string SandboxDbName = "m4d-sandbox";
 const string DefaultLocalDbConnectionString =
     "Server=(localdb)\\mssqllocaldb;Database=m4d;Trusted_Connection=True;MultipleActiveResultSets=true";
 
-// Resets the static DanceLibrary.Dances registry from the embedded sandbox dataset before
+// The same dance catalog the client is built with, so the two agree on every dance and
+// competition category
+var danceFiles = new LocalDanceStatsFileManager(Path.GetFullPath(Path.Combine(
+    Directory.GetCurrentDirectory(), "..", "m4d", "ClientApp", "src", "assets", "content")));
+
+// Resets the static DanceLibrary.Dances registry from that catalog before
 // anything touches DanceStatsManager - DanceStats.DanceObject/.DanceName resolve against this
 // registry, and without it DanceStatsHostedService fails during its own startup.
-await SandboxServiceFactory.LoadDances();
+await SandboxServiceFactory.LoadDances(danceFiles);
 
 var sandboxOptions = new M4dApplicationOptions { ConfigureDatabase = false, ConfigureSearch = false };
 
@@ -66,7 +77,10 @@ builder.Services.AddDbContext<DanceMusicContext>(options =>
 });
 
 builder.Services.AddSingleton<ISearchServiceManager, LocalSearchServiceManager>();
-builder.Services.AddSingleton<IDanceStatsManager>(new DanceStatsManager(new LocalDanceStatsFileManager()));
+builder.Services.AddSingleton<IDanceStatsManager>(new DanceStatsManager(danceFiles));
+
+// The site search's index of the site's own pages (APIControllers/SearchController)
+builder.Services.AddSingleton<IAzureClientFactory<SearchClient>, EmptyPageSearch.Factory>();
 
 var mailDirectory = Path.Combine(builder.Environment.ContentRootPath, "..", "local", "mail");
 builder.Services.AddTransient<Microsoft.AspNetCore.Identity.UI.Services.IEmailSender>(
@@ -96,6 +110,25 @@ using (var scope = app.Services.CreateScope())
     await UserManagerHelpers.SeedData(userManager, roleManager, builder.Configuration);
 }
 
+// Kestrel has to start before the songs can be seeded (see StartAsync below), so answer 503 until
+// they are. Otherwise a client that waits for the server, as Playwright's webServer check does,
+// would start on an empty song library.
+var seeded = false;
+app.Use(async (context, next) =>
+{
+    if (!Volatile.Read(ref seeded))
+    {
+        context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+        context.Response.Headers.RetryAfter = "1";
+        // Reloads the page in a browser that a launch profile opened too early
+        context.Response.Headers["Refresh"] = "1";
+        await context.Response.WriteAsync("The sandbox is still seeding its songs. Try again in a moment.");
+        return;
+    }
+
+    await next(context);
+});
+
 await app.UseM4dPipeline(connectionString: null, useProdDb: false, useTestDb: false, appOptions: sandboxOptions);
 
 // Starts Kestrel and runs every IHostedService.StartAsync - including DanceStatsHostedService,
@@ -119,14 +152,21 @@ using (var scope = app.Services.CreateScope())
         sp.GetRequiredService<DanceMusicContext>(), sp.GetRequiredService<UserManager<ApplicationUser>>(),
         sp.GetRequiredService<ISearchServiceManager>(), sp.GetRequiredService<IDanceStatsManager>());
 
-    seededSongs = await SeedSongs(dms);
+    // Not with LocalDB: that database is persistent, and usually loaded with its own dances and users
+    if (!useLocalDb)
+    {
+        await SeedDances(dms);
+    }
+    seededSongs = await SeedSongs(dms, seedVoters: !useLocalDb);
 }
+
+Volatile.Write(ref seeded, true);
 
 PrintStartupBanner(app, builder.Configuration, seededSongs, useLocalDb);
 
 await app.WaitForShutdownAsync();
 
-static async Task<List<(Guid Id, string Title)>> SeedSongs(DanceMusicService dms)
+static async Task<List<(Guid Id, string Title)>> SeedSongs(DanceMusicService dms, bool seedVoters)
 {
     var rawSongs = await SandboxServiceFactory.LoadCachedSongs();
 
@@ -155,9 +195,73 @@ static async Task<List<(Guid Id, string Title)>> SeedSongs(DanceMusicService dms
         }
     }
 
+    if (seedVoters)
+    {
+        await SeedVoters(dms.UserManager, songs);
+    }
+
     await dms.SongIndex.SaveSongs(songs);
 
     return [.. songs.Select(s => (s.SongId, s.Title))];
+}
+
+// The database's side of the dances, which holds what an admin can edit on a dance page: its
+// description and links. Without these rows that edit is a 404 (DanceMusicCoreService.EditDance).
+static async Task SeedDances(DanceMusicService dms)
+{
+    var stats = dms.DanceStats;
+    dms.Context.Dances.AddRange(stats.Dances.Concat(stats.Groups)
+        .GroupBy(d => d.DanceId)
+        .Select(g => g.First())
+        .Select(d => new Dance
+        {
+            Id = d.DanceId,
+            Description = d.Description ?? "",
+            DanceLinks = [.. (d.DanceLinks ?? []).Select(l => new DanceLink
+            {
+                Id = l.Id, DanceId = d.DanceId, Description = l.Description, Link = l.Link
+            })],
+        }));
+    _ = await dms.Context.SaveChangesAsync();
+}
+
+// Creates the users that the seeded songs' histories name. A history user the database doesn't know
+// is sent to anonymous visitors as *UNAVAILABLE* (UserMapper.AnonymizeAll), and the client then
+// counts all of a song's voters as that one user, so its vote totals disagree with the server's.
+static async Task SeedVoters(UserManager<ApplicationUser> userManager, IEnumerable<Song> songs)
+{
+    var voters = songs
+        .SelectMany(s => s.SongProperties)
+        .Where(p => p.BaseName == Song.UserField && !string.IsNullOrWhiteSpace(p.Value))
+        .Select(p => new ModifiedRecord(p.Value))
+        .GroupBy(m => m.UserName, StringComparer.OrdinalIgnoreCase)
+        .Select(g => g.First())
+        .ToList();
+
+    foreach (var voter in voters)
+    {
+        if (await userManager.FindByNameAsync(voter.UserName) != null)
+        {
+            continue;
+        }
+
+        // The email's domain is what marks a pseudo user (ApplicationUser.IsPseudo)
+        var result = await userManager.CreateAsync(new ApplicationUser
+        {
+            UserName = voter.UserName,
+            Email = $"{Guid.NewGuid():N}@{(voter.IsPseudo ? "music4dance.net" : "example.com")}",
+            EmailConfirmed = true,
+            Privacy = (byte)(voter.IsPseudo ? 255 : 0),
+        });
+        if (!result.Succeeded)
+        {
+            Console.WriteLine($"WARNING: Skipped the seed user '{voter.UserName}': " +
+                string.Join("; ", result.Errors.Select(e => e.Description)));
+        }
+    }
+
+    // A request that came in while this ran may have cached the user list without them
+    UserMapper.Clear();
 }
 
 static void PrintStartupBanner(
@@ -192,7 +296,7 @@ static void PrintStartupBanner(
     }
     if (seededSongs.Count > 8)
     {
-        Console.WriteLine($"   ... and {seededSongs.Count - 8} more, only reachable directly by SongId until search lands");
+        Console.WriteLine($"   ... and {seededSongs.Count - 8} more, through the song library");
     }
     Console.WriteLine();
     Console.WriteLine(" ⚠ Search relevance is NOT representative - SongIndexLocal is an in-memory");
@@ -211,5 +315,19 @@ static void PrintSeededUser(IConfiguration configuration, string role, string co
     if (!string.IsNullOrEmpty(name))
     {
         Console.WriteLine($"   - {name,-10} ({role}) — {covers}");
+    }
+}
+
+// The sandbox has no index of the site's pages, so a page search finds nothing
+internal sealed class EmptyPageSearch : SearchClient
+{
+    public override Task<Response<SearchResults<T>>> SearchAsync<T>(
+        string searchText, SearchOptions options = null, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Response.FromValue(
+            SearchModelFactory.SearchResults<T>([], 0, null, null, null), null));
+
+    internal sealed class Factory : IAzureClientFactory<SearchClient>
+    {
+        public SearchClient CreateClient(string name) => new EmptyPageSearch();
     }
 }

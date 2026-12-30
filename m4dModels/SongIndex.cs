@@ -1320,7 +1320,7 @@ public class SongIndex
         return await SongsFromAzureResult(response);
     }
 
-    public async Task<int> UserSongCount(string user, bool? like)
+    public virtual async Task<int> UserSongCount(string user, bool? like)
     {
         var filter = Manager.GetSongFilter();
         filter.User = new UserQuery(user, true, like).Query;
@@ -1936,7 +1936,7 @@ public class SongIndex
     /// <see cref="MaxFieldMatches"/> most relevant come back. An exact-match filter on the title
     /// runs alongside it, so songs carrying exactly this title are always included.
     /// </summary>
-    public async Task<IEnumerable<Song>> FindAlbum(string name, CruftFilter cruft = CruftFilter.NoCruft)
+    public virtual async Task<IEnumerable<Song>> FindAlbum(string name, CruftFilter cruft = CruftFilter.NoCruft)
     {
         var exactOptions = new SearchOptions
         {
@@ -2015,7 +2015,8 @@ public class SongIndex
         return await CreateSongs(response.GetResults());
     }
 
-    public async Task<IEnumerable<Song>> SongsFromTitleArtist(string title, string artist,
+    // Overridden by the in-memory test index, which has no search service behind it
+    public virtual async Task<IEnumerable<Song>> SongsFromTitleArtist(string title, string artist,
         SearchClient client = null)
     {
         var options = new SearchOptions
@@ -2140,7 +2141,7 @@ public class SongIndex
             [.. categories.Split(',').Select(c => $"{c},count:{count}")]);
     }
 
-    public async Task<SuggestionList> AzureSuggestions(string query)
+    public virtual async Task<SuggestionList> AzureSuggestions(string query)
     {
         try
         {

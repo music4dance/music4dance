@@ -1,7 +1,8 @@
-import { expect, type Page, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
 import { login } from "../fixtures/auth";
 import { findSeededSong } from "../fixtures/songs";
+import { expect, test } from "../fixtures/test";
 
 // As the plain "tester" account, cast a dance-rating vote on a seeded song, verify the
 // displayed total changes, then use the existing "Undo My Changes" button

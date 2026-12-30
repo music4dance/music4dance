@@ -1,6 +1,5 @@
-import { expect, test } from "@playwright/test";
-
 import { credentialsFor, login, type SandboxTier } from "../fixtures/auth";
+import { expect, test } from "../fixtures/test";
 
 // MainMenu.vue renders `{{ context.userName }}` when MenuContext.userName is set (and a
 // "Login" nav item otherwise), and gates a whole "Admin" nav dropdown (#admin-menu) on

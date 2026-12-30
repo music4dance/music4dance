@@ -1,6 +1,7 @@
-import { expect, type Locator, type Page, test } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { login } from "../fixtures/auth";
+import { expect, test } from "../fixtures/test";
 
 // The shared-id review (/SharedIds, the shared-id-review page app): songs that hold the same
 // service id are queued in clusters, and the reviewer merges them or marks them not the same.

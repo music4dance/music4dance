@@ -437,15 +437,31 @@ that overload directly instead of pre-flattening to `SearchOptions` and calling 
 override. The base (Azure-backed) implementation is unchanged — it still does the same
 flattening inline — so production behavior is identical. Tests:
 `m4dModels.Tests/SongIndexLocalSearchTests.cs` (dance threshold, tempo range, keyword substring,
-tag include, sort direction, paging/total-count). Left as explicit gaps, matching the "long tail
-can land incrementally" cost note below: raw/customsearch filters (`SongFilter.IsRaw` — falls
-back to keyword+sort+paging only, no structured filtering), per-dance-scoped tag queries
-(`DanceQueryItem.TagQuery`), and Purchase/service-availability filtering. User clauses, including
+tag include, per-dance tags, music services, sort direction, paging/total-count). One explicit gap
+is left: raw/customsearch filters (`SongFilter.IsRaw`) fall back to keyword+sort+paging only, with
+no structured filtering. User clauses, including
 votes and tags, are evaluated exactly by `UserFilter.Matches`; since `SongIndexLocal` doesn't apply
 OData (`AppliesODataFilters` is false), `SongSearch` sends predicate searches to it rather than
-through `StreamAll`. The free-text search box and a few narrower flows
-(`SimpleSearch`, `FindArtist`, `SongsFromTitle`, `SongsFromTitleArtist`, `List`) still call the
-private `DoSearch` directly and aren't intercepted — only the filter/sort/browse path is covered.
+through `StreamAll`. The narrower lookups have their own overrides: `FindArtist`, `FindAlbum`,
+`SongsFromTitle`, `SongsFromTitleArtist` (Add Song), `AzureSuggestions` (search type-ahead) and
+`UserSongCount` (user profiles). `SimpleSearch` and `GetTagFacets` still call the private `DoSearch`
+directly, so they fail in the sandbox.
+
+**What the host seeds besides songs** (`m4d.Sandbox/Program.cs`), so that pages behave as they do in
+production:
+
+- The dance catalog is the client's own (`m4d/ClientApp/src/assets/content/`), not the frozen copy
+  in `TestData/` that unit tests use, so the server and client agree on every dance.
+- A database row per dance, which editing a dance page needs.
+- A user for everyone the seeded songs' histories name. Without them, an anonymous visitor gets
+  every voter as `*UNAVAILABLE*`, and the client counts them all as one
+  (see [user-name-visibility](../users-admin/user-name-visibility.md)).
+- An empty index of the site's pages, so the site search finds songs but no pages.
+
+The dance rows and users are skipped with `SANDBOX_USE_LOCALDB`, since that database is persistent.
+
+Kestrel has to start before the songs can be seeded, so the host answers every request with a 503
+until seeding is done.
 
 This was flagged as needed back in the original L1a table (_"gains free-text title/artist
 search, dance-filter matching, and paging — needed once results get rendered for a person

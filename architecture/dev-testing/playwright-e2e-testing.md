@@ -1,8 +1,8 @@
 # Playwright End-to-End Testing
 
 **Type:** Reference
-**Status:** Current. Implemented; `e2e/tests/` has 14 spec files as of 2026-12-26 (8 when first written).
-**Last verified:** 2026-10-01 (file references checked)
+**Status:** Current. Implemented; `e2e/tests/` has 22 spec files, about 75 tests, as of 2026-12-29.
+**Last verified:** 2026-12-29 (coverage tables checked against the specs)
 **Code:** `e2e/`, `.github/workflows/e2e.yaml`
 
 **Context:** [contributor-test-environments.md](contributor-test-environments.md) built
@@ -81,25 +81,17 @@ e2e/
   playwright.config.ts
   tsconfig.json
   fixtures/
-    auth.ts            # login(page, tier) helper — admin / editor / tester
-    songs.ts           # findSeededSong(page, danceId) — search UI, not hardcoded GUIDs
-  tests/
-    smoke.spec.ts       # home, chrome, dance index/details render
-    auth.spec.ts        # login as each seeded tier, role-gated UI visibility
-    search-and-browse.spec.ts   # dance/tag filter, sort, paging via the real UI
-    song-links.spec.ts  # dance/tag modal links and filtersearch URLs reach a song list (read-only)
-    voting.spec.ts      # vote a dance rating, verify total and own-vote state after reload, undo
-    likes.spec.ts       # like then block a song, verify own-like state after each reload, undo
-    tagging.spec.ts     # add/remove a tag, verify TagListEditor state
-    playlist.spec.ts    # create a playlist from search results
-    custom-search.spec.ts      # build a filter via UI, assert the URL round-trips
-    merge.spec.ts       # merge two songs from a list, pick fields from either in the editor
-    shared-ids.spec.ts  # shared-id review: Not the same, and Merge groups with a picked title
+    test.ts             # the suite's own `test`: fails on script errors (see below)
+    auth.ts             # login(page, tier) helper — admin / editor / tester
+    songs.ts            # findSeededSong(page, danceId), saveSongChanges(page)
+    search.ts           # results-list readers, submitAdvancedSearch(page, sort)
+    artists.ts          # artist index and credit helpers
+  tests/                # one file per area; see Coverage Plan
   .gitignore            # test-results/, playwright-report/, blob-report/
 ```
 
 Kept deliberately flat — a handful of small fixture helpers, not a full page-object framework.
-Per CLAUDE.md, no abstraction beyond what seven-ish spec files actually need.
+Per CLAUDE.md, no abstraction beyond what the spec files actually need.
 
 ### Local setup
 
@@ -122,7 +114,9 @@ cd e2e && yarn test
 
 `playwright.config.ts`'s `webServer` option launches `dotnet run --project ../m4d.Sandbox`
 itself (Playwright's built-in support for "start a server, wait for it to respond, then run
-tests, then tear it down") — so a contributor doesn't need two terminals.
+tests, then tear it down") — so a contributor doesn't need two terminals. The sandbox answers
+every request with a 503 until its songs are seeded, which Playwright doesn't count as ready, so
+no test starts on an empty song library.
 
 That command passes **`-p:BaseOutputPath=local/build-out/`**, the same escape hatch CLAUDE.md
 documents for `Server: Build (Unlocked)`. `m4d.Sandbox` references `m4d`, so without it the
@@ -184,6 +178,22 @@ collide with leftovers from a previous failed run.
 If this becomes a bottleneck later, the next lever is `m4d.Sandbox`'s already-flagged, not-yet-
 built `/sandbox/reset` endpoint (contributor-test-environments.md, L1e open question) — reset
 between test files instead of relying on tests to self-clean. Not needed to start.
+
+### Every test also checks for script errors
+
+Import `test` and `expect` from `fixtures/test.ts`, not from `@playwright/test`. That `test` fails
+when a page it opened threw a `TypeError` or similar in one of the site's own bundles, even if
+everything the test looked at was fine. Vue logs an error thrown while rendering and carries on
+without that component, so a missing button or a half-empty row otherwise goes unnoticed. It
+ignores failed requests (the sandbox answers 503 for the services it can't stand in for) and
+scripts that aren't ours, so it also works against a deployed site.
+
+### Waiting for a save
+
+On a song page, save with `saveSongChanges(page)` before a reload. It waits for the Save button to
+go away, which happens only once the server has answered. Waiting for "Undo My Changes" isn't
+enough after an earlier save, because it's already showing, and a reload that beats the request
+loses the edit. That race failed a nightly run of `song-artists.spec.ts`.
 
 ### Selector strategy
 
@@ -303,9 +313,9 @@ much cheaper to write and run) continue to carry the depth.
 
 | Spec                        | Exercises                                                                                                                   | Why it earns a slot                                                                                                                                                             |
 | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `smoke.spec.ts`               | Home page loads; `PageFrame` chrome (nav, footer) present; dance index lists dances; a dance-details page renders           | Cheapest possible regression guard for "the app boots and serves real HTML/JS" — exactly the class of bug the `wwwroot/vclient` 500 and the missing `Vite:Server` config were    |
-| `auth.spec.ts`                | Login as each of the three seeded tiers (admin/editor/tester); role-gated UI is visible/absent correctly (e.g., `siteAdmin`-only buttons in `SongCore.vue`) | Proves the seeded-user story (L1d) actually gates the UI the way the design intends, not just that the accounts exist                                                          |
-| `search-and-browse.spec.ts`   | Filter the song list by dance + tempo range, sort by title, page through results                                            | Directly regression-tests L1f (`SongIndexLocal.Search`) through its real caller (`SongSearch.Search()`), the one path this whole environment previously couldn't exercise at all |
+| `smoke.spec.ts`               | Home page loads; `PageFrame` chrome (nav, footer) present; dance index loads           | Cheapest possible regression guard for "the app boots and serves real HTML/JS" — exactly the class of bug the `wwwroot/vclient` 500 and the missing `Vite:Server` config were    |
+| `auth.spec.ts`                | Login as each of the three seeded tiers (admin/editor/tester); the Admin menu shows for the admin only | Proves the seeded-user story (L1d) actually gates the UI the way the design intends, not just that the accounts exist                                                          |
+| `search-and-browse.spec.ts`   | Filter by dance and tag, and by tempo range through the form; sort by tempo from the column header, both ways; page through every result; the empty result; header search suggestions and the search page | Directly regression-tests L1f (`SongIndexLocal.Search`) through its real caller (`SongSearch.Search()`), the one path this whole environment previously couldn't exercise at all |
 | `song-links.spec.ts`          | The URL shapes a reader follows from a dance or tag (`/song/search/?dances=`, `v2-advanced-…` and `v2-filtersearch-…` filtersearch links), and the click path through `DanceModal`'s "List all" link and a `TagModal` option, each landing on a rendered song list | Read-only, so it can also run against a deployed site (`M4D_SANDBOX_URL=https://www.music4dance.net yarn test song-links`). Added after the 2026-12-26 outage, when these were the pages readers saw fail (see [deploy § Troubleshooting](../runbooks/deploy.md#troubleshooting)) |
 | `voting.spec.ts`              | As the plain tester, cast a dance-rating vote on a song; verify the displayed total changes, and that after a reload the vote still reads as tester's own; undo via "Undo My Changes" | Core site purpose — matching music to dances is driven by these votes; also the plain-tier account's reason for existing (L1d)                                                 |
 | `likes.spec.ts`               | As the plain tester, like a song then move it to the blocked list, reloading after each save to check the like still reads as tester's own; undo via "Undo My Changes" | Favorites/blocked lists are the core engaged-user feature; the reloads guard the private-account own-history case (see [user-name-visibility](../users-admin/user-name-visibility.md)) |
@@ -314,6 +324,22 @@ much cheaper to write and run) continue to carry the depth.
 
 Each of these should be **one or two tests per file**, not a matrix — e.g. `auth.spec.ts` is
 three short tests (one per tier), not a combinatorial sweep of every role-gated button.
+
+### Added since: the rest of the public pages
+
+| Spec | Exercises |
+| ---- | --------- |
+| `dance-details.spec.ts` | A dance's page: top ten, the link to its full list, its tag cloud; a dance group's page; an admin editing the description, and nobody else |
+| `album.spec.ts` | From a song's album list to the album page and back; an unknown album |
+| `tag-index.spec.ts` | The tag cloud's class filters, and a tag's song list |
+| `new-music.spec.ts` | Recently added, changed and commented |
+| `tempo-tools.spec.ts` | The tempo counter (clicks on a controlled clock, and a shared link) and the dance tempi table's filters |
+| `add-song.spec.ts` | The sign-in prompt, the catalog search that comes before a music service, and saving a new song |
+| `register.spec.ts` | Register, read the confirmation link from `local/mail`, confirm, sign in. Skipped when `M4D_SANDBOX_URL` is set, because the mail folder may be on another machine |
+| `pages.spec.ts` | Every other page: it loads, its heading shows, and no script errors. Also that the admin pages turn other accounts away. Add a new content page here |
+
+Looking a song up on Spotify or Apple Music isn't covered (see the non-goals). Nor is the
+`/tag/facets` admin page, whose counts come straight from an Azure Search facet query.
 
 ### Added since: individual artists
 
@@ -393,8 +419,8 @@ services" below, the Tier 1 table just hadn't caught up to that yet.
 
 ### Tier 2 — reasonable follow-ups, not part of the first cut
 
-Self-registration + the `FileEmailSender` `.eml` flow (mentioned as newly testable in L1e), the
-song-history viewer, `activity-log`, `admin-users`, `tempo-list`'s interactive checklist. None of these are core to "does music4dance match music to dances correctly" —
+The song-history viewer, and what the activity log, user administration and saved searches pages do
+beyond loading (`pages.spec.ts` covers that much). None of these are core to "does music4dance match music to dances correctly" —
 add them opportunistically when someone is already touching that area, not as a batch.
 
 ---
