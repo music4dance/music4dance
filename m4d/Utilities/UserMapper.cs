@@ -2,6 +2,13 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Data.SqlClient;
 
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+
 namespace m4d.Utilities;
 
 public static class UserMapper
@@ -130,7 +137,7 @@ public static class UserMapper
         {
             Id = history.Id,
             Properties = [.. history.Properties.Select(
-                p => p.Name == Song.UserField
+                p => IsUserProperty(p.Name)
                     ? new SongPropertySparse
                     {
                         Name = p.Name,
@@ -141,44 +148,63 @@ public static class UserMapper
         };
     }
 
+    private static bool IsUserProperty(string name) => name is Song.UserField or Song.UserProxy;
+
+    /// <summary>
+    /// Dance stats (<see cref="DanceStatsInstance.SaveToJson"/>) with the users in the cached
+    /// songs' histories anonymized as they are for a visitor who isn't signed in. For the snapshot
+    /// in source control, which is public both there and under wwwroot/content.
+    /// </summary>
+    public static string AnonymizeDanceStats(string json, IReadOnlyDictionary<string, UserInfo> dictionary)
+    {
+        // Without the users every name, pseudo-users included, would get a made-up ID
+        if (dictionary.Count == 0)
+        {
+            throw new InvalidOperationException("Can't anonymize the dance stats: no users are loaded");
+        }
+
+        using var reader = new JsonTextReader(new StringReader(json)) { DateParseHandling = DateParseHandling.None };
+        var stats = JObject.Load(reader);
+        if (stats["cachedSongs"] is JArray songs)
+        {
+            stats["cachedSongs"] = new JArray(songs.Select(s => AnonymizeSong((string)s, dictionary)));
+        }
+
+        return stats.ToString(Formatting.Indented);
+    }
+
+    // A serialized song is name=value properties separated by tabs
+    private static string AnonymizeSong(string song, IReadOnlyDictionary<string, UserInfo> dictionary)
+    {
+        return string.Join('\t', song.Split('\t').Select(property =>
+        {
+            var split = property.IndexOf('=');
+            return split > 0 && IsUserProperty(property[..split])
+                ? $"{property[..split]}={AnonymizeAll(property[(split + 1)..], dictionary)}"
+                : property;
+        }));
+    }
+
     // Anonymizes real users to their ID for unauthenticated visitors.
     // Pseudo/proxy users (service accounts stored as "username|P") are exempt and pass through
     // unchanged, since they are not personal data and are informative in song history.
     private static string AnonymizeAll(string userName,
         IReadOnlyDictionary<string, UserInfo> dictionary)
     {
-        if (dictionary.TryGetValue(userName, out var user))
+        if (TryFindUser(userName, dictionary, out var user))
         {
             return user.User.Id;
         }
 
         // Pseudo/proxy users are stored in history with a decorated name (e.g., "batch-a|P").
-        // The dictionary is keyed by plain UserName, so look up the base and re-decorate to confirm.
-        var pipeIndex = userName.LastIndexOf('|');
-        if (pipeIndex >= 0)
+        // The dictionary is keyed by plain UserName, so look up the base to confirm.
+        var modified = new ModifiedRecord(userName);
+        if (modified.IsPseudo && TryFindUser(modified.UserName, dictionary, out var pseudo))
         {
-            var baseName = userName[..pipeIndex];
-            if (dictionary.TryGetValue(baseName, out var pseudoUser)
-                && string.Equals(pseudoUser.User.DecoratedName, userName, StringComparison.OrdinalIgnoreCase))
-            {
-                // Confirmed pseudo user — let the decorated name pass through unchanged.
-                return userName;
-            }
+            return pseudo.User.IsPseudo ? userName : pseudo.User.Id;
         }
 
-        if (dictionary.Count == 0)
-        {
-            return "*UNAVAILABLE*";
-        }
-
-        // Return unchanged only if it already looks like a GUID (i.e., was previously anonymized).
-        // Otherwise the user wasn't found in a populated dictionary — don't leak the username.
-        if (userName.Length == 36 && userName.Contains('-'))
-        {
-            return userName;
-        }
-
-        return "*UNAVAILABLE*";
+        return UnknownUserId(userName);
     }
 
     private static string Anonymize(string userName,
@@ -189,29 +215,45 @@ public static class UserMapper
             return userName;
         }
 
-        if (dictionary.TryGetValue(userName, out var user))
+        // Privacy == 0 means maximum privacy requested (anonymize to user ID)
+        // Privacy > 0 means public (keep username visible)
+        if (TryFindUser(userName, dictionary, out var user))
         {
-            // Privacy == 0 means maximum privacy requested (anonymize to user ID)
-            // Privacy > 0 means public (keep username visible)
-            if (user.User.Privacy == 0)
-            {
-                return user.User.Id;
-            }
+            return user.User.Privacy == 0 ? user.User.Id : userName;
+        }
+
+        // Not in the dictionary. With no dictionary at all (the database is down and nothing was
+        // cached) the user's privacy isn't known, so hide the name. Otherwise it's a pseudo-user,
+        // an ID from an earlier anonymization, or a name with no account: keep it.
+        return dictionary.Count == 0 ? UnknownUserId(userName) : userName;
+    }
+
+    // Some old histories have the name HTML encoded, or with a space at the end that the account's
+    // name doesn't have
+    private static bool TryFindUser(string userName,
+        IReadOnlyDictionary<string, UserInfo> dictionary, out UserInfo user)
+    {
+        return dictionary.TryGetValue(userName, out user)
+            || dictionary.TryGetValue(WebUtility.HtmlDecode(userName).Trim(), out user);
+    }
+
+    private static readonly byte[] s_unknownUserKey = RandomNumberGenerator.GetBytes(32);
+
+    /// <summary>
+    /// An ID for a user whose own ID can't be found. Each name gets its own, because the votes in a
+    /// song's history are counted per user: one placeholder for everybody would merge their votes.
+    /// It's keyed to this process, so it can't be matched to a name by hashing likely names.
+    /// </summary>
+    private static string UnknownUserId(string userName)
+    {
+        // Already an ID
+        if (Guid.TryParseExact(userName, "D", out _))
+        {
             return userName;
         }
 
-        // User not in dictionary - could be because DB is unavailable or user doesn't exist
-        // When dictionary is empty (DB down with no cache), anonymize by returning placeholder
-        // When dictionary has data but user not found, it's likely already an anonymized ID
-        if (dictionary.Count == 0)
-        {
-            // DB unavailable with no cache - hide username for privacy
-            return "*UNAVAILABLE*";
-        }
-
-        // User not in dictionary but dictionary has data - keep current value
-        // (it may already be an anonymized user ID from previous operations)
-        return userName;
+        var hash = HMACSHA256.HashData(s_unknownUserKey, Encoding.UTF8.GetBytes(userName.ToUpperInvariant()));
+        return new Guid(hash.AsSpan(0, 16)).ToString();
     }
 
     private static string Deanonymize(string id,

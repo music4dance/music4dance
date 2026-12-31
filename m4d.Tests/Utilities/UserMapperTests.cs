@@ -105,7 +105,7 @@ public class UserMapperTests
     }
 
     [TestMethod]
-    public void AnonymizeHistory_Unauthenticated_PipeValueForNonPseudoUserIsUnavailable()
+    public void AnonymizeHistory_Unauthenticated_PipeValueForNonPseudoUserIsTheirId()
     {
         // A pipe-formatted value where the base name IS in the dictionary but is NOT pseudo
         // should not bypass anonymization.
@@ -115,11 +115,11 @@ public class UserMapperTests
 
         var result = UserMapper.AnonymizeHistory(history, dict, isAuthenticated: false);
 
-        Assert.AreEqual("*UNAVAILABLE*", result.Properties[0].Value);
+        Assert.AreEqual(realUser.Id, result.Properties[0].Value);
     }
 
     [TestMethod]
-    public void AnonymizeHistory_Unauthenticated_UnknownPipeValueIsUnavailable()
+    public void AnonymizeHistory_Unauthenticated_UnknownPipeValueGetsAnId()
     {
         // A pipe-formatted value whose base name is not in the dictionary at all.
         var dict = BuildDictionary(new ApplicationUser("other", pseudo: false) { Id = Guid.NewGuid().ToString() });
@@ -127,7 +127,7 @@ public class UserMapperTests
 
         var result = UserMapper.AnonymizeHistory(history, dict, isAuthenticated: false);
 
-        Assert.AreEqual("*UNAVAILABLE*", result.Properties[0].Value);
+        Assert.IsTrue(Guid.TryParse(result.Properties[0].Value, out _));
     }
 
     [TestMethod]
@@ -183,5 +183,157 @@ public class UserMapperTests
         var result = UserMapper.AnonymizeHistory(history, dict, currentUser: "Dave");
 
         Assert.AreEqual("dave", result.Properties[0].Value);
+    }
+
+    [TestMethod]
+    public void AnonymizeHistory_AnonymizesTheProxyUserToo()
+    {
+        var user = new ApplicationUser("bob", pseudo: false) { Id = Guid.NewGuid().ToString() };
+        var dict = BuildDictionary(user);
+        var history = new SongHistory
+        {
+            Id = Guid.NewGuid(),
+            Properties = [new SongPropertySparse { Name = Song.UserProxy, Value = "bob" }]
+        };
+
+        Assert.AreEqual(user.Id,
+            UserMapper.AnonymizeHistory(history, dict, isAuthenticated: false).Properties[0].Value);
+        Assert.AreEqual(user.Id,
+            UserMapper.AnonymizeHistory(history, dict, currentUser: "erin").Properties[0].Value);
+    }
+
+    [TestMethod]
+    public void DeanonymizeHistory_RestoresTheProxyUserToo()
+    {
+        var user = new ApplicationUser("bob", pseudo: false) { Id = Guid.NewGuid().ToString() };
+        var ids = new Dictionary<string, UserInfo> { [user.Id] = new() { User = user, Roles = [], Logins = [] } };
+        var history = new SongHistory
+        {
+            Id = Guid.NewGuid(),
+            Properties = [new SongPropertySparse { Name = Song.UserProxy, Value = user.Id }]
+        };
+
+        Assert.AreEqual("bob", UserMapper.DeanonymizeHistory(history, ids).Properties[0].Value);
+    }
+
+    [TestMethod]
+    public void AnonymizeDanceStats_ChangesOnlyTheUsersOfCachedSongs()
+    {
+        var bob = new ApplicationUser("bob", pseudo: false) { Id = Guid.NewGuid().ToString(), Privacy = 255 };
+        var batch = new ApplicationUser("batch-a", pseudo: true) { Id = Guid.NewGuid().ToString() };
+        const string json = """
+            {
+              "dances": [ { "danceId": "SWZ", "description": "bob User=bob", "maxWeight": 0.1, "modified": "2014-03-19T12:35:23" } ],
+              "cachedSongs": [
+                "SongId={b8021347-433d-4607-99b5-33fe2184e655}\t.Create=\tUser=bob\tTime=3/19/2014 12:35:23 PM\tTitle=User=bob\tArtist=bob\t.Edit=\tUser=batch-a|P\tUserProxy=Bob\t.Edit=\tUser=stranger"
+              ]
+            }
+            """;
+
+        var result = UserMapper.AnonymizeDanceStats(json, BuildDictionary(bob, batch));
+
+        var expected = json
+            .Replace("\\tUser=bob", $"\\tUser={bob.Id}")
+            .Replace("UserProxy=Bob", $"UserProxy={bob.Id}")
+            .Replace("User=stranger", $"User={StrangerId(result)}");
+        Assert.IsTrue(Newtonsoft.Json.Linq.JToken.DeepEquals(
+            Newtonsoft.Json.Linq.JToken.Parse(expected), Newtonsoft.Json.Linq.JToken.Parse(result)), result);
+        Assert.Contains("\"2014-03-19T12:35:23\"", result);
+    }
+
+    private static string StrangerId(string stats)
+    {
+        var id = System.Text.RegularExpressions.Regex.Match(stats, @"\\tUser=([^\\""]*)""").Groups[1].Value;
+        Assert.IsTrue(Guid.TryParse(id, out _), $"'{id}' isn't an id");
+        return id;
+    }
+
+    [TestMethod]
+    [DataRow(true, false, DisplayName = "No such users")]
+    [DataRow(false, false, DisplayName = "Database down")]
+    [DataRow(false, true, DisplayName = "Database down, signed in")]
+    public void AnonymizeHistory_UnmatchedUsersStayDistinct(bool usersLoaded, bool isAuthenticated)
+    {
+        // Votes are counted per user, so one name for everybody would merge them
+        var dict = usersLoaded
+            ? BuildDictionary(new ApplicationUser("other", pseudo: false) { Id = Guid.NewGuid().ToString() })
+            : BuildDictionary();
+
+        var values = UserMapper.AnonymizeHistory(
+                BuildHistory("ann", "ben", "Ann"), dict, isAuthenticated)
+            .Properties.Select(p => p.Value).ToList();
+
+        Assert.IsTrue(values.All(v => Guid.TryParse(v, out _)), string.Join(", ", values));
+        Assert.AreEqual(values[0], values[2]);
+        Assert.AreNotEqual(values[0], values[1]);
+    }
+
+    [TestMethod]
+    public void AnonymizeHistory_KeepsAnIdWhenTheDatabaseIsDown()
+    {
+        // The fallback snapshot's users are ids already
+        var id = Guid.NewGuid().ToString();
+
+        var result = UserMapper.AnonymizeHistory(BuildHistory(id), BuildDictionary(), isAuthenticated: false);
+
+        Assert.AreEqual(id, result.Properties[0].Value);
+    }
+
+    [TestMethod]
+    public void AnonymizeHistory_FindsEncodedAndPaddedNames()
+    {
+        var dancer = new ApplicationUser("Rock'n'Roll", pseudo: false) { Id = Guid.NewGuid().ToString() };
+        var pseudo = new ApplicationUser("batch-a", pseudo: true) { Id = Guid.NewGuid().ToString() };
+
+        var result = UserMapper.AnonymizeHistory(
+            BuildHistory("Rock&#x27;n&#x27;Roll", "batch-a |P"), BuildDictionary(dancer, pseudo),
+            isAuthenticated: false);
+
+        Assert.AreEqual(dancer.Id, result.Properties[0].Value);
+        Assert.AreEqual("batch-a |P", result.Properties[1].Value);
+    }
+
+    [TestMethod]
+    public void AnonymizeDanceStats_WithNoUsersLoaded_Throws()
+    {
+        _ = Assert.ThrowsExactly<InvalidOperationException>(
+            () => UserMapper.AnonymizeDanceStats("{}", BuildDictionary()));
+    }
+
+    /// <summary>
+    /// The snapshot is public, in source control and on the site, so its songs may only name
+    /// pseudo-users. Export it with /Admin/Operations/ExportFallbacks, which anonymizes the rest.
+    /// </summary>
+    [TestMethod]
+    public void FallbackSnapshot_NamesNoRealUsers()
+    {
+        var songs = Newtonsoft.Json.Linq.JObject.Parse(ReadFallbackSnapshot())["cachedSongs"]!;
+        var users = songs
+            .SelectMany(s => ((string)s)!.Split('\t'))
+            .Where(p => p.StartsWith("User=") || p.StartsWith("UserProxy="))
+            .Select(p => p[(p.IndexOf('=') + 1)..])
+            .ToList();
+        Assert.IsTrue(users.Count > 1000, "Found too few users in the snapshot's songs");
+
+        var named = users
+            .Where(u => !u.EndsWith("|P") && !Guid.TryParse(u, out _))
+            .Distinct()
+            .Count();
+        Assert.AreEqual(0, named, "The snapshot's songs name real users");
+    }
+
+    private static string ReadFallbackSnapshot()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
+        {
+            var path = Path.Combine(dir.FullName, "m4d", "ClientApp", "src", "assets", "content",
+                "dance-environment-fallback.json");
+            if (File.Exists(path))
+            {
+                return File.ReadAllText(path);
+            }
+        }
+        Assert.Fail("Couldn't find dance-environment-fallback.json above the test directory");
+        return null;
     }
 }

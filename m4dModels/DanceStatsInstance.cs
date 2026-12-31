@@ -69,9 +69,9 @@ public class DanceStatsInstance
         return _cache.DequeueSongs();
     }
 
-    public Song FindSongDetails(Guid songId)
+    public Song FindUpdatedSong(Guid songId)
     {
-        return _cache.FindSongDetails(songId);
+        return _cache.FindUpdatedSong(songId);
     }
 
     public IEnumerable<Song> GetAllSongs()

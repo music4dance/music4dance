@@ -5,6 +5,9 @@ public class SongCache
     private readonly Dictionary<Guid, Song> _queuedSongs = [];
     private readonly Dictionary<Guid, Song> _songs = [];
 
+    // The songs in _songs that UpdateSong put there, rather than a stats build or a snapshot
+    private readonly HashSet<Guid> _updated = [];
+
     public async Task LoadSongs(IEnumerable<string> songs, DanceMusicCoreService dms)
     {
         var loaded = await dms.SongIndex.CreateSongs(songs);
@@ -29,10 +32,12 @@ public class SongCache
             if (song.IsNull)
             {
                 _ = _songs.Remove(song.SongId);
+                _ = _updated.Remove(song.SongId);
             }
             else
             {
                 _songs[song.SongId] = song;
+                _ = _updated.Add(song.SongId);
             }
         }
     }
@@ -50,6 +55,19 @@ public class SongCache
     public Song FindSongDetails(Guid songId)
     {
         return _songs.GetValueOrDefault(songId);
+    }
+
+    /// <summary>
+    /// The song as this process last saved it, or null. The search index may not have that version
+    /// yet: SaveSongsImmediate uploads in the background. Unlike <see cref="FindSongDetails"/>, never
+    /// a song loaded from a snapshot, whose users are anonymized.
+    /// </summary>
+    public Song FindUpdatedSong(Guid songId)
+    {
+        lock (_queuedSongs)
+        {
+            return _updated.Contains(songId) ? _songs.GetValueOrDefault(songId) : null;
+        }
     }
 
     public IEnumerable<Song> GetAllSongs()

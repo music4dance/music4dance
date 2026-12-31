@@ -100,6 +100,9 @@ Azure schema — has to be checked song-by-song after streaming candidates via `
 requests), `Count` (matched total), `RawCount` (pre-cruft-filter total), and optional
 `HiddenColumns` (lets a caller of `FormatSongList` suppress irrelevant columns; no current caller sets it).
 
+`DMController.ForListViewer` anonymizes the users in every list for its viewer; see
+[user-name-visibility](../users-admin/user-name-visibility.md).
+
 **Anonymous lists get trimmed histories.** For anonymous viewers, crawlers included,
 `DanceMusicController.ForListViewer` passes each history through
 `SongHistory.TrimAlbumsForList` (`m4dModels/SongHistory.cs`). The trim keeps every property

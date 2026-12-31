@@ -38,20 +38,20 @@ modifier character (`l`, `h`, `a`, `d`, `x`). If `|` were allowed in a username,
 
 ### Period (`.`) in Usernames
 
-The period character **is allowed** in usernames (e.g., `forrest.csuy`). This is intentional.
+The period character **is allowed** in usernames (e.g., `jane.doe`). This is intentional.
 
 **URL handling:**
 
-- In URL **query strings** (e.g., `?user=forrest.csuy`): periods are unreserved characters per
+- In URL **query strings** (e.g., `?user=jane.doe`): periods are unreserved characters per
   RFC 3986 and require no encoding. These work correctly in all endpoints.
-- In URL **path segments** (e.g., `/users/info/forrest.csuy`): periods are also valid but some
+- In URL **path segments** (e.g., `/users/info/jane.doe`): periods are also valid but some
   older IIS configurations may treat segments ending in an extension-like suffix (`.csuy`) as
   static file requests. On Azure App Service with ANCM v2 (in-process), all requests pass through
   the ASP.NET Core pipeline regardless of extension, so this is not an issue in production.
 - In the **SongFilter serialization format**: the delimiter is `-` and periods are transparent —
-  `forrest.csuy` in the User field parses and round-trips correctly.
+  `jane.doe` in the User field parses and round-trips correctly.
 - In **Azure Search OData filters**: periods are valid in string literals:
-  `Users/any(t: t eq 'forrest.csuy')` is a well-formed filter.
+  `Users/any(t: t eq 'jane.doe')` is a well-formed filter.
 
 **URL generation best practice:** When embedding a username in a URL path segment, always use
 `encodeURIComponent(username)` to handle any future allowed characters that would require encoding.
@@ -59,7 +59,7 @@ The `UserLink.vue` component does this for path-based user URLs.
 
 ### Other Implications of Allowing Periods
 
-- Usernames like `forrest.csuy` look like domain names or file names — this can confuse some
+- Usernames like `jane.doe` look like domain names or file names — this can confuse some
   tooling but is not a functional problem
 - Azure App Service has no known issues with periods in ASP.NET Core route parameters
 
@@ -168,11 +168,11 @@ The `UserQuery` class normalizes a username into the internal format `(+|-)usern
 - `-` prefix = exclude songs matching this user
 - Modifier: `l`=liked, `h`=don't like, `a`=any activity, `d`=upvoted, `x`=downvoted, none=any
 
-For `FilterUser?user=forrest.csuy`:
+For `FilterUser?user=jane.doe`:
 
-1. `Filter.User = "forrest.csuy"` (raw from query string)
-2. `UserQuery.UserName` = `"forrest.csuy"` (extracted via `Query[1..Query.IndexOf('|')]`)
-3. Azure OData filter = `(Users/any(t: t eq 'forrest.csuy') or Users/any(t: t eq 'forrest.csuy|l'))`
+1. `Filter.User = "jane.doe"` (raw from query string)
+2. `UserQuery.UserName` = `"jane.doe"` (extracted via `Query[1..Query.IndexOf('|')]`)
+3. Azure OData filter = `(Users/any(t: t eq 'jane.doe') or Users/any(t: t eq 'jane.doe|l'))`
 
 The period does not interfere with any of these steps.
 

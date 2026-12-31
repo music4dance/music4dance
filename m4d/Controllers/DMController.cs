@@ -145,15 +145,20 @@ public class DanceMusicController(
     protected string UserName => Identity.Name;
 
     /// <summary>
-    /// Song-list histories as this viewer should get them: anonymous viewers (crawlers among
-    /// them) get the album properties a list row can't show trimmed away
-    /// (SongHistory.TrimAlbumsForList); signed-in viewers get them complete.
+    /// Song-list histories as this viewer should get them. The users in them are anonymized
+    /// (UserMapper.AnonymizeHistory), so every page that sends a list of songs has to come through
+    /// here. Anonymous viewers (crawlers among them) also get the album properties a list row can't
+    /// show trimmed away (SongHistory.TrimAlbumsForList); signed-in viewers get them complete.
     /// </summary>
-    protected List<SongHistory> ForListViewer(IEnumerable<SongHistory> histories)
+    protected async Task<List<SongHistory>> ForListViewer(IEnumerable<SongHistory> histories)
     {
-        return User?.Identity?.IsAuthenticated == true
-            ? [.. histories]
-            : [.. histories.Select(h => h.TrimAlbumsForList())];
+        var users = await UserMapper.GetUserNameDictionary(UserManager, ServiceHealth);
+        var isAuthenticated = User?.Identity?.IsAuthenticated == true;
+        var anonymized = histories.Select(
+            h => UserMapper.AnonymizeHistory(h, users, isAuthenticated, User?.Identity?.Name));
+        return isAuthenticated
+            ? [.. anonymized]
+            : [.. anonymized.Select(h => h.TrimAlbumsForList())];
     }
 
     protected IIdentity Identity
