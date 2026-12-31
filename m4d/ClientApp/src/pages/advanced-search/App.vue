@@ -833,12 +833,18 @@ const resultsLink = computed(
                     class="mt-2"
                     :model-value="row.tag ? [row.tag] : []"
                     :tag-list="tags"
-                    :context="[TagContext.Song, TagContext.Dance]"
+                    :context="
+                      row.tagDances.length ? TagContext.Dance : [TagContext.Song, TagContext.Dance]
+                    "
                     choose-label="Choose a Tag"
                     search-label="Search Tags"
                     empty-label="No more tags to choose"
                     @update:model-value="(v: string[]) => (row.tag = v.at(-1))"
                   />
+                  <div v-if="isTagRow(row)" class="activity-tag-dances mt-2">
+                    <div class="small text-muted">On dances (optional):</div>
+                    <DanceSelector v-model="row.tagDances" :dance-list="allDances" />
+                  </div>
                   <div v-if="rowProblem(row)" class="activity-problem text-danger small mt-1">
                     {{ rowProblem(row) }}
                   </div>

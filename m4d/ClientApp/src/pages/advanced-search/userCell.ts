@@ -1,3 +1,4 @@
+import { Tag, TagCategory } from "@/models/Tag";
 import { UserFilter } from "@/models/UserFilter";
 import { UserQuery } from "@/models/UserQuery";
 
@@ -30,6 +31,11 @@ export interface ActivityRow {
   dances: string[];
   /** One tag key, `Value:Category`, for `t` and `r` */
   tag?: string;
+  /**
+   * Dance and group ids the tag has to be on, for `t` and `r`; empty for anywhere on the song.
+   * Apart from `dances`, so that changing a vote row into a tag row doesn't narrow it.
+   */
+  tagDances: string[];
 }
 
 export const activityActions: { value: ActivityAction; text: string }[] = [
@@ -49,7 +55,7 @@ let nextKey = 0;
 
 export function newRow(user: string, init?: Partial<Omit<ActivityRow, "key">>): ActivityRow {
   nextKey += 1;
-  return { key: nextKey, include: true, user, action: "d", dances: [], ...init };
+  return { key: nextKey, include: true, user, action: "d", dances: [], tagDances: [], ...init };
 }
 
 const listsKey = (lists: Pick<UserLists, "favorites" | "unmarked" | "blocked">): string =>
@@ -129,19 +135,18 @@ export function listsFromFilter(filter: UserFilter, defaultUser?: string): UserL
  */
 export function rowsFromFilter(filter: UserFilter, filterDances: string[]): ActivityRow[] {
   return filter.clauses
-    .filter(
-      (c) => !c.isList && !c.isEmpty && c.query !== "null" && !legacyVoteAlone(c, filterDances),
-    )
+    .filter((c) => !c.isList && !c.isEmpty && c.query !== "null" && canBeRow(c, filterDances))
     .map((c) => {
       const action = actionFromModifier(c.modifier);
       const voted = action === "d" || action === "x";
-      const tagged = action === "t" || action === "r";
+      const tagClause = c.argumentTagClause;
       const argumentDances = c.argumentDanceIds;
       return newRow(c.userName, {
         include: c.include,
         action,
         dances: voted ? (argumentDances.length ? argumentDances : [...filterDances]) : [],
-        tag: tagged ? c.argument : undefined,
+        tag: tagClause?.tag,
+        tagDances: tagClause?.danceIds ?? [],
       });
     });
 }
@@ -150,6 +155,16 @@ const legacyVoteAlone = (clause: UserQuery, filterDances: string[]): boolean =>
   (clause.modifier === "d" || clause.modifier === "x") &&
   clause.argumentDanceIds.length === 0 &&
   filterDances.length === 0;
+
+/** A musical genre tag on a dance. Nothing can match it, and a row would leave it out. */
+const genreOnDance = (clause: UserQuery): boolean =>
+  !!clause.argumentTagClause?.danceIds.length && clause.argumentTag?.category === TagCategory.Music;
+
+/** Whether a row can show the clause; a tag on the song only has no control */
+const canBeRow = (clause: UserQuery, filterDances: string[]): boolean =>
+  !legacyVoteAlone(clause, filterDances) &&
+  !clause.argumentTagClause?.songOnly &&
+  !genreOnDance(clause);
 
 /** A user cell as the form holds it. See loadUserCell. */
 export interface LoadedUserCell {
@@ -163,9 +178,9 @@ export interface LoadedUserCell {
 
 /**
  * Splits a cell into what the form can edit and what it can only show. Read-only: list clauses
- * the checkboxes can't show (readLists), a legacy vote clause with no dances to fill in, and
- * every activity clause for someone who can't edit rows (signed out). Nothing loaded is changed
- * unless the user changes it.
+ * the checkboxes can't show (readLists), a legacy vote clause with no dances to fill in, a tag
+ * clause for the song only or for a genre tag on a dance, and every activity clause for someone
+ * who can't edit rows (signed out). Nothing loaded is changed unless the user changes it.
  */
 export function loadUserCell(
   filter: UserFilter,
@@ -174,7 +189,7 @@ export function loadUserCell(
   const { lists, fixed } = readLists(filter, options.defaultUser);
   const activities = filter.clauses.filter((c) => !c.isList && c.query !== "null");
   const editable = options.canEditRows
-    ? activities.filter((c) => !legacyVoteAlone(c, options.filterDances))
+    ? activities.filter((c) => canBeRow(c, options.filterDances))
     : [];
   return {
     lists,
@@ -192,8 +207,14 @@ export function rowProblem(row: ActivityRow): string | undefined {
   if ((row.action === "d" || row.action === "x") && row.dances.length === 0) {
     return "Choose at least one dance";
   }
-  if ((row.action === "t" || row.action === "r") && !UserFilter.validTag(row.tag)) {
-    return "Choose a tag";
+  if (row.action === "t" || row.action === "r") {
+    const tag = UserQuery.tagArgument(row.tag)?.tag;
+    if (!tag) {
+      return "Choose a tag";
+    }
+    if (row.tagDances.length && Tag.fromString(tag).category === TagCategory.Music) {
+      return "Musical genre tags go on the song, not a dance";
+    }
   }
   return undefined;
 }
@@ -216,7 +237,11 @@ export function rowClause(row: ActivityRow): UserQuery | undefined {
   }
   const voted = row.action === "d" || row.action === "x";
   const tagged = row.action === "t" || row.action === "r";
-  const argument = voted ? UserQuery.danceArgument(row.dances) : tagged ? row.tag : undefined;
+  const argument = voted
+    ? UserQuery.danceArgument(row.dances)
+    : tagged
+      ? UserQuery.tagClauseArgument(row.tag!, row.tagDances)
+      : undefined;
   return UserQuery.fromParts(
     `${row.include ? "I" : "X"}${actionParts[row.action]}`,
     row.user.trim(),

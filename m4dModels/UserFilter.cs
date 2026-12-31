@@ -12,6 +12,13 @@ namespace m4dModels;
 public sealed record UserFilterPredicate(string Key, Func<Song, bool> Test, IReadOnlySet<string> Users);
 
 /// <summary>
+/// A tag clause's argument taken apart: the tag, and where on the song it has to be.
+/// <see cref="DanceIds"/> are the dance and group ids as named (null when it names none), and
+/// <see cref="SongOnly"/> is the <c>^</c> scope. With neither, the tag may be anywhere on the song.
+/// </summary>
+public sealed record TagClauseArgument(string Tag, bool SongOnly, IReadOnlyList<string> DanceIds);
+
+/// <summary>
 /// A filter's User cell: a list of <see cref="UserQuery"/> clauses separated by <c>;</c> (an
 /// argument escapes its own <c>;</c>). A cell with one clause and no argument is exactly the
 /// single clause it has always been. List clauses (<c>l</c>, <c>h</c>) come first, then activity
@@ -66,7 +73,7 @@ public sealed class UserFilter
         var all = clauses.Where(c => c != null && !c.IsEmpty).ToList();
 
         // A tag clause without a usable tag can't be planned: it's ignored, not run as "nothing"
-        var invalid = all.Where(c => c.IsTagClause && ValidTag(c.Argument) == null).ToList();
+        var invalid = all.Where(c => c.IsTagClause && ParseTagArgument(c.Argument) == null).ToList();
         all = [.. all.Except(invalid)];
 
         var lists = all.Where(c => c.IsList).ToList();
@@ -76,12 +83,17 @@ public sealed class UserFilter
             [.. lists.Skip(MaxListClauses), .. activities.Skip(MaxActivityClauses), .. invalid]);
     }
 
+    /// <summary>The scope that limits a tag clause to the song itself, as in the tag cell</summary>
+    public const string SongScope = "^";
+
     /// <summary>
-    /// A tag clause's argument when it is one tag, <c>Value</c> or <c>Value:Category</c>, trimmed;
-    /// null for anything else. A leading <c>+</c>, <c>-</c> or <c>^</c>, a <c>|</c> (all of which
-    /// a tag list reads as syntax) and a backslash aren't allowed.
+    /// A tag clause's argument, <c>Value</c>, <c>Value:Category</c> or
+    /// <c>Value:Category:scope</c>, where the scope is dance ids (comma-separated) or
+    /// <see cref="SongScope"/>; null for anything else. A leading <c>+</c>, <c>-</c> or <c>^</c>, a
+    /// <c>|</c> (all of which a tag list reads as syntax) and a backslash aren't allowed. Mirrors
+    /// <c>tagArgument</c> in UserQuery.ts.
     /// </summary>
-    public static string ValidTag(string argument)
+    public static TagClauseArgument ParseTagArgument(string argument)
     {
         if (string.IsNullOrWhiteSpace(argument))
         {
@@ -95,7 +107,27 @@ public sealed class UserFilter
         }
 
         var parts = tag.Split(':');
-        return parts.Length > 2 || parts.Any(string.IsNullOrWhiteSpace) ? null : tag;
+        if (parts.Length > 3 || parts.Any(string.IsNullOrWhiteSpace))
+        {
+            return null;
+        }
+
+        if (parts.Length < 3)
+        {
+            return new TagClauseArgument(tag, false, null);
+        }
+
+        tag = $"{parts[0]}:{parts[1]}";
+        if (parts[2].Trim() == SongScope)
+        {
+            return new TagClauseArgument(tag, true, null);
+        }
+
+        var ids = parts[2]
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(id => id.ToUpperInvariant())
+            .ToList();
+        return ids.Count == 0 ? null : new TagClauseArgument(tag, false, ids);
     }
 
     /// <summary>
@@ -322,7 +354,7 @@ public sealed class UserFilter
         var touched = c.ODataFilter;
         if (c.IsTagged)
         {
-            var tagOData = TagPushDown(TagArgument(c, tagManager));
+            var tagOData = TagPushDown(TagArgument(c, tagManager), ParseTagArgument(c.Argument));
             if (tagOData != null)
             {
                 return $"{touched} and {tagOData}";
@@ -335,9 +367,10 @@ public sealed class UserFilter
     /// <summary>
     /// The index holds <paramref name="tag"/> (a primary, <c>Value:Category</c>) where
     /// <see cref="UserTagActivity.Holds"/> looks for it: Music on the song, Style on a dance, Tempo
-    /// and Other on either. Null for a category the index has no field for.
+    /// and Other on either, narrowed by the clause's scope. Null for a category the index has no
+    /// field for there.
     /// </summary>
-    private static string TagPushDown(string tag)
+    private static string TagPushDown(string tag, TagClauseArgument argument)
     {
         if (tag == null)
         {
@@ -346,6 +379,35 @@ public sealed class UserFilter
 
         var (value, category) = UserTagActivity.Split(tag);
         value = value.Replace("'", "''");
+
+        if (argument.DanceIds != null)
+        {
+            if (category is not ("Style" or "Tempo" or "Other"))
+            {
+                return null;
+            }
+
+            var fields = ScopeDances(argument)
+                .Select(id => $"dance_{id}/{category}Tags/any(t: t eq '{value}')")
+                .ToList();
+            return fields.Count switch
+            {
+                0 => null,
+                1 => fields[0],
+                _ => $"({string.Join(" or ", fields)})",
+            };
+        }
+
+        if (argument.SongOnly)
+        {
+            return category switch
+            {
+                "Music" => $"GenreTags/any(t: t eq '{value}')",
+                "Tempo" or "Other" => $"{category}Tags/any(t: t eq '{value}')",
+                _ => null,
+            };
+        }
+
         return category switch
         {
             "Music" => $"GenreTags/any(t: t eq '{value}')",
@@ -388,7 +450,7 @@ public sealed class UserFilter
         var user = c.UserName.ToLowerInvariant();
         var argument = c.IsVoted
             ? string.Join(",", ExpandedVoteDances(c, filterDances).Select(d => d.Id).Order(StringComparer.Ordinal))
-            : c.IsTagClause ? TagArgument(c, tagManager) : null;
+            : c.IsTagClause ? TagKey(c, tagManager) : null;
         return $"{sign}{user}|{c.Modifier}:{argument}";
     }
 
@@ -406,11 +468,12 @@ public sealed class UserFilter
         else
         {
             var tag = TagArgument(c, tagManager);
+            var levels = tag == null ? null : ScopeLevels(ParseTagArgument(c.Argument));
             test = tag == null
                 ? (_, _) => false
                 : c.IsTagged
-                    ? (_, activity) => activity().For(user).Holds(tag)
-                    : (_, activity) => activity().For(user).Removed(tag);
+                    ? (_, activity) => activity().For(user).Holds(tag, levels)
+                    : (_, activity) => activity().For(user).Removed(tag, levels);
         }
 
         return c.IsInclude ? test : (s, a) => !test(s, a);
@@ -466,8 +529,43 @@ public sealed class UserFilter
     // A tag clause's tag, as the index has it: normalized and resolved to its primary
     private static string TagArgument(UserQuery c, TagManager tagManager)
     {
-        var tag = ValidTag(c.Argument);
-        return tag == null ? null : UserActivity.Primary(tag, tagManager);
+        var argument = ParseTagArgument(c.Argument);
+        return argument == null ? null : UserActivity.Primary(argument.Tag, tagManager);
+    }
+
+    // The dances a scoped tag clause names, groups expanded to their members; unknown ids are
+    // left out, so a scope with no known dance matches nothing rather than anything
+    private static IReadOnlyList<string> ScopeDances(TagClauseArgument argument) =>
+        [.. Dances.Instance
+            .ExpandGroups(argument.DanceIds
+                .Select(id => Dances.Instance.DanceFromId(id))
+                .Where(d => d != null)
+                .ToList())
+            .Where(d => d is not DanceGroup)
+            .Select(d => d.Id)
+            .Distinct()
+            .Order(StringComparer.Ordinal)];
+
+    // The levels of a song a tag clause looks at (see UserTagActivity); null for all of them
+    private static IReadOnlyList<string> ScopeLevels(TagClauseArgument argument) =>
+        argument.SongOnly ? [UserTagActivity.SongLevel]
+        : argument.DanceIds != null ? ScopeDances(argument)
+        : null;
+
+    // What a tag clause tests, for the cache key: two scopes are two different searches
+    private static string TagKey(UserQuery c, TagManager tagManager)
+    {
+        var argument = ParseTagArgument(c.Argument);
+        if (argument == null)
+        {
+            return null;
+        }
+
+        var tag = TagArgument(c, tagManager);
+        var levels = ScopeLevels(argument);
+        return levels == null ? tag
+            : argument.SongOnly ? $"{tag}:{SongScope}"
+            : $"{tag}:{string.Join(",", levels)}";
     }
     #endregion
 

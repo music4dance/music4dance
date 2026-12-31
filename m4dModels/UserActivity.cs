@@ -107,9 +107,12 @@ public sealed class UserTagActivity
 {
     internal static readonly UserTagActivity Empty = new(null, int.MaxValue);
 
-    // Level "" is the song itself; any other level is a dance id. Tag -> true when held, false
-    // when the last action removed it
-    private readonly Dictionary<string, Dictionary<string, bool>> _state = [];
+    /// <summary>The level of the song itself; any other level is a dance id</summary>
+    public const string SongLevel = "";
+
+    // By level. Tag -> true when held, false when the last action removed it
+    private readonly Dictionary<string, Dictionary<string, bool>> _state =
+        new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, int> _firstSongAction = new(StringComparer.OrdinalIgnoreCase);
 
     internal UserTagActivity(string user, int order)
@@ -148,17 +151,11 @@ public sealed class UserTagActivity
     /// <summary>
     /// True when the user holds <paramref name="tag"/> (a primary) where the search index has
     /// that tag's class: a Music tag on the song, a Style tag on a dance, anything else on either.
+    /// <paramref name="levels"/> narrows that to some of them (<see cref="SongLevel"/> or dance
+    /// ids); null for the whole song.
     /// </summary>
-    public bool Holds(string tag)
-    {
-        var (_, tagClass) = Split(tag);
-        return tagClass switch
-        {
-            "Music" => SongTags.Contains(tag),
-            "Style" => DanceTags.Contains(tag),
-            _ => Tags.Contains(tag),
-        };
-    }
+    public bool Holds(string tag, IReadOnlyCollection<string> levels = null) =>
+        States(tag, levels).Any(held => held);
 
     /// <summary>A tag's value and category; a tag with no category is Other.</summary>
     public static (string Value, string Category) Split(string tag)
@@ -174,8 +171,42 @@ public sealed class UserTagActivity
         return (tag[..colon], next < 0 ? rest : rest[..next]);
     }
 
-    /// <summary>True when the user's last action on <paramref name="tag"/> removed it.</summary>
-    public bool Removed(string tag) => RemovedTags.Contains(tag);
+    /// <summary>
+    /// True when the user's last action on <paramref name="tag"/> removed it. With
+    /// <paramref name="levels"/>: they removed it at one of those levels and hold it at none.
+    /// </summary>
+    public bool Removed(string tag, IReadOnlyCollection<string> levels = null)
+    {
+        if (levels == null)
+        {
+            return RemovedTags.Contains(tag);
+        }
+
+        var states = States(tag, levels).ToList();
+        return states.Count > 0 && !states.Any(held => held);
+    }
+
+    // Held or removed, at each of the levels that can hold the tag's class and has seen it
+    private IEnumerable<bool> States(string tag, IReadOnlyCollection<string> levels)
+    {
+        var (_, tagClass) = Split(tag);
+        foreach (var (level, tags) in _state)
+        {
+            var song = level.Length == 0;
+            var holdsClass = tagClass switch
+            {
+                "Music" => song,
+                "Style" => !song,
+                _ => true,
+            };
+            if (holdsClass
+                && (levels == null || levels.Contains(level, StringComparer.OrdinalIgnoreCase))
+                && tags.TryGetValue(tag, out var held))
+            {
+                yield return held;
+            }
+        }
+    }
 
     /// <summary>
     /// When the user first added or removed <paramref name="tag"/> on the song itself, as a

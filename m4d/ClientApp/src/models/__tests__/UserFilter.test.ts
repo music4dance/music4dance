@@ -40,14 +40,18 @@ describe("UserFilter", () => {
     expect(filter.clauses[1]!.argument).toEqual("A;B:Other");
   });
 
-  test.each(["+bob|t:foo:", "+bob|t:a::b", "+bob|t:a:b:c", "+bob|t:-foo", "+bob|t:a|b", "+bob|t"])(
-    "ignores the tag clause %s, which has no usable tag",
-    (clause) => {
-      const filter = new UserFilter(`${clause};-me|h`);
-      expect(filter.query).toEqual("-me|h");
-      expect(filter.ignored).toHaveLength(1);
-    },
-  );
+  test.each([
+    "+bob|t:foo:",
+    "+bob|t:a::b",
+    "+bob|t:a:b:c:d",
+    "+bob|t:-foo",
+    "+bob|t:a|b",
+    "+bob|t",
+  ])("ignores the tag clause %s, which has no usable tag", (clause) => {
+    const filter = new UserFilter(`${clause};-me|h`);
+    expect(filter.query).toEqual("-me|h");
+    expect(filter.ignored).toHaveLength(1);
+  });
 
   test("splits on unescaped semicolons only", () => {
     const filter = new UserFilter("+a|t:x\\;y:Other;+b|a");

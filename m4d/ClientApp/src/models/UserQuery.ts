@@ -1,12 +1,23 @@
 import { safeDanceDatabase } from "@/helpers/DanceEnvironmentManager";
-import { Tag } from "./Tag";
+import { Tag, TagCategory } from "./Tag";
+
+/**
+ * A tag clause's argument taken apart: the tag, and where on the song it has to be. `danceIds`
+ * are the dance and group ids as named, and `songOnly` is the `^` scope. With neither, the tag may
+ * be anywhere on the song.
+ */
+export interface TagClauseArgument {
+  tag: string;
+  songOnly: boolean;
+  danceIds: string[];
+}
 
 /**
  * One clause of a filter's user cell: `(+|-){user}|{modifier}[:{argument}]`. The user and
  * modifier are lowercased; the argument keeps its case, with `;` and `\` escaped by a backslash
  * (the cell separates clauses with `;`, see UserFilter). Modifiers: `l` favorites, `h` blocked,
  * `a` touched, `d`/`x` voted for/against (argument: dance ids, see danceArgument), `t` holds a
- * tag and `r` removed a tag (argument: one tag, see argumentTag).
+ * tag and `r` removed a tag (argument: one tag, optionally where on the song, see tagArgument).
  * See architecture/search/song-filter.md.
  */
 export class UserQuery {
@@ -51,6 +62,54 @@ export class UserQuery {
   public static danceArgument(ids: string[]): string | undefined {
     const kept = ids.map((id) => id.trim().toUpperCase()).filter((id) => !!id);
     return kept.length ? kept.join(",") : undefined;
+  }
+
+  /** The scope that limits a tag clause to the song itself, as in the tag cell */
+  public static readonly SongScope = "^";
+
+  /**
+   * A tag clause's argument, `Value`, `Value:Category` or `Value:Category:scope`, where the scope
+   * is dance ids (comma-separated) or `^`; undefined for anything else. Mirrors
+   * UserFilter.ParseTagArgument on the server.
+   */
+  public static tagArgument(argument?: string): TagClauseArgument | undefined {
+    const text = argument?.trim();
+    if (!text || /^[+\-^]/.test(text) || text.includes("|") || text.includes("\\")) {
+      return undefined;
+    }
+    const parts = text.split(":");
+    if (parts.length > 3 || parts.some((p) => !p.trim())) {
+      return undefined;
+    }
+    if (parts.length < 3) {
+      return { tag: text, songOnly: false, danceIds: [] };
+    }
+    const tag = Tag.fromParts(parts[0]!, parts[1]!).key;
+    if (parts[2]!.trim() === UserQuery.SongScope) {
+      return { tag, songOnly: true, danceIds: [] };
+    }
+    const danceIds = UserQuery.splitIds(parts[2]!);
+    return danceIds.length ? { tag, songOnly: false, danceIds } : undefined;
+  }
+
+  /**
+   * A tag clause's argument for a tag on any of these dances; anywhere on the song with none. A
+   * scope needs an explicit category, or the dance would read as one.
+   */
+  public static tagClauseArgument(tag: string, danceIds: string[]): string {
+    const dances = UserQuery.danceArgument(danceIds);
+    if (!dances) {
+      return tag;
+    }
+    const key = Tag.fromString(tag).category ? tag : Tag.fromParts(tag, TagCategory.Other).key;
+    return `${key}:${dances}`;
+  }
+
+  private static splitIds(ids: string): string[] {
+    return ids
+      .split(",")
+      .map((id) => id.trim().toUpperCase())
+      .filter((id) => !!id);
   }
 
   public static fromParts(parts?: string, user?: string, argument?: string): UserQuery {
@@ -158,17 +217,20 @@ export class UserQuery {
   public get argumentDanceIds(): string[] {
     const argument = this.argument;
     return argument && (this.modifier === "d" || this.modifier === "x")
-      ? argument
-          .split(",")
-          .map((id) => id.trim().toUpperCase())
-          .filter((id) => !!id)
+      ? UserQuery.splitIds(argument)
       : [];
   }
 
   /** The tag a tag clause names; undefined for no argument or another kind of clause */
   public get argumentTag(): Tag | undefined {
-    const argument = this.argument;
-    return argument && this.isTagClause ? Tag.fromString(argument) : undefined;
+    // The scope comes off first: Tag.fromString would read a third part as a count
+    const tag = this.argumentTagClause?.tag;
+    return tag ? Tag.fromString(tag) : undefined;
+  }
+
+  /** A tag clause's tag and scope; undefined for no usable tag or another kind of clause */
+  public get argumentTagClause(): TagClauseArgument | undefined {
+    return this.isTagClause ? UserQuery.tagArgument(this.argument) : undefined;
   }
 
   /** Holds a tag (`t`) or removed it (`r`) */
@@ -257,19 +319,33 @@ export class UserQuery {
       case "H":
         return `in ${my} blocked list`;
       case "D":
-        return `${user} voted for${this.argumentDanceNames}`;
+        return `${user} voted for${this.danceNames(this.argumentDanceIds, " ")}`;
       case "X":
-        return `${user} voted against${this.argumentDanceNames}`;
+        return `${user} voted against${this.danceNames(this.argumentDanceIds, " ")}`;
       case "G":
-        return `${user} tagged ${tag}`;
+        return `${user} tagged ${tag}${this.tagScopePhrase}`;
       case "R":
-        return `${user} took the tag ${tag} off`;
+        return `${user} took the tag ${tag} off${this.tagScopePhrase}`;
       default:
         return `${user} edited`;
     }
   }
 
-  private get argumentDanceNames(): string {
+  private get tagScopePhrase(): string {
+    const scope = this.argumentTagClause;
+    if (!scope) {
+      return "";
+    }
+    if (scope.songOnly) {
+      return " on the song itself";
+    }
+    const names = this.danceNames(scope.danceIds, " for ");
+    // A scope of unknown dances matches nothing, so it mustn't read like no scope
+    return names || (scope.danceIds.length ? " for an unknown dance" : "");
+  }
+
+  /** The names of these dances after `lead`; nothing when the site knows none of them */
+  private danceNames(ids: string[], lead: string): string {
     const name = (id: string): string | undefined => {
       try {
         return safeDanceDatabase().fromId(id)?.name;
@@ -278,8 +354,8 @@ export class UserQuery {
         return id;
       }
     };
-    const names = this.argumentDanceIds.map(name).filter((n): n is string => !!n);
-    return names.length ? ` ${names.join(" or ")}` : "";
+    const names = ids.map(name).filter((n): n is string => !!n);
+    return names.length ? `${lead}${names.join(" or ")}` : "";
   }
 
   public get parts(): string {
