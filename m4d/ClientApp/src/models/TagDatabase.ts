@@ -34,7 +34,14 @@ export class TagDatabase {
       return [];
     }
 
-    return this.incrementalTags ? [...this.tagList, ...this.incrementalTags!] : this.tagList;
+    if (!this.incrementalTags) {
+      return this.tagList;
+    }
+
+    // The server's list picks up a new tag on the next page load, while the session still holds it
+    const listed = new Set(this.tagList.map((t) => t.key.toLowerCase()));
+    const unlisted = this.incrementalTags.filter((t) => !listed.has(t.key.toLowerCase()));
+    return [...this.tagList, ...unlisted];
   }
 
   public getTag(key: string): Tag | undefined {

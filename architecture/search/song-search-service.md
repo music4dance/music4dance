@@ -2,7 +2,7 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-12-22
+**Last verified:** 2026-12-30
 **Code:** `m4d/Services/SongSearch.cs`, `m4d/Services/FilteredSearchService.cs`,
 `m4d/Services/SongListCache.cs`
 
@@ -94,7 +94,9 @@ planner is `UserFilter` (`m4dModels/UserFilter.cs`):
 - `GetODataFilter` writes the exact clauses (`l`, `h`, `a`, and votes on `UserVotes` when `read`
   allows), and for each include clause that needs the predicate a **push-down**: "the user touched
   the song" on `Users`, plus the tag for `t`. The push-down is a necessary condition, so Azure
-  returns a superset.
+  returns a superset. The tag is looked for where its category and the clause's scope allow: the
+  song's `GenreTags`, `TempoTags` or `OtherTags`, and `dance_ALL/...` or, for a clause naming
+  dances, each `dance_{id}/...` ([the user cell](song-filter.md#the-user-cell)).
 - `PostPredicate` ANDs the clauses that need an in-memory test and names them in a key. Vote
   clauses test `Song.NormalizedUserDanceRating` over the clause's dances (its argument, or the
   filter's own dances when it has none, groups expanded to members); tag clauses read

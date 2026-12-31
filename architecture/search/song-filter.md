@@ -2,7 +2,7 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-12-16 (the user cell and Advanced Search's By User section; the rest 2026-10-01, code references checked, behavior not re-traced)
+**Last verified:** 2026-12-30 (the user cell and Advanced Search's By User section; the rest 2026-10-01, code references checked, behavior not re-traced)
 **Code:** `m4dModels/SongFilter.cs`, `m4dModels/SongFilterNext.cs`, `m4d/ClientApp/src/models/SongFilter.ts`, `m4dModels/UserFilter.cs`, `m4d/ClientApp/src/models/UserFilter.ts`, `m4d/ClientApp/src/pages/advanced-search/userCell.ts`, `m4d/Controllers/CustomSearchController.cs`
 
 ## Overview
@@ -120,12 +120,35 @@ modifier  = "l" | "h" | "a" | "d" | "x" | "t" | "r"
 | `a` | The user touched the song (edited, voted or tagged) | none |
 | `d` | The user voted for the dance | dance ids, comma-separated, any of them; groups expand to members. No argument: the filter's own dances |
 | `x` | The user voted against the dance | as for `d` |
-| `t` | The user holds the tag: added it and hasn't removed it, on the song or any of its dances | one tag, `Value:Category` |
-| `r` | The user removed the tag: their last action on it was a removal | one tag |
+| `t` | The user holds the tag: added it and hasn't removed it | a tag argument (below) |
+| `r` | The user removed the tag: their last action on it was a removal | a tag argument |
 
 "Not in my favorites, User1 voted for Salsa, User2 tagged Holiday" is
 `-me|l;+user1|d:SLS;+user2|t:Holiday:Other`; in the whole filter string the cell is escaped as
 every cell is (`-` becomes `\-`).
+
+A tag argument is one tag, optionally followed by where on the song it has to be:
+
+```text
+tag argument = Value [ ":" Category [ ":" scope ] ]
+scope        = dance and group ids, comma-separated | "^"
+
++me|t:Flop:Other             anywhere on the song
++me|t:Flop:Other:CHA         on Cha Cha
++me|t:Flop:Other:CHA,RMB     on Cha Cha or Rumba
++me|t:Flop:Other:^           on the song itself
+```
+
+- A scope needs an explicit category: `Flop:CHA` is the tag `Flop` in category `CHA`. Tag values
+  and categories can't contain `:`, so the third part is unambiguous.
+- Groups expand to their members. An id the site doesn't know matches nothing, so a scope of only
+  unknown ids finds no songs for an include clause.
+- A category the scope can't hold matches nothing: a `Music` tag is only ever on the song, a
+  `Style` tag only on a dance.
+- With a scope, `t` means the user holds the tag at one of those places, and `r` that they removed
+  it from at least one of them and hold it at none.
+- Code older than 2027-01 reads a three-part argument as an invalid tag and ignores the clause,
+  which widens the search. That matters only during a deploy or after a rollback.
 
 - **Compatibility.** A cell with one clause and no argument parses exactly as the single clause
   always did, so saved searches, the `Searches` table, bookmarks and the default `-me|h` keep their
@@ -142,6 +165,9 @@ every cell is (`-` becomes `\-`).
   clause; `UserQuery` / `userQuery` the first, for callers that only make sense for one user.
 - **Who can use what.** A search that needs the in-memory predicate requires sign-in; more than one
   activity clause requires premium. See [song-search-service](song-search-service.md#search--entry-point).
+- **Scope in descriptions.** "including songs I tagged Flop for Cha Cha or Rumba", or "on the song
+  itself" for `^`; "excluding songs user2 took the tag Flop off for Salsa". A scope of only
+  unknown ids reads "for an unknown dance".
 - **Descriptions.** `UserFilter.Description` (server) and `describe` (client) are separate
   implementations that read the same: "excluding songs in my favorites, including songs user1 voted
   for Salsa and that user2 tagged Holiday". A run of include clauses is joined with "and" and a run
@@ -347,7 +373,12 @@ Notable details for anyone adding a new advanced-search field:
     and nor can nothing: the form shows a note and the filter keeps the last choice that can be.
   - **User activity**, rows that read as a sentence, `[Include songs | Exclude songs] [I | User]
     [name] [voted for | voted against | tagged | removed tag | edited]`, with a `DanceSelector`
-    (dances and groups) for a vote and a `TagCategorySelector` (one tag) for a tag. "Add user
+    (dances and groups) for a vote and a `TagCategorySelector` (one tag) for a tag. A tag row has a
+    second `DanceSelector`, "On dances (optional)", which writes the tag argument's scope; empty
+    means anywhere on the song. It's a separate field from a vote row's dances and always starts
+    empty, so a tag row isn't narrowed by dances chosen for something else. With a dance chosen the
+    tag picker offers only the categories a dance can carry, and a musical genre tag makes the row
+    say it goes on the song. "Add user
     activity" adds up to four rows; the first one added starts with the dances already chosen in the
     form (the common case is "songs I voted for" those dances), later ones start empty; a user
     without premium sees a "Premium content" note once they have one, which turns into "remove all
@@ -355,7 +386,7 @@ Notable details for anyone adding a new advanced-search field:
     in the row's top-right corner so it stays put when the row wraps. Anonymous visitors get a
     sign-in link in place of the rows. A legacy vote clause with no argument loads as a row with the
     filter's dances filled in. An incomplete row (no user, a vote row without a dance, a tag row
-    without a tag) writes nothing and says what it's missing: a vote clause with no dances would be
+    without a tag, a musical genre tag on a dance) writes nothing and says what it's missing: a vote clause with no dances would be
     the legacy form, which takes the filter's dances, not "any dance".
   - **Read-only clauses ("Also in this search").** A cell loaded from a link can hold clauses the
     form can't edit. `loadUserCell` puts them in a list under the rows, each as a sentence
@@ -363,7 +394,8 @@ Notable details for anyone adding a new advanced-search field:
     unchanged, so opening a link and searching never changes what it searches for. They are: list
     clauses for a second user (`-charlie|h` next to `+me|l`); a list set that keeps nothing
     (`+me|l;+me|h`, which leaves the checkboxes on everything); a legacy vote clause with no dances
-    in the filter to fill in; and, for a signed-out visitor, every activity clause. A note says
+    in the filter to fill in; a tag clause for the song only (`^`, which no control writes) or for a `Music` tag on a dance; and, for
+    a signed-out visitor, every activity clause. A note says
     to sign in to change them, and that a clause on "I" needs sign-in to run. Clauses past the
     limits, or unusable (`UserFilter.ignored`), aren't kept, since the server ignores them: a
     warning above the section says how many were removed. See
@@ -645,3 +677,9 @@ Results render through a **separate** model and Vue page, not `song-index`:
 - 2026-12-16: the form keeps clauses it can't edit as read-only "Also in this search" items; vote
   rows need a dance; the client and server descriptions now match on user names, unknown dances
   and the trivial form, and `r` reads "took the tag ... off" (code review of PR D).
+- 2026-12-30: a tag argument can say which dances the tag is on. It's an optional third part of the
+  argument, so there was no version bump and nothing to backfill: the history already records the
+  dance each tag was added to, and the index has per-dance tag fields. Set aside: `Value:Category@CHA`
+  (tag values may contain `@`), new modifier letters (still need somewhere to name the dance), and
+  filtering by user on the dance query's tags (a second place to filter by user, outside the
+  sign-in, premium and limit rules). Replaced the plan `plans/dance-scoped-tag-clauses.md`.

@@ -87,7 +87,8 @@ test("offers a new tag in Advanced Search to a new session", async ({ page, brow
     const row = fresh.locator(".activity-row").first();
     await row.locator(".activity-action").selectOption({ label: "tagged" });
     await row.getByRole("button", { name: "Choose a Tag" }).click();
-    await row.locator('input[type="search"]').fill(tagName);
+    // The row's second search box picks the dances the tag is on
+    await row.locator('input[type="search"]').first().fill(tagName);
     await expect(row.getByText(`${tagName} (other)`, { exact: true })).toBeVisible();
   } finally {
     await context.close();

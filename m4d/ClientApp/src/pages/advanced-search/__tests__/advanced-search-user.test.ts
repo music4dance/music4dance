@@ -255,6 +255,53 @@ describe("Advanced Search by user", () => {
     expect(lastFilter(replaceSpy).user).toBe("+me|d:SLS,RMB");
   });
 
+  test("loads a tag on a dance into its row and writes it back", () => {
+    openWith("+me|t:Flop:Other:CHA,RMB");
+    const wrapper = loadTestPage(App);
+
+    expect(wrapper.findAll(".activity-row")).toHaveLength(1);
+    expect(wrapper.find(".activity-tag-dances").exists()).toBe(true);
+    expect(wrapper.find(".activity-problem").exists()).toBe(false);
+    expect(lastFilter(replaceSpy).user).toBe("+me|t:Flop:Other:CHA,RMB");
+  });
+
+  test("doesn't carry a vote row's dances over when it becomes a tag row", async () => {
+    openWith(undefined, "SWZ");
+    const wrapper = loadTestPage(App);
+    await wrapper.find("#add-activity").trigger("click");
+
+    expect(wrapper.find(".activity-row .badge").text()).toContain("Slow Waltz");
+    await wrapper.find(".activity-action").setValue("t");
+
+    // The chosen dances show as badges; the dropdown lists every dance either way
+    expect(wrapper.find(".activity-tag-dances .badge").exists()).toBe(false);
+    expect(wrapper.find(".activity-problem").text()).toBe("Choose a tag");
+  });
+
+  test("keeps a tag clause for the song only read-only", () => {
+    openWith("+me|t:Flop:Other:^");
+    const wrapper = loadTestPage(App);
+
+    expect(wrapper.findAll(".activity-row")).toHaveLength(0);
+    expect(wrapper.find(".fixed-clause").text()).toBe(
+      "Including songs I tagged Flop on the song itself",
+    );
+    expect(lastFilter(replaceSpy).user).toBe("+me|t:Flop:Other:^");
+  });
+
+  test("says a musical genre tag can't be on a dance", async () => {
+    openWith("+me|t:Rock:Music");
+    const wrapper = loadTestPage(App);
+    await wrapper
+      .find(".activity-tag-dances")
+      .findComponent({ name: "DanceSelector" })
+      .vm.$emit("update:modelValue", ["CHA"]);
+
+    expect(wrapper.find(".activity-problem").text()).toBe(
+      "Musical genre tags go on the song, not a dance",
+    );
+  });
+
   test("offers at most four rows", async () => {
     openWith();
     const wrapper = loadTestPage(App);

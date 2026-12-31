@@ -46,6 +46,26 @@
       "description": "including songs user2 tagged Holiday"
     },
     {
+      "cell": "+me|t:Flop:Other:CHA",
+      "description": "including songs I tagged Flop for Cha Cha"
+    },
+    {
+      "cell": "+me|t:Flop:Other:CHA,RMB",
+      "description": "including songs I tagged Flop for Cha Cha or Rumba"
+    },
+    {
+      "cell": "+me|t:Flop:Other:^",
+      "description": "including songs I tagged Flop on the song itself"
+    },
+    {
+      "cell": "-user2|r:Flop:Other:SLS",
+      "description": "excluding songs user2 took the tag Flop off for Salsa"
+    },
+    {
+      "cell": "+me|t:Flop:Other:ZZZ",
+      "description": "including songs I tagged Flop for an unknown dance"
+    },
+    {
       "cell": "+user3|r:Rock:Music",
       "description": "including songs user3 took the tag Rock off"
     },

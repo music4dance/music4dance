@@ -26,7 +26,7 @@ export class UserFilter {
     }
 
     // A tag clause without a usable tag can't be planned: the server ignores it, and so does this
-    const invalid = all.filter((q) => q.isTagClause && !UserFilter.validTag(q.argument));
+    const invalid = all.filter((q) => q.isTagClause && !q.argumentTagClause);
     const clauses = all.filter((q) => q.query !== "null" && !invalid.includes(q));
     const lists = clauses.filter((q) => q.isList);
     const activities = clauses.filter((q) => !q.isList);
@@ -39,19 +39,6 @@ export class UserFilter {
       ...activities.slice(UserFilter.MaxActivityClauses),
       ...invalid,
     ];
-  }
-
-  /**
-   * A tag clause's argument when it is one tag, `Value` or `Value:Category`, trimmed; undefined
-   * for anything else (mirrors UserFilter.ValidTag on the server).
-   */
-  public static validTag(argument?: string): string | undefined {
-    const tag = argument?.trim();
-    if (!tag || /^[+\-^]/.test(tag) || tag.includes("|") || tag.includes("\\")) {
-      return undefined;
-    }
-    const parts = tag.split(":");
-    return parts.length > 2 || parts.some((p) => !p.trim()) ? undefined : tag;
   }
 
   public static fromClauses(clauses: UserQuery[]): UserFilter {

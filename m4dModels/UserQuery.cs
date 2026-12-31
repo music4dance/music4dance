@@ -10,7 +10,8 @@ namespace m4dModels;
 /// a backslash in <see cref="Query"/> (the cell separates clauses with <c>;</c>, see
 /// <see cref="UserFilter"/>). Modifiers: <c>l</c> favorites, <c>h</c> blocked, <c>a</c> touched the
 /// song, <c>d</c>/<c>x</c> voted for/against (argument: dance ids, comma-separated; none means the
-/// filter's own dances), <c>t</c> holds a tag and <c>r</c> removed a tag (argument: one tag).
+/// filter's own dances), <c>t</c> holds a tag and <c>r</c> removed a tag (argument: one tag,
+/// optionally where on the song, see <see cref="UserFilter.ParseTagArgument"/>).
 /// See architecture/search/song-filter.md.
 /// </summary>
 public class UserQuery
@@ -337,10 +338,39 @@ public class UserQuery
                 'h' => $"in {my} blocked list",
                 'd' => $"{user} voted for{danceNames}",
                 'x' => $"{user} voted against{danceNames}",
-                't' => $"{user} tagged {TagLabel}",
-                'r' => $"{user} took the tag {TagLabel} off",
+                't' => $"{user} tagged {TagLabel}{TagScopeLabel}",
+                'r' => $"{user} took the tag {TagLabel} off{TagScopeLabel}",
                 _ => $"{user} edited",
             };
+        }
+    }
+
+    private string TagScopeLabel
+    {
+        get
+        {
+            var argument = UserFilter.ParseTagArgument(Argument);
+            if (argument == null)
+            {
+                return string.Empty;
+            }
+
+            if (argument.SongOnly)
+            {
+                return " on the song itself";
+            }
+
+            if (argument.DanceIds == null)
+            {
+                return string.Empty;
+            }
+
+            var names = argument.DanceIds
+                .Select(id => Dances.Instance.DanceFromId(id)?.Name)
+                .Where(n => n != null)
+                .ToList();
+            // A scope of unknown dances matches nothing, so it mustn't read like no scope
+            return names.Count > 0 ? $" for {string.Join(" or ", names)}" : " for an unknown dance";
         }
     }
 

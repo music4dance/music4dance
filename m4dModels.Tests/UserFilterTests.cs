@@ -378,6 +378,100 @@ public class UserFilterTests
     }
 
     [TestMethod]
+    [DataRow("Flop:Other", "Flop:Other", false, null)]
+    [DataRow("Flop", "Flop", false, null)]
+    [DataRow("Flop:Other:CHA", "Flop:Other", false, "CHA")]
+    [DataRow("Flop:Other:cha, rmb", "Flop:Other", false, "CHA,RMB")]
+    [DataRow("Flop:Other:^", "Flop:Other", true, null)]
+    public void TagArgument_SplitsTheScopeFromTheTag(string argument, string tag, bool songOnly,
+        string dances)
+    {
+        var parsed = UserFilter.ParseTagArgument(argument);
+
+        Assert.AreEqual(tag, parsed.Tag);
+        Assert.AreEqual(songOnly, parsed.SongOnly);
+        Assert.AreEqual(dances, parsed.DanceIds == null ? null : string.Join(",", parsed.DanceIds));
+    }
+
+    [TestMethod]
+    [DataRow("Flop:Other:")]
+    [DataRow("Flop:Other:,")]
+    [DataRow("Flop:Other:CHA:RMB")]
+    [DataRow("^Flop:Other")]
+    public void TagArgument_RefusesAnythingElse(string argument)
+    {
+        Assert.IsNull(UserFilter.ParseTagArgument(argument));
+        Assert.AreEqual(1, UserFilter.Parse($"+user1|t:{argument}").Ignored.Count);
+    }
+
+    [TestMethod]
+    public void ScopedTagClause_LooksOnlyWhereTheScopeSays()
+    {
+        var onSong = MakeSong(".Create=\tUser=alice\tTitle=Song\tTag+=Flop:Other");
+        var onChaCha = MakeSong(".Create=\tUser=alice\tTitle=Cha\tTag+:CHA=Flop:Other");
+        var onFoxtrot = MakeSong(".Create=\tUser=alice\tTitle=Fox\tTag+:SFT=Flop:Other");
+        Song[] songs = [onSong, onChaCha, onFoxtrot];
+
+        void AssertFinds(string clause, params Song[] expected)
+        {
+            var test = UserFilter.Parse(clause).PostPredicate(null, NoDances).Test;
+            CollectionAssert.AreEqual(expected, songs.Where(test).ToArray(), clause);
+        }
+
+        AssertFinds("+alice|t:Flop:Other", onSong, onChaCha, onFoxtrot);
+        AssertFinds("+alice|t:Flop:Other:CHA", onChaCha);
+        AssertFinds("+alice|t:Flop:Other:CHA,SFT", onChaCha, onFoxtrot);
+        AssertFinds("+alice|t:Flop:Other:FXT", onFoxtrot);
+        AssertFinds("+alice|t:Flop:Other:^", onSong);
+        AssertFinds("-alice|t:Flop:Other:CHA", onSong, onFoxtrot);
+        // A dance the site doesn't know matches nothing, rather than anything
+        AssertFinds("+alice|t:Flop:Other:ZZZ");
+        // A Music tag is only ever on the song, a Style tag only ever on a dance
+        AssertFinds("+alice|t:Flop:Music:CHA");
+        AssertFinds("+alice|t:Flop:Style:^");
+    }
+
+    [TestMethod]
+    public void ScopedUntaggedClause_NeedsARemovalThereAndTheTagNowhereInScope()
+    {
+        var removed = MakeSong(
+            ".Create=\tUser=alice\tTitle=Removed\tTag+:CHA=Flop:Other\tTag+:RMB=Flop:Other\t" +
+            ".Edit=\tUser=alice\tTag-:CHA=Flop:Other");
+
+        bool Finds(string dances) => UserFilter.Parse($"+alice|r:Flop:Other:{dances}")
+            .PostPredicate(null, NoDances).Test(removed);
+
+        Assert.IsTrue(Finds("CHA"));
+        Assert.IsFalse(Finds("RMB"), "still on Rumba");
+        Assert.IsFalse(Finds("CHA,RMB"), "held on one of them");
+        Assert.IsFalse(Finds("SFT"), "never removed there");
+    }
+
+    [TestMethod]
+    [DataRow("Flop:Other:CHA", "dance_CHA/OtherTags/any(t: t eq 'Flop')")]
+    [DataRow("Flop:Tempo:CHA,RMB",
+        "(dance_CHA/TempoTags/any(t: t eq 'Flop') or dance_RMB/TempoTags/any(t: t eq 'Flop'))")]
+    [DataRow("Flop:Other:^", "OtherTags/any(t: t eq 'Flop')")]
+    [DataRow("Flop:Music:^", "GenreTags/any(t: t eq 'Flop')")]
+    public void ScopedTagClause_PushesDownTheScopedFields(string argument, string expected)
+    {
+        var odata = UserFilter.Parse($"+user2|t:{argument}").GetODataFilter(null, NoDances);
+
+        StringAssert.EndsWith(odata, $" and {expected}");
+    }
+
+    [TestMethod]
+    public void ScopedTagClause_HasItsOwnCacheKey()
+    {
+        var keys = new[] { "", ":CHA", ":RMB", ":CHA,RMB", ":^" }
+            .Select(scope => UserFilter.Parse($"+user1|t:Flop:Other{scope}")
+                .PostPredicate(null, NoDances).Key)
+            .ToList();
+
+        CollectionAssert.AllItemsAreUnique(keys);
+    }
+
+    [TestMethod]
     public void UnresolvedMe_PlansNothing()
     {
         var filter = UserFilter.Parse("+me|t:Holiday:Other");
