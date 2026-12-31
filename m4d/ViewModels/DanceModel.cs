@@ -13,11 +13,7 @@ public class DanceModel : SongListModel
         SongTags = danceStats.SongTags;
         DanceTags = danceStats.DanceTags;
 
-        if (!danceStats.RefreshTopSongs(statsInstance))
-        {
-            // Note: ActivityLog requires database access, skipping when DB unavailable
-            // This is a non-critical logging operation
-        }
+        danceStats.RefreshTopSongs(statsInstance);
 
         if (danceStats.TopSongs != null)
         {

@@ -2,7 +2,7 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-10-03
+**Last verified:** 2026-12-30
 **Code:** `m4d/Controllers/DanceController.cs`, `m4d/Controllers/CustomSearchController.cs`, `m4d/Controllers/SongController.cs` (`NewMusic`), `m4d/Controllers/HomeController.cs` (`SpotifyExplorer`), `m4d/ClientApp/src/pages/{dance-index,dance-details,ballroom-index,competition-category,country,wedding-dance-music,custom-search,new-music,spotify-explorer}/`
 
 ## Overview
@@ -74,8 +74,8 @@ index, wedding music and the Tempi tool. No server model.
 
 **Data.** `DanceModel` (`m4d/ViewModels/DanceModel.cs`, a `SongListModel`) is built from the
 cached `DanceStats`: `Description`, `DanceLinks`, `SongTags`, `DanceTags`, and the top songs.
-`DanceStats.RefreshTopSongs` resolves the stored `SongIds` from the stats song cache; if that
-works, `Histories` holds those songs and `SpotifyPlaylist` holds the id of the
+`DanceStats.RefreshTopSongs` resolves the stored `SongIds` from the stats song cache, leaving out
+songs deleted since the stats were built. `Histories` holds those songs and `SpotifyPlaylist` holds the id of the
 `SpotifyFromSearch` playlist whose name equals the dance name (attached when `DanceStatsInstance`
 loads). No search query runs for this page.
 

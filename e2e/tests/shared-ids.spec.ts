@@ -187,4 +187,9 @@ test("Merge groups merges the pair under the title picked from the first song", 
   expect(new Set(hrefs).size).toBe(1);
   await page.goto(hrefs[0]!);
   await expect(page.getByRole("heading", { level: 1 })).toContainText(pair.first);
+
+  // Apply reloads the dance stats, which in the sandbox leaves none of the dances' top songs in
+  // the cache. A dance page still loads, without them.
+  await page.goto("/dances/cha-cha");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Cha Cha");
 });
