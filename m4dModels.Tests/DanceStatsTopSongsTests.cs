@@ -5,6 +5,13 @@ namespace m4dModels.Tests;
 [TestClass]
 public class DanceStatsTopSongsTests
 {
+    [ClassInitialize]
+    public static async Task ClassInitialize(TestContext context)
+    {
+        // DanceStats looks its dance up in the library
+        _ = await DanceMusicTester.LoadDances();
+    }
+
     private static async Task<(DanceMusicService Dms, List<Song> Songs)> CreateSongs(string name)
     {
         var dms = await DanceMusicTester.CreateServiceWithUsers(name);
