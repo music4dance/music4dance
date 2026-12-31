@@ -1,8 +1,8 @@
 # Search Builder: AND, OR, NOT and Groups in Advanced Search
 
 **Type:** Plan
-**Status:** Proposed
-**Last verified:** 2026-12-31 (code references, including #539's dance-scoped tag clauses, and usage numbers; the Azure Search behavior in [Phase 0](#phase-0-groundwork) is documented by Microsoft but not yet tried on our index)
+**Status:** Partially implemented (Phase 0)
+**Last verified:** 2026-12-31 (code references, including #539's dance-scoped tag clauses, and usage numbers; the Azure Search behavior was tried on the test index, with the results in [Phase 0](#phase-0-groundwork))
 **Code:** `m4dModels/SongFilter.cs`, `m4d/ClientApp/src/models/SongFilter.ts`, `m4d/ClientApp/src/pages/advanced-search/App.vue`, `m4d/Services/SongSearch.cs`, `m4dModels/SongIndex.cs`, `m4dModels.Sandbox/SongIndexLocal.cs`
 
 Advanced Search has two problems. The form shows ten sections to everyone, and every section is
@@ -485,7 +485,8 @@ through the tree is a later cleanup, once the two are shown to return the same r
   characters escaped. Lucene syntax isn't accepted in v3 rows; old Lucene searches stay v2.
 - **Parentheses.** `AddCruftInfo` puts its own clauses in front with `and`, so a compiled filter
   with a top-level `or` must be wrapped. This is easy to miss and would leak hidden songs, so it
-  gets its own test.
+  gets its own test. On the test index, "danced as Salsa, or tagged Pop" found 15,801
+  songs with the parentheses and 32,089 without.
 
 ### Rows the index can't answer
 
@@ -533,7 +534,7 @@ These are the places that would break if v3 were added only to the search action
 | `PlayListController`, `CreateSpotify`, `ExportPlaylist` | Force Spotify and a sort, run as the owner | `RequireService('S')` adds a row; sort is in the header |
 | `SearchesController`, saved searches | Description, identity without the page number | `describe`; the page is a header part |
 | `UserMapper`, `LogSearch` | Names, and the string to store | See above |
-| `ContentController.HandleRedirect` | Round-trip through sign-in | Needs the encoding fix in Phase 0 |
+| `ContentController.HandleRedirect` | Round-trip through sign-in | Ready since Phase 0 |
 | `CustomSearchController`, Raw Search | Stay raw | Unchanged at first; see Phase 6 |
 | `MainMenu`, `SearchHeader`, `SongFooter`, `SongLibraryHeader`, `ContinueOptions`, home page, FAQ | A link to the search form | One helper picks the form ([Rollout](#rollout)) |
 | `SongIndexLocal` (sandbox) | Evaluate in memory | The tree's own test |
@@ -612,24 +613,36 @@ Each phase can ship by itself, and most users see nothing new until Phase 4.
 
 ### Phase 0: groundwork
 
-Size S, one or two PRs. Useful even if the rest never happens.
+**Done 2026-12-31.** Phase 3 must wait until this is in production, or a rollback would break the
+v3 searches people have saved.
 
-1. **Tolerate unknown filter versions.** Today `v3-…` is read as v1 with the action "v3", and then
-   throws. This must be in production *before* anyone can save a v3 search, or a rollback would
-   break My Searches.
-2. **Try the Azure features on the test index** with a few Raw Search queries: `ismatchscoring`
-   under `or`, `not search.ismatch`, both together with search text, null handling for
-   `not (dance_X/Votes ge 1)`, and response times for a 40-condition filter.
-3. **Fix what this work turned up:**
-   - A length maximum from 400 to 599 seconds is dropped, although the form goes to 600
-     (`advanced-search/App.vue`, `lengthMax.value >= 400`).
-   - The sign-in redirect puts the filter in `ReturnUrl` without encoding it, so `&` or `+` in a
-     search is lost (`ContentController.HandleRedirect`).
-   - `~` typed in a search becomes `-` on the server, because `SplitFilter` uses it as a stand-in.
-   - The premium page always says "bonus content", even when the reason was activity rows.
+1. **Unknown filter versions are tolerated.** A `v3-…` string is kept as it is, never searched, and
+   shown as "A search made with a newer version of music4dance"
+   ([wire format](../search/song-filter.md#wire-format)).
+2. **The Azure features work on our index** (below), so the plan goes ahead with words anywhere in
+   the tree.
+3. **Small fixes this work turned up:**
+   - A length maximum from 400 to 599 seconds was dropped, although the form goes to 600.
+   - Signing in lost part of a search that had `&`, `+` or `~` in it.
+   - `~` in a search became `-` on the server.
+   - The premium page always said "bonus content", even when the reason was a second activity row.
 
-**Go or no-go:** if `ismatchscoring` under `or` doesn't work as documented on our index, words stay
-at the top level only and the rest of the plan stands.
+What the test index (`songs-test-3`, 103,623 songs) showed, with read-only queries:
+
+| Question | Result |
+| --- | --- |
+| Does `search.ismatchscoring` find and rank the same songs as the normal search text? | Yes: "moon river" gave the same 825 songs, order and scores |
+| Does it work under `or`? | Yes: with Salsa's 2,247 songs, 3,071 in all (one song is in both) |
+| Does `not search.ismatch` work, and next to normal search text? | Yes: "moon" finds 597 songs, and 550 without "river" |
+| Do any/all and the field work separately? | Yes: "moon river" in the title finds 399 songs for any word and 31 for all |
+| Does `not (dance_MBO/Votes ge 1)` include songs nobody rated for Mambo? | Yes, as [wanted](#what-a-search-means) |
+| Do songs with no tempo match a plain `not (Tempo …)`? | Yes, all 9,026 of them, so the [explicit form](#what-a-search-means) is needed. It leaves out exactly those |
+| How long does a 40-condition search take? | 0.2 to 0.6 seconds. The worst made for the test, 40 Latin rows (a 10,600-character filter), took about 2 seconds |
+| Is there a hard limit? | 400 conditions joined by `or` work, and 800 fail with "Recursion depth exceeded". The [40-condition limit](#rules-for-the-parser-and-writer) has plenty of room to grow |
+
+**Left over:** the sign-in links in `LikeButton`, `SongLikeButton`, `DanceVoteButton` and
+`SongLibraryHeader` put the page's address in `returnUrl` without encoding it, so someone who signs
+in from one of them can still come back to a search cut off at its first `&`.
 
 ### Phase 1: the model
 
@@ -708,7 +721,7 @@ In rough order of value for effort. Each stands alone.
 | Two forms for months means fixing things twice | Today's form is frozen except for bugs; both share the same editors |
 | Too few beta testers to learn anything | The line on today's form reaches everyone who searches; the second stage doesn't wait for a number of testers |
 | Two compile paths drift apart | Shared fixtures and the parity test; merge them in Phase 6 |
-| A rollback strands saved v3 searches | Phase 0 parser ships first and shows "This search needs a newer version" |
+| A rollback strands saved v3 searches | Phase 0 ships first: the search stays saved, and opening it says it needs a newer version |
 | Expensive queries | 40-condition limit, sign-in for history rows, existing rate limits, robots rules already cover the URLs |
 | Long links | v3 is about as long as v2. The longest converted search is 469 characters, against a request-line limit of about 8 KB |
 | Cloudflare or a mail filter dislikes `(`, `!` or `..` in a URL | Encode them, and test links on `m4d-test` in Phase 2 |

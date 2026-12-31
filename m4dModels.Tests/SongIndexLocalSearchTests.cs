@@ -28,6 +28,15 @@ public class SongIndexLocalSearchTests
     }
 
     [TestMethod]
+    public async Task Search_NewerFilterVersion_ThrowsAsTheRealIndexDoes()
+    {
+        var index = await CreateEnv("SILSearch_NewerVersion");
+
+        await Assert.ThrowsExactlyAsync<NewerFilterVersionException>(
+            () => index.Search(SongFilter.Create(false, "v3-Index-.-.-.-dance:CHA"), 25, CruftFilter.AllCruft));
+    }
+
+    [TestMethod]
     public async Task Search_DanceFilter_ExcludesSongsWithoutThatDance()
     {
         var index = await CreateEnv("SILSearch_DanceFilter");

@@ -70,24 +70,19 @@ public class ContentController(
         var model = redirect.Model;
         if (redirect.View == "Login" && model is SongFilter filter)
         {
-            return Redirect(
-                $"/Identity/Account/Login/?ReturnUrl=/song/advancedsearchform?filter={filter}");
+            // Encoded twice: the filter is a value inside ReturnUrl, which is a value itself. The
+            // login page undoes one level, and the search form the other
+            var returnUrl = $"/song/advancedsearchform?filter={Uri.EscapeDataString(filter.ToString())}";
+            return Redirect($"/Identity/Account/Login/?ReturnUrl={Uri.EscapeDataString(returnUrl)}");
         }
 
-        if (redirect.View == "RequiresPremium")
+        if (model is PremiumRedirect premium)
         {
             Filter.Level = null;
-            var redirectUrl =
+            premium.RedirectUrl =
                 LinkGenerator.GetUriByAction(
                     HttpContext, "AdvancedSearchForm", "Song",
                     new { Filter });
-            model = new PremiumRedirect
-            {
-                FeatureType = "search",
-                FeatureName = "bonus content",
-                InfoUrl = "https://music4dance.blog/?page_id=8217",
-                RedirectUrl = redirectUrl
-            };
         }
 
         return View(redirect.View, model);

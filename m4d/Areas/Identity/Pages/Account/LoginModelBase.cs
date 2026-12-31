@@ -14,8 +14,6 @@ public abstract class LoginModelBase : PageModel
     private readonly IUrlHelperFactory _urlHelperFactory;
     private readonly ILogger _logger;
     private readonly AuthenticationTracker _authTracker;
-    // Changed from '\u001a' to '~' to avoid corrupt marker byte issues
-    private readonly string _subStr = "~";
 
     protected LoginModelBase(IUrlHelperFactory urlHelperFactory, ILogger logger, AuthenticationTracker authTracker)
     {
@@ -25,7 +23,7 @@ public abstract class LoginModelBase : PageModel
     }
 
     /// <summary>
-    /// Cleans the return URL by replacing the substitute character and validating it's local
+    /// Unwinds a return URL that points at an auth page, and validates that it's local
     /// </summary>
     /// <param name="returnUrl">The return URL to clean and validate</param>
     /// <returns>A cleaned and validated local URL, or home page if invalid</returns>
@@ -36,9 +34,10 @@ public abstract class LoginModelBase : PageModel
         if (depth > 10) return Url.Content("~/");
 
         returnUrl ??= Url.Content("~/");
-        returnUrl = returnUrl.Replace(_subStr, "-");
 
-        if (!IsLocalUrl(returnUrl)) return Url.Content("~/");
+        // ASP.NET counts "~/..." as local too, but the site never makes one, and it would get past
+        // the auth page check below
+        if (returnUrl.StartsWith('~') || !IsLocalUrl(returnUrl)) return Url.Content("~/");
 
         // Never redirect back to auth action pages — they should never be a final destination
         string[] authPaths = ["/identity/account/login", "/identity/account/register", "/identity/account/logout"];

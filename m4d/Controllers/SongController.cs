@@ -46,6 +46,18 @@ public class SongController : ContentController
         return View("Info");
     }
 
+    // A search saved or shared by a later release that has been rolled back (SongFilter.IsNewerVersion)
+    private ViewResult NewerSearch()
+    {
+        UseVue = UseVue.No;
+        Response.StatusCode = StatusCodes.Status400BadRequest;
+        ViewBag.Title = "Search not available";
+        ViewBag.Message = "This search was made with a newer version of music4dance and can't be shown " +
+            "right now. Please try it again later, or start with a " +
+            "<a href='/song/advancedsearchform'>new search</a>. If you saved it, it's still in your searches.";
+        return View("Info");
+    }
+
     // The shared cache of post-filtered search lists; null without a service provider (tests),
     // where SongSearch keeps its own
     private FilteredSearchService FilteredSearch =>
@@ -367,6 +379,11 @@ public class SongController : ContentController
     // TODO: Consider abstracting this (and maybe format) out into a builder/computer
     private async Task<ActionResult> DoAzureSearch()
     {
+        if (Filter.IsNewerVersion)
+        {
+            return NewerSearch();
+        }
+
         // Crawlers send filters naming dances that don't exist (e.g. "4387", "DanceTags");
         // parsing those throws deep in the search or the BotFilter view, turning into a 500.
         if (!Filter.DanceQuery.IsValid)
@@ -527,6 +544,11 @@ public class SongController : ContentController
     [AllowAnonymous]
     public ActionResult AdvancedSearchForm()
     {
+        if (Filter.IsNewerVersion)
+        {
+            return NewerSearch();
+        }
+
         // The page description renders the filter, and an unknown dance (`dances=OOX`) throws there
         if (!Filter.DanceQuery.IsValid)
         {
@@ -1442,6 +1464,11 @@ public class SongController : ContentController
     [HttpGet]
     public async Task<ActionResult> CreateSpotify([FromServices] SignInManager<ApplicationUser> signInManager)
     {
+        if (Filter.IsNewerVersion)
+        {
+            return NewerSearch();
+        }
+
         UseVue = UseVue.No;
         HelpPage = "spotify-playlist";
 
@@ -1493,6 +1520,14 @@ public class SongController : ContentController
         SpotifyCreateInfo info)
     {
         UseVue = UseVue.No;
+
+        // Before the playlist is made on Spotify, or a search that can't run leaves an empty one
+        var filter = Database.SearchService.GetSongFilter(info.Filter);
+        if (filter.IsNewerVersion)
+        {
+            return NewerSearch();
+        }
+
         var authResult = await HttpContext.AuthenticateAsync();
         var canSpotify = await _spotifyAuthService.CanSpotify(User, authResult);
         var applicationUser = await GetApplicationUser();
@@ -1504,7 +1539,6 @@ public class SongController : ContentController
 
         var page = (Filter.Page.HasValue && Filter.Page > 1 && info.SubscriptionLevel < SubscriptionLevel.Silver) ? null : Filter.Page;
 
-        var filter = Database.SearchService.GetSongFilter(info.Filter);
         filter.Purchase = "S";
         filter.Page = page;
         ViewBag.SongFilter = filter;
@@ -1626,6 +1660,11 @@ public class SongController : ContentController
     [HttpGet]
     public async Task<IActionResult> ExportPlaylist()
     {
+        if (Filter.IsNewerVersion)
+        {
+            return NewerSearch();
+        }
+
         UseVue = UseVue.No;
         HelpPage = "export-playlist";
 
@@ -1661,6 +1700,11 @@ public class SongController : ContentController
         info.IsAuthenticated = User.Identity?.IsAuthenticated ?? false;
         info.IsPremium = User.IsInRole(DanceMusicCoreService.PremiumRole) || User.IsInRole(DanceMusicCoreService.TrialRole);
         var filter = Database.SearchService.GetSongFilter(info.Filter);
+        if (filter.IsNewerVersion)
+        {
+            return NewerSearch();
+        }
+
         var isUserOnly = IsUserOnly(filter);
         info.Description = isUserOnly ? $"All of {filter.UserQuery.UserName}'s votes and tags" : filter.Description;
         info.Count = isUserOnly ? 5000 : (await GetSubscriptionLevel()) < SubscriptionLevel.Silver ? 100 : 1000;

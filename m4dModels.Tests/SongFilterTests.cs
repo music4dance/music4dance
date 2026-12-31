@@ -256,6 +256,76 @@ public class SongFilterTests
         Assert.IsTrue(SongFilter.Create(false, @"v2-Index-.-Dances-.-.-.-.-.-.-.-1").IsEmpty);
     }
 
+    // A string in a version this build doesn't know, as a rolled-back site meets one
+
+    [TestMethod]
+    [DataRow(@"v3-Advanced-Dances_desc-1-2-all(dance:CHA;any(tempo:100..120;!tag:Pop:Music))")]
+    [DataRow(@"V3-Index-.-.-.-user:\-me|l")]
+    [DataRow("v9999-anything~at all")]
+    [DataRow("v3")]
+    public void NewerVersion_IsKeptUnchanged(string value)
+    {
+        var f = SongFilter.Create(false, value);
+
+        Assert.IsTrue(f.IsNewerVersion);
+        Assert.AreEqual(value, f.ToString());
+        Assert.AreEqual(value, f.Clone().ToString());
+        Assert.AreEqual(value, f.Normalize("dwgray").ToString());
+        Assert.AreEqual(value, f.WithIdentity("dwgray").ToString());
+        Assert.AreEqual(value, SongFilter.Create(true, value).ToString());
+    }
+
+    [TestMethod]
+    public void NewerVersion_IsDescribedButNeverRun()
+    {
+        var f = SongFilter.Create(false, "v3-Index-.-.-.-dance:CHA");
+
+        Assert.AreEqual("A search made with a newer version of music4dance", f.Description);
+        Assert.AreEqual(f.Description, f.ShortDescription);
+        Assert.IsFalse(f.IsEmpty);
+        Assert.IsFalse(f.IsEmptyPaged);
+        Assert.IsNull(f.PostPredicate(null));
+
+        var ex = Assert.ThrowsExactly<NewerFilterVersionException>(() => f.GetOdataFilter(null));
+        StringAssert.Contains(ex.Message, "filter version 3");
+    }
+
+    [TestMethod]
+    [DataRow("Index-CHA", 1)]
+    [DataRow("v1-CHA", 1)]
+    [DataRow("v0-CHA", 1)]
+    [DataRow("vals-CHA", 1)]
+    [DataRow("v2-Index-CHA", 2)]
+    [DataRow("V2-Index-CHA", 2)]
+    [DataRow("Index-v3", 1)]
+    [DataRow("", 0)]
+    [DataRow(null, 0)]
+    public void KnownVersion_IsParsedAsBefore(string value, int version)
+    {
+        var f = SongFilter.Create(false, value);
+
+        Assert.IsFalse(f.IsNewerVersion);
+        Assert.AreEqual(version, f.Version);
+    }
+
+    [TestMethod]
+    [DataRow("a~b")]
+    [DataRow("~")]
+    [DataRow("jay-z")]
+    [DataRow("~jay-z~")]
+    [DataRow("-z")]
+    public void SearchText_RoundTripsHyphensAndTildes(string text)
+    {
+        var f = SongFilter.Create(false, "Index-CHA");
+        f.SearchString = text;
+
+        var reparsed = SongFilter.Create(false, f.ToString());
+
+        Assert.AreEqual(text, reparsed.SearchString);
+        Assert.AreEqual("CHA", reparsed.Dances);
+        Assert.AreEqual(f.ToString(), reparsed.ToString());
+    }
+
     private static void TestFilters(bool withEncoding)
     {
         const string trivial = "{0}Trivial filter fails round-trip: {1}";

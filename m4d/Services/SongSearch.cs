@@ -47,7 +47,7 @@ public class SongSearch(SongFilter filter, string userName, bool isPremium, Song
     {
         if (Filter.Level != null && Filter.Level != 0 && !IsPremium)
         {
-            throw new RedirectException("RequiresPremium");
+            throw new RedirectException("RequiresPremium", PremiumRedirect.BonusContent());
         }
 
         var userFilter = Filter.UserFilter;
@@ -68,7 +68,7 @@ public class SongSearch(SongFilter filter, string userName, bool isPremium, Song
 
             if (userFilter.ActivityCount > 1 && !IsPremium)
             {
-                throw new RedirectException("RequiresPremium");
+                throw new RedirectException("RequiresPremium", PremiumRedirect.ExtraActivity());
             }
 
             var currentUser = UserName;

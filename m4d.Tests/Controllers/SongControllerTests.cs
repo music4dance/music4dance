@@ -7,6 +7,7 @@ using m4d.Services;
 using m4d.Services.ServiceHealth;
 using m4d.Tests.TestHelpers;
 using m4d.Utilities;
+using m4d.ViewModels;
 
 using m4dModels;
 using m4dModels.Tests;
@@ -15,6 +16,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -251,11 +253,7 @@ public class SongControllerTests
         // Production 2026-11-21: `/song/search?dances=%27` threw "Invalid value format" while
         // AzureSearch counted the query's dances, before DoAzureSearch's own check.
         var controller = await CreateController(artistIndexEnabled: true);
-        // ContentController.OnActionExecutionAsync sets Filter from the request; it doesn't
-        // run in a unit test.
-        typeof(ContentController)
-            .GetProperty("Filter", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .SetValue(controller, SongFilter.Create(false, null));
+        SetFilter(controller, SongFilter.Create(false, null));
 
         var result = await controller.Search(null, dances);
 
@@ -270,14 +268,96 @@ public class SongControllerTests
         var controller = await CreateController(artistIndexEnabled: true);
         var filter = SongFilter.Create(false, null);
         filter.Dances = "OOX";
-        typeof(ContentController)
-            .GetProperty("Filter", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .SetValue(controller, filter);
+        SetFilter(controller, filter);
 
         var result = controller.AdvancedSearchForm();
 
         Assert.IsInstanceOfType<BadRequestObjectResult>(result);
     }
+
+    // A search saved or shared by a later release, met after a rollback: every page that would run
+    // it says so instead of searching for everything, and the Spotify one before it makes a playlist
+
+    [TestMethod]
+    [DataRow("FilterSearch")]
+    [DataRow("AdvancedSearchForm")]
+    [DataRow("CreateSpotify")]
+    [DataRow("CreateSpotifyPost")]
+    [DataRow("ExportPlaylist")]
+    [DataRow("ExportPlaylistPost")]
+    public async Task NewerFilterVersion_ShowsAMessage(string action)
+    {
+        const string newer = "v3-Index-.-.-.-dance:CHA";
+        var controller = await CreateController(artistIndexEnabled: true);
+        SetFilter(controller, SongFilter.Create(false, newer));
+
+        IActionResult result = action switch
+        {
+            "FilterSearch" => await controller.FilterSearch(),
+            "AdvancedSearchForm" => controller.AdvancedSearchForm(),
+            "CreateSpotify" => await controller.CreateSpotify((SignInManager<ApplicationUser>)null!),
+            "CreateSpotifyPost" => await controller.CreateSpotify(null!, new SpotifyCreateInfo { Filter = newer }),
+            "ExportPlaylist" => await controller.ExportPlaylist(),
+            "ExportPlaylistPost" => await controller.ExportPlaylist(new ExportInfo { Filter = newer }),
+            _ => throw new ArgumentOutOfRangeException(nameof(action))
+        };
+
+        Assert.AreEqual("Info", ((ViewResult)result).ViewName);
+        Assert.AreEqual(
+            (int)HttpStatusCode.BadRequest, controller.ControllerContext.HttpContext.Response.StatusCode);
+        StringAssert.Contains((string)controller.ViewBag.Message, "newer version");
+    }
+
+    [TestMethod]
+    [DataRow("Rock & Roll")]
+    [DataRow("a+b")]
+    [DataRow("caf\u00e9")]
+    [DataRow("jay-z")]
+    [DataRow("100% #1?")]
+    public async Task LoginRedirect_KeepsTheWholeFilter(string text)
+    {
+        var controller = await CreateController(artistIndexEnabled: true);
+        var filter = SongFilter.Create(false, "Advanced-CHA");
+        filter.SearchString = text;
+        filter.User = "+me|l";
+
+        var result = HandleRedirect(controller, new RedirectException("Login", filter));
+
+        // What the login page reads, and then what the search form reads from that
+        var login = ((RedirectResult)result).Url;
+        Assert.IsTrue(login.All(char.IsAscii), login);
+        var returnUrl = QueryHelpers.ParseQuery(login[login.IndexOf('?')..])["ReturnUrl"].Single()!;
+        Assert.IsTrue(returnUrl.All(char.IsAscii), returnUrl);
+        Assert.StartsWith("/song/advancedsearchform?", returnUrl);
+        var form = QueryHelpers.ParseQuery(returnUrl[returnUrl.IndexOf('?')..]);
+        Assert.HasCount(1, form);
+        Assert.AreEqual(filter.ToString(), form["filter"].Single());
+    }
+
+    [TestMethod]
+    public async Task PremiumRedirect_ShowsTheReasonItWasGiven()
+    {
+        var controller = await CreateController(artistIndexEnabled: true);
+        SetFilter(controller, SongFilter.Create(false, "Index-CHA"));
+
+        var result = (ViewResult)HandleRedirect(
+            controller, new RedirectException("RequiresPremium", PremiumRedirect.ExtraActivity()));
+
+        Assert.AreEqual("RequiresPremium", result.ViewName);
+        StringAssert.Contains(((PremiumRedirect)result.Model!).Reason, "more than one user activity");
+    }
+
+    // ContentController.OnActionExecutionAsync sets Filter from the request; it doesn't run in a
+    // unit test
+    private static void SetFilter(SongController controller, SongFilter filter) =>
+        typeof(ContentController)
+            .GetProperty("Filter", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(controller, filter);
+
+    private static ActionResult HandleRedirect(SongController controller, RedirectException redirect) =>
+        (ActionResult)typeof(ContentController)
+            .GetMethod("HandleRedirect", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(controller, [redirect])!;
 
     [TestMethod]
     public async Task Playlist_SpotifyReturns404_ReturnsNotFound()
@@ -358,11 +438,15 @@ public class SongControllerTests
             userStore.Object, null, null, null, null, null, null, null, null);
 #pragma warning restore CS8625
         var configuration = new ConfigurationBuilder().Build();
+        var searchService = new Mock<ISearchServiceManager>();
+        searchService
+            .Setup(m => m.GetSongFilter(It.IsAny<string>()))
+            .Returns<string>(s => SongFilter.Create(false, s));
 
         var controller = new SongController(
             dms.Context,
             dms.UserManager,
-            new Mock<ISearchServiceManager>().Object,
+            searchService.Object,
             new Mock<IDanceStatsManager>().Object,
             configuration,
             new Mock<IFileProvider>().Object,

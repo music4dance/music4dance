@@ -2,7 +2,7 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-12-30
+**Last verified:** 2026-12-31 (redirects); 2026-12-30 (the rest)
 **Code:** `m4d/Services/SongSearch.cs`, `m4d/Services/FilteredSearchService.cs`,
 `m4d/Services/SongListCache.cs`
 
@@ -46,16 +46,18 @@ public async Task<SearchResults> Search()
 In order:
 
 1. **Premium gate** — `Filter.Level != null && Filter.Level != 0 && !IsPremium` throws
-   `RedirectException("RequiresPremium")`, caught by `ContentController.HandleRedirect`.
+   `RedirectException("RequiresPremium", PremiumRedirect.BonusContent())`, caught by
+   `ContentController.HandleRedirect`. The model says why, and `HandleRedirect` adds the link back.
 2. **User-filter resolution** (`Filter.UserFilter`, every clause of the User cell; see
    [user-name-visibility](../users-admin/user-name-visibility.md) for the anonymization model this
    builds on):
    - Empty → no-op, search runs unscoped by user.
    - Sign-in: a clause naming `me`, or a filter that needs an in-memory predicate
      (`Filter.NeedsPredicate(read)`), throws `RedirectException("Login", Filter)` for an anonymous
-     caller. Clauses that are plain OData stay open to everyone.
+     caller, who comes back to Advanced Search with the same filter. It's encoded twice, being a value
+     inside `ReturnUrl`. Clauses that are plain OData stay open to everyone.
    - Premium: more than one activity clause (anything but favorites and blocked) without premium
-     throws `RedirectException("RequiresPremium")`.
+     throws `RedirectException("RequiresPremium", PremiumRedirect.ExtraActivity())`.
    - Each `me` resolves to the current caller, and each other named user is anonymized clause by
      clause (`UserMapper.AnonymizeFilter`) **unless** the caller `isAdmin` — admins can view any
      user's filter unscoped, regardless of that user's privacy setting.

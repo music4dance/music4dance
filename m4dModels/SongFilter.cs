@@ -3,6 +3,7 @@
 using System.Reflection;
 using System.Runtime.Serialization.Json;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace m4dModels;
 
@@ -42,8 +43,15 @@ public class SongFilter
     private static readonly Dictionary<string, object> AltDefaults =
         new() { { "Action", "index" }, { "Dances", "all" }, { "Page", 1 } };
 
-    // Changed from '\u001a' to '~' to avoid corrupt marker byte issues
-    private readonly string _subStr = "~";
+    private const int LatestVersion = 2;
+    private const string NewerVersionDescription = "A search made with a newer version of music4dance";
+
+    // A hyphen that isn't escaped as \-
+    private static readonly Regex _cellSeparator = new(@"(?<!\\)-", RegexOptions.Compiled);
+    private static readonly Regex _versionCell = new(@"^v([1-9][0-9]{0,3})$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    // The string as it was given, when IsNewerVersion
+    private readonly string _newerVersion;
     private string _action;
 
     static SongFilter()
@@ -76,9 +84,14 @@ public class SongFilter
 
         var idx = 0;
 
-        var versionString = ReadCell(cells, 0);
+        var versionCell = _versionCell.Match(ReadCell(cells, 0) ?? "");
+        Version = versionCell.Success ? int.Parse(versionCell.Groups[1].Value) : 1;
+        if (Version > LatestVersion)
+        {
+            _newerVersion = value;
+            return;
+        }
 
-        Version = string.Equals(versionString, "v2", StringComparison.OrdinalIgnoreCase) ? 2 : 1;
         if (Version > 1)
         {
             idx += 1;
@@ -137,12 +150,9 @@ public class SongFilter
         return new SongFilter(ToString());
     }
 
-    private List<string> SplitFilter(string input)
+    private static List<string> SplitFilter(string input)
     {
-        return [.. input
-            .Replace(@"\-", _subStr)
-            .Split('-')
-            .Select(s => s.Trim().Replace(_subStr, "-"))];
+        return [.. _cellSeparator.Split(input).Select(s => s.Trim().Replace(@"\-", "-"))];
     }
 
     private static string ReadCell(List<string> cells, int index)
@@ -187,6 +197,15 @@ public class SongFilter
     }
 
     public int Version { get; set; }
+
+    /// <summary>
+    /// True for a filter string in a version this build doesn't know: a search saved or shared by a
+    /// later release that has since been rolled back. Nothing in it is parsed, <see cref="ToString"/>
+    /// gives it back unchanged so it isn't lost, and compiling it throws
+    /// <see cref="NewerFilterVersionException"/> rather than searching for everything.
+    /// </summary>
+    public bool IsNewerVersion => _newerVersion != null;
+
     public string Action
     {
         get => _action ?? "Index";
@@ -422,6 +441,11 @@ public class SongFilter
             //   [(liked|disliked|edited) by user] sorted by [Sort Order] from [High|low] to [low|high]
             // TOOD: If we pass in context, we can have user name + we can do better stuff with the tags...
 
+            if (IsNewerVersion)
+            {
+                return NewerVersionDescription;
+            }
+
             if (IsRaw)
             {
                 return string.IsNullOrWhiteSpace(Purchase)
@@ -542,6 +566,11 @@ public class SongFilter
     {
         get
         {
+            if (IsNewerVersion)
+            {
+                return NewerVersionDescription;
+            }
+
             if (IsRaw)
             {
                 return string.IsNullOrWhiteSpace(Purchase)
@@ -722,6 +751,11 @@ public class SongFilter
     /// </summary>
     public virtual string GetOdataFilter(DanceMusicCoreService dms, IndexCapabilities read = null)
     {
+        if (IsNewerVersion)
+        {
+            throw new NewerFilterVersionException(Version);
+        }
+
         var usingSingleDanceTempo = SingleDanceId != null &&
             (TempoMin.HasValue || TempoMax.HasValue || SongSort.Id == SongSort.Tempo);
 
@@ -827,6 +861,11 @@ public class SongFilter
 
     public override string ToString()
     {
+        if (IsNewerVersion)
+        {
+            return _newerVersion;
+        }
+
         var version = Version == 2 ? "v2-" : "";
         var length = Version == 2 ? $"{Format(LengthMin.ToString())}-{Format(LengthMax.ToString())}-" : "";
         var ret = $"{version}{Action}-{Format(Dances)}-{Format(SortOrder)}-{Format(SearchString)}-{Format(Purchase)}-{Format(User)}-" +
@@ -849,6 +888,11 @@ public class SongFilter
 
     private bool EmptyExcept(IEnumerable<string> properties)
     {
+        if (IsNewerVersion)
+        {
+            return false;
+        }
+
         var props = new List<string>(properties)
         {
             "Version"

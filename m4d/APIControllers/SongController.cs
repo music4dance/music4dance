@@ -55,6 +55,11 @@ ServiceHealthManager serviceHealth) : DanceMusicApiController(context, userManag
                 // "me" is the caller; an anonymous caller's "me" clause filters nothing
                 var songFilter = Database.SearchService.GetSongFilter(filter)
                     .WithIdentity(User.Identity?.Name);
+                if (songFilter.IsNewerVersion)
+                {
+                    return BadRequest(new { error = "Unknown filter version" });
+                }
+
                 var predicate = songFilter.PostPredicate(Database);
                 if (predicate == null)
                 {
