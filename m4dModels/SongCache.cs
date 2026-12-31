@@ -79,4 +79,13 @@ public class SongCache
     {
         return [.. _songs.Select(s => s.Value.ToString())];
     }
+
+    /// <summary>
+    /// The songs with these ids, in order, without the ones that aren't cached: deleting a song
+    /// drops it from here at once, but the ids listed in the stats stay until they're rebuilt.
+    /// </summary>
+    public List<Song> FindSongs(IEnumerable<string> ids)
+    {
+        return [.. ids.Select(id => FindSongDetails(new Guid(id))).Where(s => s != null)];
+    }
 }

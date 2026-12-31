@@ -107,25 +107,22 @@ public class DanceStats
         SongIds = [.. _topSongs.Select(s => s.SongId.ToString())];
     }
 
-    public bool RefreshTopSongs(DanceStatsInstance stats)
+    /// <summary>
+    /// Picks up edits to the top songs from the cache, leaving out any that have been deleted.
+    /// </summary>
+    public void RefreshTopSongs(DanceStatsInstance stats)
     {
         if (SongIds == null || SongIds.Count == 0)
         {
-            return true;
+            return;
         }
-        var songs = stats.ListFromCache(SongIds);
-        if (songs == null)
-        {
-            return false;
-        }
-        _topSongs = songs;
-        return true;
+        _topSongs = stats.ListFromCache(SongIds);
     }
 
     public void RestoreTopSongs(SongCache songs)
     {
-        _topSongs = [.. SongIds.Select(id => songs.FindSongDetails(new Guid(id)))];
-        if (_topSongs.Any(s => s == null))
+        _topSongs = songs.FindSongs(SongIds);
+        if (_topSongs.Count != SongIds.Count)
         {
             Trace.WriteLine($"Bad restore of top songs for {DanceId}");
         }

@@ -260,16 +260,7 @@ public class DanceStatsInstance
         return stats;
     }
 
-    public List<Song> ListFromCache(IEnumerable<string> ids)
-    {
-        var songs = ids.Select(id => _cache.FindSongDetails(new Guid(id))).ToList();
-        if (songs.Count != ids.Count())
-        {
-            Trace.WriteLine($"Failed to find all songs in cache: {string.Join(",", ids)}");
-            return null;
-        }
-        return songs;
-    }
+    public List<Song> ListFromCache(IEnumerable<string> ids) => _cache.FindSongs(ids);
 
     public static async Task<DanceStatsInstance> LoadFromJson(string json,
         DanceMusicCoreService database, IDanceStatsManager manager = null, object serviceHealthManager = null)
