@@ -579,8 +579,12 @@ Two stages, each switched by a feature flag, so neither needs a release to start
 - **Switching forms keeps the search.** Today's form always opens in the builder. The other way works
   when v2 can say the search. If it can't, the link explains that and stays put.
 - **Which form opens from the menu:** today's form during the beta. After that, whichever form the
-  visitor used last, starting with today's. The choice is kept in the browser, because Cloudflare
-  caches signed-out pages and they can't differ by visitor.
+  visitor last ran a search from, starting with today's. The choice is kept in local storage
+  (`safeLocalStorage`), because Cloudflare caches signed-out pages and they can't differ by visitor.
+  - It belongs to the browser, not the account, so a phone and a laptop can differ.
+  - If the browser blocks storage, or its data is cleared, today's form opens.
+  - Links made on the server (after signing in, and on the premium page) can't see it. They carry a
+    search, so they open the builder for a v3 search and today's form for the rest.
 - **Today's form is frozen** from the start of the second stage: bugs are fixed, and new kinds of
   condition go only in the builder.
 - **With both flags off**, a v3 link shows the "needs a newer version" page from Phase 0. That makes
@@ -588,14 +592,15 @@ Two stages, each switched by a feature flag, so neither needs a release to start
 
 **Before the beta opens:**
 
-- **Say how to join.** The beta page lists one feature (exporting a list to a file) and asks for
-  feedback, but doesn't say how to become a tester. The role is given by hand on the user admin page.
-- **Narrow what the `beta` role shows.** It also turns on exception details, with a stack trace, on the
-  error page. That was fine for a few people you know. It should be admins only before others are
-  invited. The role's other extras (list export, the Spotify explorer) can stay.
+- **Say how to join.** People ask on the feedback page, and an admin gives them the role by hand on the
+  user admin page. The beta page lists one feature (exporting a list to a file) and asks for feedback,
+  but doesn't say this yet.
 - **Write the builder's help page**, and update the
   [bonus content](https://music4dance.blog/music4dance-help/bonus-content/) one, which describes two
   of the three kinds.
+
+The `beta` role used to show a stack trace when creating a Spotify playlist failed. Since 2026-12-31
+only admins see it. The role's other extras (list export, the Spotify explorer) stay.
 
 **What to learn from the second stage** (two to three months, over several releases):
 
@@ -740,13 +745,13 @@ Made on 2026-12-31:
 | How many conditions? | 40, in [one constant](#rules-for-the-parser-and-writer) that's easy to raise |
 | Bonus content | Three separate boxes, as now |
 | Rollout | [Two stages](#rollout): beta testers, then both forms for everyone for two to three months |
+| How does someone join the beta? | They ask on the feedback page, and the role is added by hand |
+| Do beta testers see exception details? | No, admins only |
+| Which form does the menu open in the second stage? | The one the visitor used last, [kept in local storage](#rollout) |
 
 Still open:
 
 | Question | Options | Needed by |
 | --- | --- | --- |
-| How does someone join the beta? | **Ask through the feedback form, and you add the role by hand** (recommended: nothing to build), or a "Join the beta" button for anyone signed in | Phase 3 |
-| Should beta testers keep seeing exception details? | **No, admins only** (recommended), or leave it as it is | Phase 3 |
-| Which form does the menu open in the second stage? | **The one the visitor used last** (recommended), always today's form, or always the builder | Phase 4 |
 | Should a long search need premium? | **Build the check, leave it off** (recommended), turn it on at some number of rows, or skip it | Phase 2 to build, Phase 5 to decide |
 | What happens to today's form? | [Three choices](#phase-5-choose-what-stays) | Phase 5 |
