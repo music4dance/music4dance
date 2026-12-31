@@ -134,6 +134,20 @@ and `dotnet build` invocations when you need a from-scratch build.
 
 **Dev server locks bin/\*.dll**: use VS Code tasks `Server: Build (Unlocked)` / `Server: Test (Unlocked)` — same commands, redirected to `local/build-out` via MSBuild `BaseOutputPath` so they don't collide with the locked files. Don't also redirect `BaseIntermediateOutputPath` — the default `obj/` still holds stale generated files that get double-compiled once `obj` is no longer excluded from the source glob.
 
+### No Real User Names
+
+**Never put a real user's user name or email address in anything checked in**: tests, fixtures, mock
+data, code comments, docs, or commit and PR text. The repo is public, and git history keeps a name
+after it's removed.
+
+- Use made-up names (`jane.doe`, `bob`). `dwgray` (the site owner) and pseudo-users
+  (`batch`, `tempo-bot`) are fine.
+- Song histories copied from production, the search index, a backup or the logs carry real names in
+  `User=` and `UserProxy=`. Replace them before saving the data as a fixture, and check the diff for
+  any that are left.
+- Regenerate `dance-environment-fallback.json` only with the admin **Export fallbacks** action, which
+  replaces user names with account GUIDs.
+
 ### Server Test Patterns
 
 **Song creation** — use the serialized format, not direct property assignment:
