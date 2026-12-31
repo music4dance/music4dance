@@ -43,6 +43,57 @@ public class TagTests
     #region TagGroup
 
     [TestMethod]
+    public void TagDatabaseJsonFollowsTheVocabulary()
+    {
+        var manager = new TagManager([new TagGroup("Blues:Music")]);
+        var stats = new DanceStatsInstance([], [], manager);
+        var before = stats.GetJsonTagDatabse();
+        Assert.AreSame(before, stats.GetJsonTagDatabse());
+
+        _ = manager.FindOrCreateTagGroup("Floor Filler:Other");
+        StringAssert.Contains(stats.GetJsonTagDatabse(), "Floor Filler:Other");
+
+        _ = manager.FindOrCreateTagGroup("Filler:Other");
+        _ = manager.SetPrimary("Filler:Other", "Floor Filler:Other");
+        Assert.DoesNotContain("\"Filler:Other", stats.GetJsonTagDatabse());
+
+        manager.DeleteTagGroup("Blues:Music");
+        Assert.DoesNotContain("Blues:Music", stats.GetJsonTagDatabse());
+    }
+
+    [TestMethod]
+    public void TagDatabaseJsonFollowsAFirstUse()
+    {
+        var manager = new TagManager([]);
+        var stats = new DanceStatsInstance([], [], manager);
+        _ = manager.FindOrCreateTagGroup("Floor Filler:Other");
+        StringAssert.Contains(stats.GetJsonTagDatabse(), "\"count\":0");
+
+        manager.AddUse("Floor Filler:Other");
+        var used = stats.GetJsonTagDatabse();
+        StringAssert.Contains(used, "\"count\":1");
+
+        // Later uses leave the cache alone
+        manager.AddUse("Floor Filler:Other");
+        Assert.AreSame(used, stats.GetJsonTagDatabse());
+    }
+
+    [TestMethod]
+    public void SetPrimaryRefusesALoop()
+    {
+        var manager = new TagManager(
+            [new TagGroup("A:Other"), new TagGroup("B:Other"), new TagGroup("C:Other")]);
+
+        Assert.IsNull(manager.SetPrimary("A:Other", "a:other"));
+
+        Assert.IsNotNull(manager.SetPrimary("A:Other", "B:Other"));
+        Assert.IsNotNull(manager.SetPrimary("B:Other", "C:Other"));
+        Assert.IsNull(manager.SetPrimary("C:Other", "A:Other"));
+
+        Assert.AreEqual("C:Other", manager.TagMap["A:Other"].GetPrimary().Key);
+    }
+
+    [TestMethod]
     public async Task TestNormalizeTags()
     {
         var service = await GetService();

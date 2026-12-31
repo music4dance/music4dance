@@ -59,7 +59,9 @@ a `+` / `-` qualifier, and a summary can carry a count (`Jazz:Music:12`).
 
 A primary and its aliases form a "ring". `GetPrimary()` walks `Primary` links to the root, and
 `DanceMusicCoreService.GetTagRing(tag)` returns the primary for any key (or a transient
-`TagGroup` if the key is unknown). Ring resolution is applied in three places:
+`TagGroup` if the key is unknown). `TagManager.SetPrimary` refuses a change that would make a
+loop (a tag as its own primary, directly or through a chain), which `GetPrimary` would never get
+out of. Ring resolution is applied in three places:
 
 1. **On write.** `TaggableObject.AddTags` / `RemoveTags` / `ChangeTags` run the tags through
    `ConvertToRing`, so the object's `TagSummary` only ever holds primary keys. The raw `Tag+`
@@ -94,8 +96,8 @@ on `DanceStatsInstance.TagManager` and is exposed as `DanceMusicCoreService.TagM
   [song-internal-format](song-internal-format.md) and
   [refresh-fallback-snapshots](../runbooks/refresh-fallback-snapshots.md).
 - **Live updates.** When a user adds or removes a tag, `TaggableObject.DoUpdate` calls
-  `UpdateTagGroups`, which does `FindOrCreateTagGroup(tag).Count += 1` (or `-= 1`) on the shared
-  map. New tags therefore show up in the map immediately. Their counts drift until the next stats
+  `UpdateTagGroups`, which calls `TagManager.AddUse(tag)` (or takes 1 off the group's `Count`) on
+  the shared map. New tags therefore show up in the map immediately. Their counts drift until the next stats
   rebuild, and nothing deletes groups that reach zero (there's a TODO about a sweep).
 - **Per-dance tag summaries.** `DanceBuilder.LoadSongs` also builds each dance's
   `DanceStats.SongTags` and `DanceTags` (`TagSummary`s from that dance's facets). The dance
@@ -169,8 +171,10 @@ Pages that need the tag vocabulary pass `tagEnvironment: true` to `Vue3()` (`Tag
 and in `SongController` the song details, Advanced Search, Augment and Merge pages). `DanceMusicController.BuildEnvironment3` fills
 `ViewData["TagDatabase"]` from `DanceStatsInstance.GetJsonTagDatabse()`: non-`Dance` primary tags
 as `{ key, count }`, cached in a static string. `Views/Shared/_environmentWriter.cshtml` writes it
-to `window.tagDatabaseJson`. The cache is cleared by `/Admin/Operations/ClearSongCache`
-(`DanceMusicController.ClearJsonCache`).
+to `window.tagDatabaseJson`. The cached string is rebuilt when `TagManager.Version` moves (a tag
+added, removed, made an alias or used for the first time), so a tag a user just created is offered
+on the next page load. Other count changes don't rebuild it, so counts can be older than that;
+`/Admin/Operations/ClearSongCache` and a stats reload refresh them.
 
 On the client, `safeTagDatabase()` (`helpers/TagEnvironmentManager.ts`) parses it once into a
 `TagDatabase`. `TagDatabase.addTag` records tags the user creates in this session in

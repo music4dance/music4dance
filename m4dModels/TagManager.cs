@@ -16,6 +16,16 @@ public class TagManager
 
     public ConcurrentDictionary<string, TagGroup> TagMap { get; private set; }
 
+    private int _version;
+
+    /// <summary>
+    /// Changes whenever a tag is added, removed, made an alias or used for the first time, so
+    /// that a cache of the vocabulary can tell it is stale. Other count changes don't move it.
+    /// </summary>
+    public int Version => Volatile.Read(ref _version);
+
+    private void Changed() => Interlocked.Increment(ref _version);
+
     private static List<TagGroup> CleanTagGroups(List<TagGroup> tagGroups)
     {
         var groups = tagGroups
@@ -103,17 +113,30 @@ public class TagManager
 
     public void AddTagGroup(TagGroup tt)
     {
-        if (TagMap.ContainsKey(tt.Key))
+        if (TagMap.TryAdd(tt.Key, tt))
         {
-            return;
+            Changed();
         }
+    }
 
-        TagMap[tt.Key] = tt;
+    public void AddUse(string tag)
+    {
+        var tt = FindOrCreateTagGroup(tag);
+        tt.Count += 1;
+
+        // The Tag Cloud hides unused tags, so a first use has to reach the cached vocabulary
+        if (tt.Count == 1)
+        {
+            Changed();
+        }
     }
 
     public void DeleteTagGroup(string key)
     {
-        _ = TagMap.TryRemove(key, out _);
+        if (TagMap.TryRemove(key, out _))
+        {
+            Changed();
+        }
     }
 
     public void ChangeTagName(string oldKey, string newKey)
@@ -130,6 +153,10 @@ public class TagManager
         AddTagGroup(tag);
     }
 
+    /// <returns>
+    /// The tag that is now an alias, or null if either tag is unknown or the change would make
+    /// a loop of aliases.
+    /// </returns>
     public TagGroup SetPrimary(string key, string primaryKey)
     {
         var tag = TagMap.GetValueOrDefault(key);
@@ -138,12 +165,23 @@ public class TagManager
         {
             return null;
         }
+
+        // GetPrimary follows the chain to its end, so the chain must not come back to this tag
+        for (var p = primary; p != null; p = p.Primary)
+        {
+            if (p == tag)
+            {
+                return null;
+            }
+        }
+
         tag.PrimaryId = primaryKey;
         tag.Primary = primary;
 
         primary.AddChild(tag);
         primary.Count += tag.Count;
         tag.Count = 0;
+        Changed();
         return tag;
     }
 

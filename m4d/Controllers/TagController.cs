@@ -139,7 +139,9 @@ public class TagController : DanceMusicController
                 return RedirectToAction("List");
             }
         }
-        else if (tagGroup.PrimaryId != oldTag.PrimaryId)
+        // For a tag with no primary the editor's dropdown starts on the tag itself
+        else if (tagGroup.PrimaryId != oldTag.PrimaryId &&
+                 !string.Equals(tagGroup.PrimaryId, tagGroup.Key, StringComparison.OrdinalIgnoreCase))
         {
             if (await Database.SetPrimaryTag(tagGroup, tagGroup.PrimaryId))
             {

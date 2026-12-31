@@ -222,9 +222,7 @@ public abstract class TaggableObject
         {
             foreach (var tag in added.Tags)
             {
-                // Create a transitory tag type to parse the tag string
-                var tt = stats.TagManager.FindOrCreateTagGroup(tag);
-                tt.Count += 1;
+                stats.TagManager.AddUse(tag);
             }
         }
 

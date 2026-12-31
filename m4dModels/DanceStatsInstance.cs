@@ -338,15 +338,22 @@ public class DanceStatsInstance
 
     public string GetJsonTagDatabse()
     {
-        if (_jsonTagDatabase == null)
+        // Read the version before the tags: a tag added while building makes the next call rebuild
+        var version = TagManager.Version;
+        var cached = _jsonTagDatabase;
+        if (cached == null || cached.Version != version)
         {
             var tagDatabase = TagGroups
                 .Where(g => g.Category != "Dance" && g.PrimaryId == null)
                 .Select(g => new { g.Key, g.Count });
 
-            _jsonTagDatabase = JsonConvert.SerializeObject(tagDatabase, JsonHelpers.CamelCaseSerializer);
+            cached = new TagDatabaseJson(version,
+                JsonConvert.SerializeObject(tagDatabase, JsonHelpers.CamelCaseSerializer));
+            _jsonTagDatabase = cached;
         }
-        return _jsonTagDatabase;
+        return cached.Json;
     }
-    private string _jsonTagDatabase;
+    private TagDatabaseJson _jsonTagDatabase;
+
+    private sealed record TagDatabaseJson(int Version, string Json);
 }
