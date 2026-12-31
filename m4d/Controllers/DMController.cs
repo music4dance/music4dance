@@ -533,18 +533,8 @@ public class DanceMusicController(
         }
         if (tagDatabase)
         {
-            string tagData = s_tagDatabaseCache;
-            if (tagData == null)
-            {
-                var danceStatsForTags = Database.DanceStats;
-                tagData = danceStatsForTags?.GetJsonTagDatabse() ?? "[]";
-                // Only cache when DanceStats is available; retry next request if degraded
-                if (danceStatsForTags != null)
-                {
-                    s_tagDatabaseCache = tagData;
-                }
-            }
-            ViewData["TagDatabase"] = tagData;
+            // DanceStats caches this and rebuilds it when the vocabulary changes, so no cache here
+            ViewData["TagDatabase"] = Database.DanceStats?.GetJsonTagDatabse() ?? "[]";
         }
     }
 
@@ -558,11 +548,9 @@ public class DanceMusicController(
     internal static void ClearJsonCache()
     {
         s_danceDatabaseCache = null;
-        s_tagDatabaseCache = null;
     }
 
     private static string s_danceDatabaseCache = null;
-    private static string s_tagDatabaseCache = null;
 
     protected ActionResult Vue3(string title, string description, string name,
         object model = null, string helpPage = null,

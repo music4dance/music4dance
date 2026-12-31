@@ -67,6 +67,33 @@ test("adds a tag on a seeded song", async ({ page }) => {
   await addTag(page, songId, uniqueTagName());
 });
 
+// The server caches the tag vocabulary it sends to pages, so a new tag has to invalidate it. A
+// second browser context has no sessionStorage copy of the tag: only the server can offer it.
+test("offers a new tag in Advanced Search to a new session", async ({ page, browser }) => {
+  await login(page, "tester");
+  // Fills the cache before the tag exists
+  await page.goto("/song/advancedsearchform");
+
+  const songId = await findSeededSong(page, "ATN");
+  const tagName = uniqueTagName();
+  await addTag(page, songId, tagName);
+
+  const context = await browser.newContext();
+  try {
+    const fresh = await context.newPage();
+    await login(fresh, "tester");
+    await fresh.goto("/song/advancedsearchform");
+    await fresh.locator("#add-activity").click();
+    const row = fresh.locator(".activity-row").first();
+    await row.locator(".activity-action").selectOption({ label: "tagged" });
+    await row.getByRole("button", { name: "Choose a Tag" }).click();
+    await row.locator('input[type="search"]').fill(tagName);
+    await expect(row.getByText(`${tagName} (other)`, { exact: true })).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});
+
 // Removes the tag after a full page reload, which is the path that used to break: tester is a
 // private (Privacy == 0) account, and the server anonymized the viewer's own history entries to
 // their user id, so after a reload their own tag showed up under "Others' Tags" - not removable,
