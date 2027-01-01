@@ -314,7 +314,7 @@ much cheaper to write and run) continue to carry the depth.
 | Spec                        | Exercises                                                                                                                   | Why it earns a slot                                                                                                                                                             |
 | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `smoke.spec.ts`               | Home page loads; `PageFrame` chrome (nav, footer) present; dance index loads           | Cheapest possible regression guard for "the app boots and serves real HTML/JS" — exactly the class of bug the `wwwroot/vclient` 500 and the missing `Vite:Server` config were    |
-| `auth.spec.ts`                | Login as each of the three seeded tiers (admin/editor/tester); the Admin menu shows for the admin only | Proves the seeded-user story (L1d) actually gates the UI the way the design intends, not just that the accounts exist                                                          |
+| `auth.spec.ts`                | Login as each of the three seeded tiers (admin/editor/tester); the Admin menu shows for the admin only. Also that signing in from a search brings all of it back | Proves the seeded-user story (L1d) actually gates the UI the way the design intends, not just that the accounts exist                                                          |
 | `search-and-browse.spec.ts`   | Filter by dance and tag, and by tempo range through the form; sort by tempo from the column header, both ways; page through every result; the empty result; header search suggestions and the search page | Directly regression-tests L1f (`SongIndexLocal.Search`) through its real caller (`SongSearch.Search()`), the one path this whole environment previously couldn't exercise at all |
 | `song-links.spec.ts`          | The URL shapes a reader follows from a dance or tag (`/song/search/?dances=`, `v2-advanced-…` and `v2-filtersearch-…` filtersearch links), and the click path through `DanceModal`'s "List all" link and a `TagModal` option, each landing on a rendered song list | Read-only, so it can also run against a deployed site (`M4D_SANDBOX_URL=https://www.music4dance.net yarn test song-links`). Added after the 2026-12-26 outage, when these were the pages readers saw fail (see [deploy § Troubleshooting](../runbooks/deploy.md#troubleshooting)) |
 | `voting.spec.ts`              | As the plain tester, cast a dance-rating vote on a song; verify the displayed total changes, and that after a reload the vote still reads as tester's own; undo via "Undo My Changes" | Core site purpose — matching music to dances is driven by these votes; also the plain-tier account's reason for existing (L1d)                                                 |
@@ -323,7 +323,7 @@ much cheaper to write and run) continue to carry the depth.
 | `custom-search.spec.ts`       | Build a dance+tag filter through the advanced/custom search UI; assert the resulting URL/query uses the expected filter shape | Guards the CLAUDE.md "always use the class library to build/parse filter strings" rule from the UI side — a manual-construction regression would show up here as a broken query, not just a passing unit test |
 
 Each of these should be **one or two tests per file**, not a matrix — e.g. `auth.spec.ts` is
-three short tests (one per tier), not a combinatorial sweep of every role-gated button.
+three short tests (one per tier) and the sign-in round trip, not a combinatorial sweep of every role-gated button.
 
 ### Added since: the rest of the public pages
 
@@ -336,7 +336,7 @@ three short tests (one per tier), not a combinatorial sweep of every role-gated 
 | `tempo-tools.spec.ts` | The tempo counter (clicks on a controlled clock, and a shared link) and the dance tempi table's filters |
 | `add-song.spec.ts` | The sign-in prompt, the catalog search that comes before a music service, and saving a new song |
 | `register.spec.ts` | Register, read the confirmation link from `local/mail`, confirm, sign in. Skipped when `M4D_SANDBOX_URL` is set, because the mail folder may be on another machine |
-| `pages.spec.ts` | Every other page: it loads, its heading shows, and no script errors. Also that the admin pages turn other accounts away. Add a new content page here |
+| `pages.spec.ts` | Every other page: it loads, its heading shows, and no script errors. Also that the admin pages turn other accounts away, and that an error message is shown as text. Add a new content page here |
 
 Looking a song up on Spotify or Apple Music isn't covered (see the non-goals). Nor is the
 `/tag/facets` admin page, whose counts come straight from an Azure Search facet query.
