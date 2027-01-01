@@ -17,7 +17,7 @@ exports[`Song Index > renders a song index page 1`] = `
           <!---->
         </div>
         <div class="row align-items-center">
-          <div class="col"><a href="/identity/account/login?returnUrl=/">Saved Searches</a></div>
+          <div class="col"><a href="/identity/account/login?returnUrl=%2F">Saved Searches</a></div>
           <!--v-if-->
           <div class="col" style="text-align: right;"><a href="/song/advancedsearchform?filter=v2-Index">Advanced Search</a></div>
           <div class="col-auto"><button class="btn btn-sm btn-outline-secondary" type="button"><svg viewBox="0 0 16 16" width="1.2em" height="1.2em" aria-hidden="true">

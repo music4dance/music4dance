@@ -221,6 +221,9 @@ describe("SpotifyRequirementsModal", () => {
       expect(spotifyLink.exists()).toBe(true);
       expect(spotifyLink.attributes("href")).toContain("provider=Spotify");
       expect(spotifyLink.attributes("href")).toContain("reason=expired");
+      expect(spotifyLink.attributes("href")).toContain(
+        `returnUrl=${encodeURIComponent(window.location.pathname + window.location.search)}&`,
+      );
       expect(spotifyLink.text()).toBe("Reconnect Spotify Account");
 
       expect(wrapper.find('a[href*="externallogins"]').exists()).toBe(false);

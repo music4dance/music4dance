@@ -7,7 +7,8 @@
     ViewData["HasIcons"] = true;
 ViewBag.Title = "Export Playlist";
 var filter = _searchService.GetSongFilter(Model.Filter);
-var returnUrl = $"/song/exportplaylist?filter={filter}";
+// The tag helper encodes this whole address as a value, and the filter is a value inside it
+var returnUrl = $"/song/exportplaylist?filter={Uri.EscapeDataString(filter.ToString())}";
 }
 
 @*TODO: We should be able to refactor this to reduce duplicate code from create spotify *@

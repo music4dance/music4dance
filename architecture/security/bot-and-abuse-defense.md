@@ -408,7 +408,7 @@ Procedures that use this page: [runbooks/respond-to-attack](../runbooks/respond-
   `/identity/account/login` or `/identity/account/register` with a different `returnUrl`
   (2,549 requests on 11-26, 9 on 11-27). The source is the client: the menu builds its Log in
   and Register links with `returnUrl` set to the current page (`MenuContext.getAccountLink`,
-  and the same pattern in `LikeButton`, `DanceVoteButton` and `SongLibraryHeader`), and
+  which `LikeButton`, `DanceVoteButton` and `SongLibraryHeader` use too), and
   `meta-webindexer` renders JavaScript, so every catalog page it renders yields two new
   identity URLs. The March 2026 redirect loop hasn't come back: `getAccountLink` refuses to
   chain through an auth page, only 3 requests carried a nested `returnUrl`, and Meta got only

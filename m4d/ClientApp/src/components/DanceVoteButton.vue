@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { getMenuContext } from "@/helpers/GetMenuContext";
 
 const props = defineProps<{
   vote?: boolean;
@@ -13,7 +14,6 @@ const emit = defineEmits<{
   "up-vote": [];
   "down-vote": [];
 }>();
-const location = window.location;
 
 const upTipVote = computed(
   () => `Click here to vote for this song being danceable ${props.danceName}`,
@@ -31,9 +31,7 @@ const numberTip = computed(
   () =>
     `This song has ${props.value} votes. The most popular ${props.danceName} has ${props.maxVote} votes`,
 );
-const redirectUrl = computed(
-  () => `/identity/account/login?returnUrl=${location.pathname}${location.search}${location.hash}`,
-);
+const redirectUrl = computed(() => getMenuContext().getAccountLink("login"));
 </script>
 
 <template>

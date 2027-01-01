@@ -645,10 +645,6 @@ What the test index (`songs-test-3`, 103,623 songs) showed, with read-only queri
 | How long does a 40-condition search take? | 0.2 to 0.6 seconds. The worst made for the test, 40 Latin rows (a 10,600-character filter), took about 2 seconds |
 | Is there a hard limit? | 400 conditions joined by `or` work, and 800 fail with "Recursion depth exceeded". The [40-condition limit](#rules-for-the-parser-and-writer) has plenty of room to grow |
 
-**Left over:** the sign-in links in `LikeButton`, `SongLikeButton`, `DanceVoteButton` and
-`SongLibraryHeader` put the page's address in `returnUrl` without encoding it, so someone who signs
-in from one of them can still come back to a search cut off at its first `&`.
-
 ### Phase 1: the model
 
 Size M. The tree, parser, writer, converter, descriptions and single-dance rule, in C# and

@@ -1,3 +1,5 @@
+import type { Locator, Page } from "@playwright/test";
+
 import { credentialsFor, login, type SandboxTier } from "../fixtures/auth";
 import { expect, test } from "../fixtures/test";
 
@@ -45,4 +47,35 @@ test.describe("auth", () => {
     await page.waitForURL((url) => url.pathname.toLowerCase() === "/song/advancedsearchform");
     await expect(page.locator("#search-string-group input").first()).toHaveValue(words);
   });
+
+  // The pages that link to the login page themselves, with "Cha Cha, not tagged Rock & Roll": a search
+  // that has songs to click on
+  const filter = "v2-Index-CHA-.-.-.-.-.-.-.-.-.-\\-Rock & Roll:Music";
+  const links: [string, string, (page: Page) => Locator][] = [
+    ["a like button", "/song/filtersearch", (page) => page.getByLabel(/^Log in to like/)],
+    ["a vote button", "/song/filtersearch", (page) => page.getByLabel("Sign in to vote")],
+    [
+      "the CSV export",
+      "/song/exportplaylist",
+      (page) => page.getByRole("link", { name: "signed in" }),
+    ],
+    [
+      "Create Spotify",
+      "/song/createspotify",
+      (page) => page.getByRole("link", { name: "signed in" }),
+    ],
+  ];
+  for (const [name, from, link] of links) {
+    test(`signing in from ${name} brings the whole search back`, async ({ page }) => {
+      const { userName, password } = credentialsFor("tester");
+      await page.goto(`${from}?filter=${encodeURIComponent(filter)}`);
+      await link(page).first().click();
+      await page.getByLabel("User Name or Email").fill(userName);
+      await page.getByLabel("Password", { exact: true }).fill(password);
+      await page.locator("#login-submit").click();
+
+      await page.waitForURL((url) => url.pathname.toLowerCase() === from);
+      expect(new URL(page.url()).searchParams.get("filter")).toBe(filter);
+    });
+  }
 });

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { getMenuContext } from "@/helpers/GetMenuContext";
 import { wordsToKebab } from "@/helpers/StringHelpers";
 import { SongFilter } from "@/models/SongFilter";
 import { DanceQueryItem } from "@/models/DanceQueryItem";
@@ -15,9 +16,7 @@ const searchString = ref<string>(filter.searchString ?? "");
 
 const danceLabel = !filter.dances ? "All Dances" : filter.danceQuery.shortDescription;
 const advancedSearch = `/song/advancedsearchform?filter=${filter.encodedQuery}`;
-const location = window.location;
-const redirect = `${location.pathname}${location.search}${location.hash}`;
-const searches = props.user ? "/searches" : `/identity/account/login?returnUrl=${redirect}`;
+const searches = props.user ? "/searches" : getMenuContext().getAccountLink("login");
 const singleDance = filter.danceQuery.singleDance ? filter.danceQuery.danceNames[0] : undefined;
 const danceReference = singleDance ? `/dances/${wordsToKebab(singleDance)}` : undefined;
 
