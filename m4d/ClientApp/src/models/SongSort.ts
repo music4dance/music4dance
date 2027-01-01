@@ -126,7 +126,8 @@ export class SongSort {
       : prefix + ` from ${this.directionDescription}`;
   }
 
-  private get directionDescription(): string {
+  /** "slowest to fastest". Mirrors SongSort.DirectionDescription on the server */
+  public get directionDescription(): string {
     if (this.direction === "asc") {
       switch (this.computedId) {
         case SortOrder.Tempo:

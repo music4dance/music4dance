@@ -1,0 +1,445 @@
+{
+  "description": "Searches as v3 filters (SongQuery). Shared by SongQuery.test.ts (client) and SongQueryTests.cs (server), so both read, write, convert and describe a search the same way; see architecture/plans/search-builder.md.",
+  "limits": { "depth": 4, "conditions": 40 },
+  "queries": [
+    {
+      "v3": "v3-Advanced-.-.-.-.-all()",
+      "v2": "v2-Advanced",
+      "description": "All songs. Sorted by Dance Rating from most popular to least popular."
+    },
+    {
+      "v3": "v3-Advanced-.-.-h-.-all(dance:SLS;CHA,!tag:Holiday:Other)",
+      "v2": "v2-Advanced-SLS,CHA----\\-me|h------\\-Holiday:Other",
+      "description": "Songs danced as Salsa or Cha Cha, not tagged Holiday, hiding the ones I've blocked. Sorted by Dance Rating from most popular to least popular."
+    },
+    {
+      "v3": "v3-Advanced-.-.-h-.-all(dance:CHA,!user:me|t:Flop:Other:CHA)",
+      "v2": "v2-Advanced-CHA----\\-me|h;\\-me|t:Flop:Other:CHA",
+      "singleDance": "CHA",
+      "description": "Songs danced as Cha Cha, that I didn't tag Flop for Cha Cha, hiding the ones I've blocked. Sorted by Dance Rating from most popular to least popular."
+    },
+    {
+      "v3": "v3-Advanced-.-.-h-.-all(dance:SLS,!dance:MBO)",
+      "singleDance": "SLS",
+      "description": "Songs danced as Salsa, not danced as Mambo, hiding the ones I've blocked. Sorted by Dance Rating from most popular to least popular."
+    },
+    {
+      "v3": "v3-Advanced-.-.-h-.-all(any(dance:SWZ@84..90,dance:SFT@112..120,dance:QST@200..208),on:S)",
+      "description": "Songs matching any of (danced as Slow Waltz at 84 to 90 BPM; danced as Slow Foxtrot at 112 to 120 BPM; danced as Quickstep at 200 to 208 BPM), available on Spotify, hiding the ones I've blocked. Sorted by Dance Rating from most popular to least popular."
+    },
+    {
+      "v3": "v3-Advanced-.-.-h-.-all(any(all(dance:WCS,user:me|l),dance:WCS+5),tag:Pop:Music;Rock:Music)",
+      "description": "Songs matching any of (all of (danced as West Coast Swing; in my favorites); danced as West Coast Swing with at least 5 votes), tagged Pop or Rock, hiding the ones I've blocked. Sorted by Dance Rating from most popular to least popular."
+    },
+    {
+      "v3": "v3-Advanced-Tempo_desc-3-.-2-all(dance:SLS+2@180..200|+Traditional:Style,words:moon river,tag:Holiday:Other,!tag:Jazz:Music;Pop:Music,length:..240,on:S;I,!on:A,user:jane|a)",
+      "v2": "v2-Advanced-SLS+2|+Traditional:Style-Tempo_desc-moon river-SINA-+jane|a-180-200--240-2-+Holiday:Other|\\-Jazz:Music|\\-Pop:Music-3",
+      "singleDance": "SLS",
+      "description": "Songs danced as Salsa (at 180 to 200 BPM, with at least 2 votes, tagged Traditional), matching \"moon river\", tagged Holiday, not tagged Jazz or Pop, lasting 4:00 or shorter, available on Spotify or iTunes, not available on Amazon, that jane edited. Sorted by Tempo from fastest to slowest."
+    },
+    {
+      "v3": "v3-Advanced-Dances@SLS-.-.-.-all(dance:SLS@100..,dance:LTN|-Modern:Style)",
+      "v2": "v2-Advanced-AND,SLS*,LTN|\\-Modern:Style-Dances----100",
+      "description": "Songs danced as Salsa at 100 BPM or faster, danced as Latin (not tagged Modern). Sorted by Dance Rating for Salsa from most popular to least popular."
+    },
+    {
+      "v3": "v3-Advanced-Tempo@SLS-.-.-.-all(dance:CHA;LTN)",
+      "v2": "v2-Advanced-CHA,LTN*SLS-Tempo",
+      "description": "Songs danced as Cha Cha or Latin. Sorted by Tempo for Salsa from slowest to fastest."
+    },
+    {
+      "v3": "v3-Advanced-Dances@SLS_desc-.-.-.-all(tag:Pop:Music)",
+      "description": "Songs tagged Pop. Sorted by Dance Rating for Salsa from least popular to most popular."
+    },
+    {
+      "v3": "v3-Advanced-Title-.-.-.-all(dance:SLS@100..110,dance:CHA)",
+      "v2": "v2-Advanced-AND,SLS*,CHA-Title----100-110",
+      "description": "Songs danced as Salsa at 100 to 110 BPM, danced as Cha Cha. Sorted by Title from A to Z."
+    },
+    {
+      "v3": "v3-Advanced-.-.-.-.-all(dance:SLS@100..110,dance:CHA)",
+      "description": "Songs danced as Salsa at 100 to 110 BPM, danced as Cha Cha. Sorted by Dance Rating from most popular to least popular."
+    },
+    {
+      "v3": "v3-Advanced-.-.-.-.-all(dance:SLS@100..110;CHA)",
+      "description": "Songs danced as Salsa (at 100 to 110 BPM) or Cha Cha. Sorted by Dance Rating from most popular to least popular."
+    },
+    {
+      "v3": "v3-Advanced-.-.-.-.-all(dance:SLS,tempo:100..110)",
+      "singleDance": "SLS",
+      "description": "Songs danced as Salsa, at 100 to 110 BPM. Sorted by Dance Rating from most popular to least popular."
+    },
+    {
+      "v3": "v3-Index-Edited_desc-.-.-.-all(dance:LTN,tempo:99.5..)",
+      "v2": "v2-Index-LTN-Edited_desc----99.5",
+      "description": "Songs danced as Latin, at 99.5 BPM or faster. Sorted by Last Edited from oldest to newest."
+    },
+    {
+      "v3": "v3-Advanced-.-.-.-.-all(dance:SLS-1;CHA-3;RMB+0)",
+      "v2": "v2-Advanced-SLS\\-1,CHA\\-3,RMB+0",
+      "description": "Songs danced as Salsa (with at most 1 vote), Cha Cha (with at most 3 votes) or Rumba (with at most 0 votes). Sorted by Dance Rating from most popular to least popular."
+    },
+    {
+      "v3": "v3-Advanced-.-.-.-.-any(dance:SLS,dance:CHA)",
+      "v2": "v2-Advanced-SLS,CHA",
+      "description": "Songs matching any of (danced as Salsa; danced as Cha Cha). Sorted by Dance Rating from most popular to least popular."
+    },
+    {
+      "v3": "v3-Advanced-.-.-.-.-any(dance:SLS,tag:Pop:Music)",
+      "description": "Songs matching any of (danced as Salsa; tagged Pop). Sorted by Dance Rating from most popular to least popular."
+    },
+    {
+      "v3": "v3-Advanced-.-.-h-.-none(tag:Pop:Music,tag:Rock:Music)",
+      "v2": "v2-Advanced-----\\-me|h------\\-Pop:Music|\\-Rock:Music",
+      "description": "Songs matching none of (tagged Pop; tagged Rock), hiding the ones I've blocked. Sorted by Dance Rating from most popular to least popular."
+    },
+    {
+      "v3": "v3-Advanced-.-.-.-.-all(tag:Pop:Music,none(all(dance:SLS,user:me|l),!on:S))",
+      "description": "Songs tagged Pop, matching none of (all of (danced as Salsa; in my favorites); not available on Spotify). Sorted by Dance Rating from most popular to least popular."
+    },
+    {
+      "v3": "v3-Advanced-.-.-.-.-all(any(tag:Pop:Music,all(dance:SLS,any(on:S,user:jane|l))))",
+      "normalized": "v3-Advanced-.-.-.-.-any(tag:Pop:Music,all(dance:SLS,any(on:S,user:jane|l)))",
+      "description": "Songs matching any of (tagged Pop; all of (danced as Salsa; any of (available on Spotify; in jane's favorites))). Sorted by Dance Rating from most popular to least popular."
+    },
+    {
+      "v3": "v3-Advanced-Dances@SLS-.-.-.-all(dance:SLS,tag:Pop:Music)",
+      "normalized": "v3-Advanced-Dances-.-.-.-all(dance:SLS,tag:Pop:Music)",
+      "v2": "v2-Advanced-SLS-Dances---------+Pop:Music",
+      "singleDance": "SLS",
+      "description": "Songs danced as Salsa, tagged Pop. Sorted by Dance Rating for Salsa from most popular to least popular."
+    },
+    {
+      "v3": "v3-Advanced-Closest-.-.-.-all(words.all.title:moon river,words.all.artist:Andy Williams \\(live\\))",
+      "v2": "v2-Advanced--Closest-`Title:(moon river) Artist:(Andy Williams \\(live\\))",
+      "description": "Songs with \"moon river\" in the title, with \"Andy Williams (live)\" in the artist. Sorted by Closest Match."
+    },
+    {
+      "v3": "v3-Advanced-.-.-.-.-all(words.all:moon river)",
+      "v2": "v2-Advanced---`moon river",
+      "description": "Songs with \"moon river\" in the title, artist or album. Sorted by Closest Match."
+    },
+    {
+      "v3": "v3-Advanced-.-.-.-.-all(words.title.artist:moon river;sun,!words:rain;snow,!words.all.album:hits)",
+      "description": "Songs with any word of \"moon river\" or \"sun\" in the title or artist, not matching \"rain\" or \"snow\", without \"hits\" in the album. Sorted by Closest Match."
+    },
+    {
+      "v3": "v3-Advanced-.-.-.-.-all(words.all.title.artist:moon river,!words.all.artist:sinatra)",
+      "description": "Songs with \"moon river\" in the title or artist, without \"sinatra\" in the artist. Sorted by Closest Match."
+    },
+    {
+      "v3": "v3-Advanced-.-.-.-.-all(!words.artist:sinatra)",
+      "description": "Songs without \"sinatra\" in the artist. Sorted by Dance Rating from most popular to least popular."
+    },
+    {
+      "v3": "v3-Advanced-.-.-.-.-all(words:Mr.)",
+      "note": "v2 would drop a dot at the end of the string",
+      "description": "Songs matching \"Mr.\". Sorted by Closest Match."
+    },
+    {
+      "v3": "v3-Advanced-.-.-.-.-all(words:`moon)",
+      "note": "v2 would read a leading backtick as its own syntax",
+      "description": "Songs matching \"`moon\". Sorted by Closest Match."
+    },
+    {
+      "v3": "v3-Advanced-.-.-.-.-all(words:AC-DC\\, \"T.N.T.\" \\(a\\;b\\) \\\\ -x)",
+      "v2": "v2-Advanced---AC\\-DC, \"T.N.T.\" (a;b) \\ \\-x",
+      "description": "Songs matching \"AC-DC, \"T.N.T.\" (a;b) \\ -x\". Sorted by Closest Match."
+    },
+    {
+      "v3": "v3-Advanced-.-.-.-.-all(tag.song:Slow:Tempo,!tag.song:Live:Other)",
+      "v2": "v2-Advanced-----------^+Slow:Tempo|\\-Live:Other",
+      "description": "Songs tagged Slow on the song itself, not tagged Live on the song itself. Sorted by Dance Rating from most popular to least popular."
+    },
+    {
+      "v3": "v3-Advanced-.-.-.-.-all(tag.song:Slow:Tempo,tag:Live:Other)",
+      "description": "Songs tagged Slow on the song itself, tagged Live. Sorted by Dance Rating from most popular to least popular."
+    },
+    {
+      "v3": "v3-Advanced-Comments-.-.-.-all(length:150..240)",
+      "v2": "v2-Advanced--Comments------150-240",
+      "description": "Songs lasting 2:30 to 4:00, including only songs with comments. Sorted by Comments from newest to oldest."
+    },
+    {
+      "v3": "v3-Advanced-.-.-.-.-all(tempo:120..120,length:60..60)",
+      "v2": "v2-Advanced------120-120-60-60",
+      "description": "Songs at 120 BPM, lasting 1:00. Sorted by Dance Rating from most popular to least popular."
+    },
+    {
+      "v3": "v3-Advanced-.-.-.-.-all(!tempo:84..90,!length:60..90)",
+      "description": "Songs with a tempo outside 84 to 90 BPM, with a length outside 1:00 to 1:30. Sorted by Dance Rating from most popular to least popular."
+    },
+    {
+      "v3": "v3-Advanced-.-.-.-.-any(!tempo:100..,!tempo:..100,!tempo:120..120,!length:100..,!length:..100,!length:60..60)",
+      "description": "Songs matching any of (slower than 100 BPM; faster than 100 BPM; with a tempo other than 120 BPM; lasting less than 1:40; lasting more than 1:40; with a length other than 1:00). Sorted by Dance Rating from most popular to least popular."
+    },
+    {
+      "v3": "v3-Advanced-.-.-.-.-all(tempo:..100,length:100..)",
+      "v2": "v2-Advanced-------100-100",
+      "description": "Songs at 100 BPM or slower, lasting 1:40 or longer. Sorted by Dance Rating from most popular to least popular."
+    },
+    {
+      "v3": "v3-Advanced-.-.-.-.-all(tempo:0..)",
+      "note": "songs whose tempo is known, which the client can't say in v2",
+      "description": "Songs at 0 BPM or faster. Sorted by Dance Rating from most popular to least popular."
+    },
+    {
+      "v3": "v3-Advanced-.-.-h-.-all(user:me|d:SLS\\,CHA,!user:me|x:RMB,user:jane|t:Flop:Other:^,user:batch-s|a,user:jane|l)",
+      "v2": "v2-Advanced-----\\-me|h;+jane|l;+me|d:SLS,CHA;\\-me|x:RMB;+jane|t:Flop:Other:^;+batch\\-s|a",
+      "description": "Songs that I voted for Salsa or Cha Cha, that I didn't vote against Rumba, that jane tagged Flop on the song itself, that Spotify edited, in jane's favorites, hiding the ones I've blocked. Sorted by Dance Rating from most popular to least popular."
+    },
+    {
+      "v3": "v3-Advanced-.-.-.-.-all(user:me|a,user:me|d:SLS,user:me|d:CHA,user:me|d:RMB,user:me|d:MBO)",
+      "note": "v2 takes four activities",
+      "description": "Songs that I edited, that I voted for Salsa, that I voted for Cha Cha, that I voted for Rumba, that I voted for Mambo. Sorted by Dance Rating from most popular to least popular."
+    },
+    {
+      "v3": "v3-Advanced-.-.-.-.-all(user:me|l;jane|t:Flop:Other)",
+      "description": "Songs in my favorites or that jane tagged Flop. Sorted by Dance Rating from most popular to least popular."
+    },
+    {
+      "v3": "v3-Advanced-.-.-.-.-all(!user:me|l;me|a;me|r:Pop:Music)",
+      "v2": "v2-Advanced-----\\-me|l;\\-me|a;\\-me|r:Pop:Music",
+      "description": "Songs not in my favorites and that I didn't edit and that I didn't take the tag Pop off. Sorted by Dance Rating from most popular to least popular."
+    },
+    {
+      "v3": "v3-Advanced-.-.-.-.-all(!on:S,!on:I)",
+      "v2": "v2-Advanced----NSI",
+      "description": "Songs not available on Spotify, not available on iTunes. Sorted by Dance Rating from most popular to least popular."
+    },
+    {
+      "v3": "v3-Advanced-.-.-.-.-all(on:S,on:I)",
+      "description": "Songs available on Spotify, available on iTunes. Sorted by Dance Rating from most popular to least popular."
+    },
+    {
+      "v3": "v3-Advanced-.-.-.-.-all(dance:SLS|+A\\,B:Other)",
+      "note": "a comma would end the dance in v2",
+      "singleDance": "SLS",
+      "description": "Songs danced as Salsa (tagged A,B). Sorted by Dance Rating from most popular to least popular."
+    }
+  ],
+  "trees": [
+    {
+      "text": "all(any(dance:SWZ@84..90;SFT,none()),!tag.song:R&B / Soul:Music,words:a\\,b\\;c\\(d\\)\\\\)",
+      "tree": {
+        "all": [
+          { "any": [{ "dance": ["SWZ@84..90", "SFT"] }, { "none": [] }] },
+          { "tag": ["R&B / Soul:Music"], "options": ["song"], "negated": true },
+          { "words": ["a,b;c(d)\\"] }
+        ]
+      }
+    },
+    {
+      "text": "none(user:me|t:Flop:Other:CHA\\,RMB,tempo:100..120,length:..240,on:S)",
+      "tree": {
+        "none": [
+          { "user": ["me|t:Flop:Other:CHA,RMB"] },
+          { "tempo": ["100..120"] },
+          { "length": ["..240"] },
+          { "on": ["S"] }
+        ]
+      }
+    }
+  ],
+  "spellings": [
+    {
+      "from": "ALL(Dance:sls+1;cha-02@084.50..90.0|+traditional:style|-B:other|+A:Other|+A:Other)",
+      "to": "all(dance:SLS;CHA-2@84.5..90|+A:Other|+traditional:Style|-B:Other)"
+    },
+    { "from": "any( )", "to": null },
+    { "from": "all(words: moon  river )", "to": "all(words:moon  river)" },
+    { "from": "all(dance:SLS; sls;CHA)", "to": "all(dance:SLS;CHA)" },
+    { "from": "all(on:s;i;s)", "to": "all(on:S;I)" },
+    { "from": "all(user:ME|D:sls\\, cha\\,sls)", "to": "all(user:me|d:SLS\\,CHA)" },
+    {
+      "from": "all(user:Jane|T:Flop:Other:cha\\,zzz)",
+      "to": "all(user:jane|t:Flop:Other:CHA\\,ZZZ)"
+    },
+    { "from": "all(tag:\\P\\o\\p:music)", "to": "all(tag:Pop:Music)" },
+    { "from": "all(tempo:100.0..)", "to": "all(tempo:100..)" },
+    { "from": "all(tempo:0..100)", "to": "all(tempo:..100)" }
+  ],
+  "simplify": [
+    { "from": "all()", "simple": "all()" },
+    { "from": "any(all(),none(any()))", "simple": "all()" },
+    { "from": "any(tag:A:Other)", "simple": "all(tag:A:Other)" },
+    { "from": "none(tag:A:Other)", "simple": "all(!tag:A:Other)" },
+    { "from": "none(!tag:A:Other)", "simple": "all(tag:A:Other)" },
+    {
+      "from": "all(any(all(tag:A:Other,on:S)),tag:B:Other)",
+      "simple": "all(tag:A:Other,on:S,tag:B:Other)"
+    },
+    { "from": "any(tag:A:Other,any(on:S,any(on:I)))", "simple": "any(tag:A:Other,on:S,on:I)" },
+    {
+      "from": "all(tag:A:Other,none(on:S,any(on:I,on:A)))",
+      "simple": "all(tag:A:Other,none(on:S,on:I,on:A))",
+      "pushed": "all(tag:A:Other,!on:S,!on:I,!on:A)"
+    },
+    { "from": "none(none(tag:A:Other,on:S))", "simple": "any(tag:A:Other,on:S)" },
+    { "from": "none(none(all(tag:A:Other,on:S)))", "simple": "all(tag:A:Other,on:S)" },
+    {
+      "from": "none(all(tag:A:Other,!on:S))",
+      "simple": "none(all(tag:A:Other,!on:S))",
+      "pushed": "any(!tag:A:Other,on:S)"
+    },
+    {
+      "from": "none(all(tag:A:Other,none(on:S,on:I)),tempo:100..)",
+      "simple": "none(all(tag:A:Other,none(on:S,on:I)),tempo:100..)",
+      "pushed": "all(any(!tag:A:Other,on:S,on:I),!tempo:100..)"
+    }
+  ],
+  "fromV2": [
+    { "v2": "Index", "v3": "v3-Index-.-.-.-.-all()" },
+    {
+      "v2": "Index-SLS,CHA-Title_asc-moon--\\-me|h-120-100-2-Pop:Music|Rock:Music-1",
+      "v3": "v3-Index-Title-1-h-2-all(dance:SLS;CHA,words:moon,tag:Pop:Music,tag:Rock:Music,tempo:100..120)"
+    },
+    { "v2": "v2-azure+advanced-ALL", "v3": "v3-Advanced-.-.-.-.-all()" },
+    { "v2": "v2-Advanced-ADX,SLS,CHA", "v3": "v3-Advanced-.-.-.-.-all(dance:SLS,dance:CHA)" },
+    { "v2": "v2-Advanced-OOX,SLS,CHA", "v3": "v3-Advanced-.-.-.-.-all(dance:SLS;CHA)" },
+    { "v2": "v2-Advanced-SLS----+me|d", "v3": "v3-Advanced-.-.-.-.-all(dance:SLS,user:me|d:SLS)" },
+    { "v2": "v2-Advanced-----\\-me|x", "v3": "v3-Advanced-.-.-.-.-all(!user:me|a)" },
+    { "v2": "v2-Advanced-----+jane|", "v3": "v3-Advanced-.-.-.-.-all(user:jane|a,!user:jane|h)" },
+    { "v2": "v2-Advanced-----\\-jane|", "v3": "v3-Advanced-.-.-.-.-all(!user:jane|a)" },
+    { "v2": "v2-Advanced-----null", "v3": "v3-Advanced-.-.-.-.-all()" },
+    {
+      "v2": "v2-Advanced-----+me|t",
+      "v3": "v3-Advanced-.-.-.-.-all()",
+      "note": "v2 ignores a tag clause without a tag"
+    },
+    { "v2": "v2-Advanced-----+me|h", "v3": "v3-Advanced-.-.-.-.-all(user:me|h)" },
+    { "v2": "v2-Advanced-----\\-jane|h", "v3": "v3-Advanced-.-.-.-.-all(!user:jane|h)" },
+    {
+      "v2": "v2-Advanced-SLS*,CHA----+me|l-100-110",
+      "v3": "v3-Advanced-Dances@SLS-.-.-.-all(dance:SLS@100..110;CHA,user:me|l)",
+      "note": "the one conversion that isn't the same search: v2's range applies to the songs for Cha Cha, too"
+    },
+    { "v2": "v2-Advanced-SLS*,CHA-Title", "v3": "v3-Advanced-Title-.-.-.-all(dance:SLS;CHA)" },
+    {
+      "v2": "v2-Advanced-LTN*SLS,CHA--moon",
+      "v3": "v3-Advanced-.-.-.-.-all(dance:LTN;CHA,words:moon)"
+    },
+    {
+      "v2": "v2-Advanced-LTN*SLS-----100",
+      "v3": null,
+      "note": "the tempo of one dance, for songs that may only be danced as another"
+    },
+    {
+      "v2": "v2-Advanced--Popularity",
+      "v3": "v3-Advanced-.-.-.-.-all()",
+      "note": "v2 uses the default for a sort it doesn't know"
+    },
+    {
+      "v2": "v2-Advanced---`Artist:(Ricky) Artist:(Martin) live",
+      "v3": "v3-Advanced-.-.-.-.-all(words.all.artist:Ricky,words.all.artist:Martin,words.all:live)"
+    },
+    {
+      "v2": "v2-Advanced------------12",
+      "v3": "v3-Advanced-.-4-.-.-all()",
+      "note": "v2 ignores a bit it doesn't know"
+    },
+    {
+      "v2": "v2-Advanced-----------|\\-Jazz:Music",
+      "v3": "v3-Advanced-.-.-.-.-all(!tag:Jazz:Music)"
+    },
+    {
+      "v2": "v2-Advanced-----------Pop:Music|\\-Jazz:Music|+Rock:Music",
+      "v3": "v3-Advanced-.-.-.-.-all(tag:Rock:Music,!tag:Jazz:Music)",
+      "note": "v2 ignores a tag without a sign next to one with"
+    },
+    {
+      "v2": "v2-Advanced-SLS-----0-109-0-90",
+      "v3": "v3-Advanced-.-.-.-.-all(dance:SLS@..109,length:..90)"
+    },
+    { "v2": "v2-Advanced-----------Salsa:Dance", "v3": null },
+    { "v2": "v2-Advanced----E", "v3": null },
+    { "v2": "v2-Advanced-ZZZ", "v3": null },
+    { "v2": "azure+raw+lucene-dance_SLS/Votes ge 1", "v3": null },
+    { "v2": "customsearch-dance_SLS/Votes ge 1", "v3": null }
+  ],
+  "refused": [
+    "",
+    "v2-Advanced-SLS",
+    "v3",
+    "v3-Advanced-.-.-.-all()",
+    "v3-Advanced-.-.-.-.-",
+    "v3-Advanced-.-.-.-.-all(",
+    "v3-Advanced-.-.-.-.-all()x",
+    "v3-Advanced-.-.-.-.-dance:SLS",
+    "v3-Advanced-.-.-.-.-!all(dance:SLS)",
+    "v3-Advanced-.-.-.-.-some(dance:SLS)",
+    "v3-Advanced-.-.-.-.-all(,)",
+    "v3-Advanced-.-.-.-.-all(dance:SLS,)",
+    "v3-Advanced-.-.-.-.-all(dance:SLS",
+    "v3-Advanced-.-.-.-.-all(dance:SLS\\",
+    "v3-Advanced-.-.-.-.-all(dance:SLS\\)",
+    "v3-Advanced-.-.-.-.-all(!!dance:SLS)",
+    "v3-Advanced-.-.-.-.-all(!any(dance:SLS,dance:CHA))",
+    "v3-Advanced-.-.-.-.-all(dance)",
+    "v3-Advanced-.-.-.-.-all(dance:)",
+    "v3-Advanced-.-.-.-.-all(dance:SLS;)",
+    "v3-Advanced-.-.-.-.-all(dance:ZZZ)",
+    "v3-Advanced-.-.-.-.-all(dance:SLS*)",
+    "v3-Advanced-.-.-.-.-all(dance:SLS foo)",
+    "v3-Advanced-.-.-.-.-all(dance:SLS@)",
+    "v3-Advanced-.-.-.-.-all(dance:SLS@..)",
+    "v3-Advanced-.-.-.-.-all(dance:SLS@120..100)",
+    "v3-Advanced-.-.-.-.-all(dance:SLS+99999999999)",
+    "v3-Advanced-.-.-.-.-all(dance:SLS|Traditional:Style)",
+    "v3-Advanced-.-.-.-.-all(dance:SLS|+Traditional)",
+    "v3-Advanced-.-.-.-.-all(dance:SLS|)",
+    "v3-Advanced-.-.-.-.-all(dance.all:SLS)",
+    "v3-Advanced-.-.-.-.-all(dance:1' OR '1'='1)",
+    "v3-Advanced-.-.-.-.-all(foo:bar)",
+    "v3-Advanced-.-.-.-.-all(words: )",
+    "v3-Advanced-.-.-.-.-all(words.genre:a)",
+    "v3-Advanced-.-.-.-.-all(words.:a)",
+    "v3-Advanced-.-.-.-.-all(words.title.all:a)",
+    "v3-Advanced-.-.-.-.-all(words.title.title:a)",
+    "v3-Advanced-.-.-.-.-all(words:a(b)",
+    "v3-Advanced-.-.-.-.-all(tag:Pop)",
+    "v3-Advanced-.-.-.-.-all(tag:Pop:Genre)",
+    "v3-Advanced-.-.-.-.-all(tag:+Pop:Music)",
+    "v3-Advanced-.-.-.-.-all(tag:Pop|Rock:Music)",
+    "v3-Advanced-.-.-.-.-all(tag:a:b:Music)",
+    "v3-Advanced-.-.-.-.-all(tag:x') or true or (Title eq ':Other)",
+    "v3-Advanced-.-.-.-.-all(tempo:100)",
+    "v3-Advanced-.-.-.-.-all(tempo:..)",
+    "v3-Advanced-.-.-.-.-all(tempo:-5..100)",
+    "v3-Advanced-.-.-.-.-all(tempo:1e3..)",
+    "v3-Advanced-.-.-.-.-all(tempo:120..100)",
+    "v3-Advanced-.-.-.-.-all(tempo:100..110;120..130)",
+    "v3-Advanced-.-.-.-.-all(tempo:100..;100..)",
+    "v3-Advanced-.-.-.-.-all(length:1.5..)",
+    "v3-Advanced-.-.-.-.-all(on:E)",
+    "v3-Advanced-.-.-.-.-all(on:SI)",
+    "v3-Advanced-.-.-.-.-all(user:me)",
+    "v3-Advanced-.-.-.-.-all(user:|l)",
+    "v3-Advanced-.-.-.-.-all(user:me|q)",
+    "v3-Advanced-.-.-.-.-all(user:me|l:SLS)",
+    "v3-Advanced-.-.-.-.-all(user:me|d)",
+    "v3-Advanced-.-.-.-.-all(user:me|d:)",
+    "v3-Advanced-.-.-.-.-all(user:me|d:SLS\\,ZZZ)",
+    "v3-Advanced-.-.-.-.-all(user:me|d:SLS\\,)",
+    "v3-Advanced-.-.-.-.-all(user:me|t)",
+    "v3-Advanced-.-.-.-.-all(user:me|t:a:b:c:d)",
+    "v3-Advanced-.-.-.-.-all(user:me|t:^a:Other)",
+    "v3-Advanced-.-.-.-.-all(user:me|r:a|b)",
+    "v3-Advanced-.-.-.-.-all(all(all(all(all(tag:A:Other)))))",
+    "v3-Advanced-Popularity-.-.-.-all()",
+    "v3-Advanced-Dances@ZZZ-.-.-.-all()",
+    "v3-Advanced-Dances@LTN-.-.-.-all()",
+    "v3-Advanced-Title@SLS-.-.-.-all()",
+    "v3-Advanced-Title_up-.-.-.-all()",
+    "v3-Advanced-.-8-.-.-all()",
+    "v3-Advanced-.-0-.-.-all()",
+    "v3-Advanced-.-.-x-.-all()",
+    "v3-Advanced-.-.-.-0-all()",
+    "v3-Advanced-.-.-.-9999999-all()",
+    "v3-Advanced-.-.-.-\\-1-all()",
+    "v3-customsearch-.-.-.-.-all()",
+    "v3-azure+raw-.-.-.-.-all()",
+    "v3-.-.-.-.-.-all()",
+    " v3-Advanced-.-.-.-.-all()"
+  ]
+}

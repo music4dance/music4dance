@@ -5,6 +5,9 @@ import { TagQuery } from "./TagQuery";
 
 const primaryMarker = "*";
 
+// At most six digits, as on the server, where a number in a URL could be too big to read
+const regex = /^([a-zA-Z0-9]+)(\*)?([a-zA-Z0-9]+)?([+-]?)(\d{0,6})\|?(.*)?$/;
+
 @jsonObject
 export class DanceQueryItem {
   @jsonMember(String) public id!: string;
@@ -19,13 +22,12 @@ export class DanceQueryItem {
   @jsonMember(String) public primaryTargetId?: string;
 
   public static fromValue(value: string): DanceQueryItem {
-    const regex = /^([a-zA-Z0-9]+)(\*)?([a-zA-Z0-9]+)?([+-]?)(\d*)\|?(.*)?$/;
     const match = value.match(regex);
     if (!match) {
       throw new Error(`Invalid value format: ${value}`);
     }
 
-    const dance = safeDanceDatabase().fromId(match[1] || "");
+    const dance = DanceQueryItem.findDance(match[1]);
     if (!dance) {
       throw new Error(`Couldn't find dance ${match[1]}`);
     }
@@ -40,6 +42,17 @@ export class DanceQueryItem {
       threshold: match[4] === "-" ? -weight : weight,
       tags: tags ? tags : undefined,
     });
+  }
+
+  /** True when fromValue would succeed. Mirrors DanceQueryItem.IsValidValue on the server */
+  public static isValidValue(value: string): boolean {
+    return !!DanceQueryItem.findDance(value.match(regex)?.[1]);
+  }
+
+  // In any case, as on the server
+  private static findDance(id: string = ""): NamedObject | undefined {
+    const dances = safeDanceDatabase();
+    return dances.fromId(id) ?? dances.fromId(id.toUpperCase());
   }
 
   public constructor(init?: Partial<DanceQueryItem>) {

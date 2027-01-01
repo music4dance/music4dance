@@ -305,6 +305,14 @@ export class UserQuery {
    * sides test.
    */
   public get phrase(): string {
+    return this.phraseFor(false);
+  }
+
+  /**
+   * `phrase`, or with `negated` its opposite: "not in my favorites", "user1 didn't vote for
+   * Salsa". Whether the clause is an include or an exclude doesn't come into it.
+   */
+  public phraseFor(negated: boolean): string {
     if (this.isEmpty) {
       return "";
     }
@@ -313,21 +321,23 @@ export class UserQuery {
     const user = me ? "I" : this.displayName;
     const my = me ? "my" : `${this.displayName}'s`;
     const tag = this.argumentTag?.value ?? "";
+    const not = negated ? "not " : "";
+    const did = (yes: string, no: string) => `${user} ${negated ? `didn't ${no}` : yes}`;
     switch (this.parts[1]) {
       case "L":
-        return `in ${my} favorites`;
+        return `${not}in ${my} favorites`;
       case "H":
-        return `in ${my} blocked list`;
+        return `${not}in ${my} blocked list`;
       case "D":
-        return `${user} voted for${this.danceNames(this.argumentDanceIds, " ")}`;
+        return `${did("voted", "vote")} for${this.danceNames(this.argumentDanceIds, " ")}`;
       case "X":
-        return `${user} voted against${this.danceNames(this.argumentDanceIds, " ")}`;
+        return `${did("voted", "vote")} against${this.danceNames(this.argumentDanceIds, " ")}`;
       case "G":
-        return `${user} tagged ${tag}${this.tagScopePhrase}`;
+        return `${did("tagged", "tag")} ${tag}${this.tagScopePhrase}`;
       case "R":
-        return `${user} took the tag ${tag} off${this.tagScopePhrase}`;
+        return `${did("took", "take")} the tag ${tag} off${this.tagScopePhrase}`;
       default:
-        return `${user} edited`;
+        return did("edited", "edit");
     }
   }
 

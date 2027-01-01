@@ -2,7 +2,7 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-12-31 (version handling and cell escaping); 2026-12-30 (the user cell and Advanced Search's By User section); the rest 2026-10-01 (code references checked, behavior not re-traced)
+**Last verified:** 2027-01-01 (sort descriptions and dance thresholds); 2026-12-31 (version handling and cell escaping); 2026-12-30 (the user cell and Advanced Search's By User section); the rest 2026-10-01 (code references checked, behavior not re-traced)
 **Code:** `m4dModels/SongFilter.cs`, `m4dModels/SongFilterNext.cs`, `m4d/ClientApp/src/models/SongFilter.ts`, `m4dModels/UserFilter.cs`, `m4d/ClientApp/src/models/UserFilter.ts`, `m4d/ClientApp/src/pages/advanced-search/userCell.ts`, `m4d/Controllers/CustomSearchController.cs`
 
 ## Overview
@@ -51,7 +51,9 @@ nextVersion, ...)` picks `SongFilterNext` vs `SongFilter` based on
   `NewerFilterVersionException`, so a caller that forgets to check fails instead of searching for
   everything. `SongController`'s search, export and Spotify actions show a "Search not available"
   page (400), and `api/song` returns 400. The client never gets one of these strings from the server,
-  so it has no check.
+  so it has no check. The v3 format itself has a parser, writer and v2 converter on both sides
+  (`m4dModels/Query/`, `m4d/ClientApp/src/models/Query/`), but `SongFilter` doesn't use them yet: see
+  [search-builder](../plans/search-builder.md).
 - **Cell escaping**: literal `-` inside a cell (e.g. a dance-group tag name) is escaped as `\-`
   before joining, then unescaped after splitting. The server splits on a `-` with no `\` before it;
   the client swaps `\-` for `U+001A` while it splits. A cell value of `.` or empty means "not set"
@@ -93,7 +95,7 @@ Azure query.
 | Field          | Class (server / client)                                               | Cell syntax                                                                                                                  | Responsibility                                                                                                                                                                                                                                                                   |
 | -------------- | --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `Dances`       | `DanceQuery` / `DanceQuery.ts`                                        | `AND,` prefix (optional) + comma-separated `DanceQueryItem` values, e.g. `AND,WCS+2,CHA-1\|GenreTags`                        | Which dances, combined `and`/`or`; each item can carry a vote threshold and a dance-scoped `TagQuery`                                                                                                                                                                            |
-| —              | `DanceQueryItem` / `DanceQueryItem.ts`                                | `{danceId}[*[{targetId}]][+\|-]{threshold}[\|{tagQuery}]` — regex `^([a-zA-Z0-9]+)(\*)?([a-zA-Z0-9]+)?([+-]?)(\d*)\|?(.*)?$` | One dance selection: id, optional `*` "scope dance" marker with an optional explicit member `targetId` (see below), vote threshold (`+n`/`-n`, default `1`), optional nested tag filter scoped to that dance                                                                     |
+| —              | `DanceQueryItem` / `DanceQueryItem.ts`                                | `{danceId}[*[{targetId}]][+\|-]{threshold}[\|{tagQuery}]` — regex `^([a-zA-Z0-9]+)(\*)?([a-zA-Z0-9]+)?([+-]?)(\d{0,6})\|?(.*)?$` | One dance selection: id, optional `*` "scope dance" marker with an optional explicit member `targetId` (see below), vote threshold (`+n`/`-n`, default `1`), optional nested tag filter scoped to that dance                                                                     |
 | `Tags`         | `TagQuery` / `TagQuery.ts`                                            | `^` prefix (optional, "exclude dance_ALL tags") + `TagList` syntax (`+`/`-` qualified, `\|`-delimited)                       | Song-level (and optionally dance-level) tag include/exclude, classified into Music/Style/Tempo/Other with different OData shapes per class                                                                                                                                       |
 | `User`         | `UserFilter` / `UserFilter.ts` (clauses: `UserQuery` / `UserQuery.ts`) | `[+\|-]{userName}\|{modifier}[:{argument}]`, clauses separated by `;` | Identity/named-user scoping: include vs. exclude, and a modifier — `l`=liked, `h`=disliked/blocked, `a`=touched, `d`=up-voted, `x`=down-voted (argument: dance ids), `t`=holds a tag, `r`=removed a tag (argument: one tag). A single clause with no argument is the original format. See [The user cell](#the-user-cell) below, and [song-search-service](song-search-service.md) for how clauses OData can't decide go to `PredicateSearch`'s in-memory path |
 | `SearchString` | `KeywordQuery` / `KeywordQuery.ts`                                    | plain text, or `` `Field:(value) ... `` (Lucene, leading backtick) for per-field search                                      | Free-text search; a leading backtick switches Azure `QueryType` to `Full` (Lucene) and enables per-field (`Title:`/`Artist:`/`Albums:`) syntax via `KeywordQuery.Update`/`Fields`. Field values escape `\`, `(` and `)`. The field syntax is the only Lucene a user gets: `KeywordQuery.AzureSearch` escapes every other special character in the text (and lowercases `AND`/`OR`/`NOT`) before `SongIndex` sends it, so `IAMSU!` or `AC/DC` is searched literally instead of failing with a 400. It keeps repeated fields and drops blank ones (an empty group is also a 400). Filter callers pass `SongFilter.AzureSearchText`, which leaves a raw admin search as typed                                                                                                |
@@ -694,3 +696,7 @@ Results render through a **separate** model and Vue page, not `song-index`:
 - 2026-12-31: the server keeps strings from newer versions, and no longer uses `~` as a stand-in for
   an escaped hyphen, which turned a typed `~` into `-` (Phase 0 of
   [search-builder](../plans/search-builder.md)).
+- 2027-01-01: a dance's vote threshold is read as at most six digits, because a larger number in a
+  link caused a server error; the client takes dance ids in either case, as the server does; and the
+  server's descriptions of the `Edited` and `Dances` sorts now give the right direction (found while
+  building Phase 1 of [search-builder](../plans/search-builder.md)).

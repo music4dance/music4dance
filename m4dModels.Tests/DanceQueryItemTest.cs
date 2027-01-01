@@ -40,6 +40,15 @@ public class DanceQueryItemTest
         Assert.IsTrue(item.TagQuery.TagList.IsEmpty);
     }
 
+    // A number too big for an int used to throw an OverflowException after IsValidValue had passed it
+    [TestMethod]
+    public void FromValue_HugeThreshold_DoesNotOverflow()
+    {
+        const string value = "SWG+99999999999";
+        Assert.IsTrue(DanceQueryItem.IsValidValue(value));
+        Assert.AreEqual(999999, DanceQueryItem.FromValue(value).Threshold);
+    }
+
     [TestMethod]
     public void FromValue_InvalidFormat_Throws()
     {

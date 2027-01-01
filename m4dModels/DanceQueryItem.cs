@@ -122,6 +122,7 @@ public partial class DanceQueryItem
         }
     }
 
-    [GeneratedRegex(@"^([a-zA-Z0-9]+)(\*)?([a-zA-Z0-9]+)?([+-]?)(\d*)\|?(.*)?$")]
+    // At most six digits, so that a number in a URL can't be too big to read
+    [GeneratedRegex(@"^([a-zA-Z0-9]+)(\*)?([a-zA-Z0-9]+)?([+-]?)([0-9]{0,6})\|?(.*)?$")]
     private static partial Regex ThresholdWithTagsRegex();
 }

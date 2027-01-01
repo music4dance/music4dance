@@ -1,9 +1,9 @@
 # Search Builder: AND, OR, NOT and Groups in Advanced Search
 
 **Type:** Plan
-**Status:** Partially implemented (Phase 0)
-**Last verified:** 2026-12-31 (code references, including #539's dance-scoped tag clauses, and usage numbers; the Azure Search behavior was tried on the test index, with the results in [Phase 0](#phase-0-groundwork))
-**Code:** `m4dModels/SongFilter.cs`, `m4d/ClientApp/src/models/SongFilter.ts`, `m4d/ClientApp/src/pages/advanced-search/App.vue`, `m4d/Services/SongSearch.cs`, `m4dModels/SongIndex.cs`, `m4dModels.Sandbox/SongIndexLocal.cs`
+**Status:** Partially implemented (Phases 0 and 1)
+**Last verified:** 2027-01-01 (the format, the v2 conversion and the model, against the Phase 1 code); 2026-12-31 (other code references and usage numbers; the Azure Search behavior was tried on the test index, with the results in [Phase 0](#phase-0-groundwork))
+**Code:** `m4dModels/Query/`, `m4d/ClientApp/src/models/Query/`, `m4dModels/SongFilter.cs`, `m4d/ClientApp/src/models/SongFilter.ts`, `m4d/ClientApp/src/pages/advanced-search/App.vue`, `m4d/Services/SongSearch.cs`, `m4dModels/SongIndex.cs`, `m4dModels.Sandbox/SongIndexLocal.cs`
 
 Advanced Search has two problems. The form shows ten sections to everyone, and every section is
 ANDed with the others, so a search can't say "or" across sections, "not" for most things, or
@@ -321,7 +321,8 @@ condition = [ "!" ] kind *( "." option ) ":" value *( ";" value )
   spelling, and an unknown option is an error.
 - `where` comes last, so hyphens in it need no escaping.
 - `sort` can name the dance it applies to: `Dances@SLS`, `Tempo@SLS_desc`. This does the job of
-  the `*` marker for sorting. (It isn't in the prototype.)
+  the `*` marker for sorting. Only those two sorts can. In a single-dance search they go by that
+  dance anyway, so naming it is dropped.
 
 | Kind | Value | Example |
 | --- | --- | --- |
@@ -384,6 +385,10 @@ and every mix has a spelling, whether or not the builder offers it:
   and leave the parser alone.
 - **Normalized on submit:** drop empty groups, unwrap a group with one child, merge a group into
   a parent with the same rule. Row order is kept, because it's what the user sees.
+- **One spelling for a condition, not for a meaning.** Dance ids, tags, options and ranges are
+  rewritten to one form (`0..90` becomes `..90`), but two trees that mean the same thing can still be
+  spelled differently if their rows are in a different order or split up differently. They'd be two
+  saved searches.
 - **Links percent-encode `(`, `)` and `!`.** `encodeURIComponent` leaves them alone, but a v3
   string always ends in `)`, and email and chat apps often drop a trailing `)` from a link. Do
   this in `encodedQuery`, the one place links are made.
@@ -409,7 +414,10 @@ every search in the 2026-11-23 backup:
 ### Converting between v2 and v3
 
 Opening a v2 search in the builder turns it into rows, and submitting turns it back into the same
-v2 string if v2 can still say it. Three cases need care:
+v2 string if v2 can still say it (`SongQueryConverter`). Rows are combined when that lets v2 say the
+search: "any of (Salsa; Cha Cha)" is `SLS,CHA`. The v2 string is then read back, and v3 is used if it
+doesn't give the same search, which catches text that v2 would take for something else. Four cases
+need care:
 
 - **One dance and a tempo range.** In v2 that range means *that dance's* tempo
   ([song-filter](../search/song-filter.md#explicit-dance-scoping--marker-for-rating-sort-tempo-sort-and-tempo-filter)),
@@ -418,7 +426,10 @@ v2 string if v2 can still say it. Three cases need care:
   adding a separate one.
 - **A `*` marker.** The tempo moves to the marked dance's row and the sort becomes `Dances@SLS`. If
   the other dances had no tempo limit of their own, the result isn't identical, so the search
-  keeps its v2 string until the user edits it.
+  keeps its v2 string until the user edits it. A marked tempo on a dance *group* can't be a row at
+  all, so it stays v2.
+- **Anything v3 would refuse**, such as an unknown dance, a tag with no known category or an unknown
+  service letter, stays v2.
 - **Lucene text** the builder can't show as rows stays v2, with a note offering the old form while
   it exists, and the text as typed after that.
 
@@ -458,19 +469,20 @@ filter string -> tree -> normalize -> push NOT down -> compile each row
 
 ### Model
 
-C# records in `m4dModels`, mirrored in TypeScript:
+C# records in `m4dModels/Query`, mirrored by classes in `m4d/ClientApp/src/models/Query`:
 
-```csharp
-public abstract record QueryNode;
-public sealed record QueryGroup(GroupMode Mode, IReadOnlyList<QueryNode> Children) : QueryNode;
-public sealed record QueryCondition(string Kind, bool Negated, IReadOnlyList<string> Values) : QueryNode;
-```
+| Type | Job |
+| --- | --- |
+| `SongQuery` | A whole v3 search: the header parts and the tree. Parse, write, describe, and the single-dance rule |
+| `QueryNode`, `QueryGroup`, `QueryCondition` | The tree. `Simplify` is the tidying done on submit, and `PushNegation` moves every "not" down to the rows, for the compiler |
+| `ConditionKind` and a class for each kind | Everything about one kind: its options, reading and writing a value, and its words in a description. Phase 2 adds its OData, the opposite, and the test on a song in memory |
+| `QuerySort` | A sort, and the dance it names |
+| `SongQueryConverter` | To and from a v2 `SongFilter`; `Spelling` gives the string to use in a link |
 
-One class per kind owns everything about it: parse and write a value, check it, describe it,
-write its OData and its opposite, and test a song in memory. Adding a kind later means adding one
-class on each side and one editor.
+A condition checks its values when it's made, so a tree can't hold one that the writer would get
+wrong. Adding a kind later means adding one class on each side and one editor.
 
-`SongFilter` gets a `Where` string and a lazily parsed tree. **v2 filters keep their current
+In Phase 2, `SongFilter` gets a `Where` string and a lazily parsed tree. **v2 filters keep their current
 compile path** in the first release, so no existing search can change behavior. Compiling v2
 through the tree is a later cleanup, once the two are shown to return the same results.
 
@@ -529,7 +541,7 @@ These are the places that would break if v3 were added only to the search action
 | `SongController` search actions | Compile and run | Engine above |
 | `SongController` tag, user, service and tempo links | Add one condition | Add a row to the top `all`; otherwise wrap the search in a new `all` |
 | `TagHandler.getSongFilter`, `DanceModal`, `familyTag` | Add one condition (client) | Same helper, in TypeScript |
-| `SongTable` single-dance columns, `SongEditor.voteFromLike` | "Is this a single-dance search?" | **Only if every result must be that dance:** a positive, one-dance row in the top `all` |
+| `SongTable` single-dance columns, `SongEditor.voteFromLike` | "Is this a single-dance search?" | **Only if every result must be that dance:** the top `all` has one positive dance row, and it names one dance (not a group). Two such rows don't count, as two dances don't in v2. Done: `SongQuery.SingleDanceId` |
 | `SortableHeader`, sort links | Change the sort | Header part only |
 | `PlayListController`, `CreateSpotify`, `ExportPlaylist` | Force Spotify and a sort, run as the owner | `RequireService('S')` adds a row; sort is in the header |
 | `SearchesController`, saved searches | Description, identity without the page number | `describe`; the page is a header part |
@@ -651,18 +663,36 @@ in from one of them can still come back to a search cut off at its first `&`.
 
 ### Phase 1: the model
 
-Size M. The tree, parser, writer, converter, descriptions and single-dance rule, in C# and
-TypeScript. No UI and no search changes.
+**Done 2027-01-01.** The tree, parser, writer, converter, descriptions and single-dance rule, in C#
+and TypeScript ([Model](#model)). Nothing on the site uses them yet: a v3 string still shows the
+"newer version" page.
 
-Both sides run one shared fixture file of string, tree, description and OData, the way
-`user-filter-descriptions.json` works now. Every clause in that file, the scoped tags included, also
-becomes a one-row tree here, so the two formats can't drift apart. Add the prototype's random
-round-trip tests.
+- **Shared fixtures:** `song-queries.json`, beside `user-filter-descriptions.json`, is run by both test
+  suites. It has strings, trees, descriptions, v2 conversions, limits and strings to refuse. Every
+  clause in `user-filter-descriptions.json` also becomes a one-row tree, so the two formats can't drift
+  apart. Both suites also round-trip random trees and feed the parser random garbage.
+- **Real searches:** of the 6,504 signed-in searches in the 2026-11-23 backup, 6,497 convert to a tree
+  and back to the same v2 string. Four have odd tags and stay v2. Three have a range starting at 0,
+  which v2 keeps and a tree tidies away.
+- **Small fixes to the v2 classes:** a very large vote count in a link caused a server error; a
+  lower-case dance id failed in the browser though the server takes it; and the server had the
+  directions of two sorts the wrong way round in descriptions (last edited, and dance rating
+  descending).
 
 ### Phase 2: the engine
 
 Size L; split by the table above. Compiler, history rows, sandbox, checks, user names and every
 reader. v3 links work if typed by hand, once either [rollout](#rollout) flag is on.
+
+Left for this phase by Phase 1:
+
+- **`SongFilter` on both sides:** `Where` and the parsed tree, `IsNewerVersion` only for v4 and later,
+  and a v3 string that won't parse gives a 400.
+- **Cap the size of what's compiled.** The parser limits groups and conditions, but not the values in
+  a row ("tagged A or B or C …"), and Azure fails somewhere between 400 and 800 joined conditions. Add
+  a limit on values, or refuse a compiled filter over a set size, before v3 links work.
+- **`encodedQuery`** has to percent-encode `(`, `)` and `!`.
+- **Fixtures:** add the OData for each string, and compare it with the test in memory.
 
 ### Phase 3: the builder, for beta testers
 
@@ -709,7 +739,7 @@ In rough order of value for effort. Each stands alone.
 
 ## Testing
 
-- **Shared fixtures** in both test suites (Phase 1).
+- **Shared fixtures** in both test suites (done in Phase 1; OData to add in Phase 2).
 - **Random trees:** write and read back; compiled OData compared with the in-memory test.
 - **Parity:** convert v2 searches with made-up user names to trees, and check that both compile
   paths return the same songs in the sandbox.

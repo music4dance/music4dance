@@ -45,6 +45,15 @@ export class DanceQuery extends DanceQueryBase {
   }
 
   public get danceQueryItems(): DanceQueryItem[] {
+    return this.itemValues.map((s) => DanceQueryItem.fromValue(s));
+  }
+
+  /** False when an item is malformed or names an unknown dance (danceQueryItems would throw) */
+  public get isValid(): boolean {
+    return this.itemValues.every((s) => DanceQueryItem.isValidValue(s));
+  }
+
+  private get itemValues(): string[] {
     const items = this.data
       .split(",")
       .map((s) => s.trim())
@@ -55,7 +64,7 @@ export class DanceQuery extends DanceQueryBase {
       items.shift();
     }
 
-    return items.map((s) => DanceQueryItem.fromValue(s));
+    return items;
   }
 
   public get isExclusive(): boolean {

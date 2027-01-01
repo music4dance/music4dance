@@ -131,42 +131,34 @@ public class SongSort
                 return string.Empty;
             }
 
-            var ret = new System.Text.StringBuilder();
-            _ = ret.AppendFormat(" Sorted by {0} from ", FriendlyName);
-
-            if (!Descending)
-            {
-                _ = Id switch
-                {
-                    Tempo => ret.Append("slowest to fastest"),
-                    Length => ret.Append("shortest to longest"),
-                    Modified or Created or Comments => ret.Append("newest to oldest"),
-                    Dances => ret.Append("most popular to least popular"),
-                    Beat => ret.Append("weakest to strongest"),
-                    Mood => ret.Append("saddest to happiest"),
-                    Energy => ret.Append("lowest to highest"),
-                    _ => ret.Append("A to Z"),
-                };
-            }
-            else
-            {
-                _ = Id switch
-                {
-                    Tempo => ret.Append("fastest to slowest"),
-                    Length => ret.Append("longest to shortest"),
-                    Modified or Created or Comments => ret.Append("oldest to newest"),
-                    Dances => ret.Append("most popular to least popular"),
-                    Beat => ret.Append("strongest to weakest"),
-                    Mood => ret.Append("happiest to saddest"),
-                    Energy => ret.Append("highest to lowest"),
-                    _ => ret.Append("Z to A"),
-                };
-            }
-
-            _ = ret.Append('.');
-            return ret.ToString();
+            return $" Sorted by {FriendlyName} from {DirectionDescription}.";
         }
     }
+
+    /// <summary>"slowest to fastest". Mirrors directionDescription in SongSort.ts</summary>
+    public string DirectionDescription => Descending
+        ? Id switch
+        {
+            Tempo => "fastest to slowest",
+            Length => "longest to shortest",
+            Modified or Edited or Created or Comments => "oldest to newest",
+            Dances => "least popular to most popular",
+            Beat => "strongest to weakest",
+            Mood => "happiest to saddest",
+            Energy => "highest to lowest",
+            _ => "Z to A",
+        }
+        : Id switch
+        {
+            Tempo => "slowest to fastest",
+            Length => "shortest to longest",
+            Modified or Edited or Created or Comments => "newest to oldest",
+            Dances => "most popular to least popular",
+            Beat => "weakest to strongest",
+            Mood => "saddest to happiest",
+            Energy => "lowest to highest",
+            _ => "A to Z",
+        };
 
     public override string ToString()
     {
