@@ -1712,6 +1712,14 @@ public class SongController : ContentController
         }
 
         var isUserOnly = IsUserOnly(filter);
+        info.IsSelf = isUserOnly;
+
+        // The page lists what's missing, and leaves the form out as it does on a GET
+        if (!info.CanExport)
+        {
+            return View(info);
+        }
+
         info.Description = isUserOnly ? $"All of {filter.UserQuery.UserName}'s votes and tags" : filter.Description;
         info.Count = isUserOnly ? 5000 : (await GetSubscriptionLevel()) < SubscriptionLevel.Silver ? 100 : 1000;
 
@@ -1752,7 +1760,9 @@ public class SongController : ContentController
     {
         // One user's songs: a single clause, as an export of "everything a user did" means
         var isUserOnly = filter.IsUserOnly && filter.UserFilter.IsSingle;
-        var isDefault = string.Equals(filter.UserQuery?.UserName, UserName, StringComparison.InvariantCultureIgnoreCase);
+        // Songs the user didn't vote for are most of the catalog, not their own songs
+        var isDefault = filter.UserQuery?.IsInclude == true &&
+            string.Equals(filter.UserQuery.UserName, UserName, StringComparison.InvariantCultureIgnoreCase);
         var isDiag = User.IsInRole(DanceMusicCoreService.SiteAdminRole);
         return isUserOnly && (isDefault || isDiag);
     }

@@ -78,7 +78,7 @@ public class PlaylistExport(ExportInfo info, SongIndex songIndex, UserManager<Ap
     private async Task<SearchResults> FindSongs(string userName, int count)
     {
         var results = await new SongSearch(
-            _filter, userName, true, songIndex, userManager, queue, serviceHealth: null, pageSize: count,
+            _filter, userName, info.IsPremium, songIndex, userManager, queue, serviceHealth: null, pageSize: count,
             filteredSearch: filteredSearch, read: read).Search();
 
         return results;

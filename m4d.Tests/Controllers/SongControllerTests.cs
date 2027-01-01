@@ -397,6 +397,82 @@ public class SongControllerTests
         StringAssert.Contains(((Exception)controller.ViewBag.Exception).ToString(), FailingHandler.Detail);
     }
 
+    // The same for the CSV export, except that a user's own votes and tags are free
+
+    [TestMethod]
+    [DoNotParallelize] // Uses UserMapper's process-wide user cache
+    [DataRow("Index-CHA", null, null, false)]
+    [DataRow("Index-CHA", "jane", null, false)]
+    [DataRow("Index-CHA", "jane", "beta", false)]
+    [DataRow("Index-CHA", "jane", "premium", true)]
+    [DataRow("Index-CHA", "jane", "trial", true)]
+    [DataRow("v2-Index-.-.-.-.-.-.-.-.-.-.-3", "jane", null, false)]
+    [DataRow("v2-Index-.-.-.-.-.-.-.-.-.-.-3", "jane", "premium", true)]
+    [DataRow("v2-Index", null, null, false)]
+    [DataRow("v2-Index-.-.-.-.-+jane|a", null, null, false)]
+    [DataRow("v2-Index-.-.-.-.-+jane|a", "jane", null, true)]
+    [DataRow("v2-Index-CHA-.-.-.-+jane|a", "jane", null, false, DisplayName = "More than the user's own songs")]
+    [DataRow("v2-Index-.-.-.-.-\\-jane|a", "jane", null, false, DisplayName = "Everyone else's songs")]
+    [DataRow("v2-Index-.-.-.-.-+bob|a", "jane", null, false, DisplayName = "Another user's songs")]
+    [DataRow("v2-Index-.-.-.-.-+bob|a", "jane", "siteAdmin", true, DisplayName = "An admin, another user's songs")]
+    public async Task ExportPlaylist_NeedsPremiumOrOwnSongs(
+        string filter, string userName, string role, bool allowed)
+    {
+        var controller = await CreateController(artistIndexEnabled: true);
+        var claims = new List<Claim>();
+        if (userName != null)
+        {
+            claims.Add(new Claim(ClaimTypes.Name, userName));
+        }
+
+        if (role != null)
+        {
+            claims.Add(new Claim(ClaimTypes.Role, role));
+        }
+
+        controller.ControllerContext.HttpContext.User =
+            new ClaimsPrincipal(new ClaimsIdentity(claims, userName == null ? null : "Test"));
+        var songFilter = SongFilter.Create(false, filter);
+        SetFilter(controller, songFilter);
+
+        var index = new Mock<SongIndex>();
+        index.Setup(m => m.DanceMusicService).Returns(controller.Database);
+        index
+            .Setup(m => m.Search(It.IsAny<SongFilter>(), It.IsAny<int?>(), It.IsAny<CruftFilter>(),
+                It.IsAny<IndexCapabilities>()))
+            .ReturnsAsync(new SearchResults("", 0, 0, 1, 25, [], null!));
+        typeof(DanceMusicCoreService)
+            .GetField("_songSearch", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(controller.Database, index.Object);
+
+        ExportInfo page;
+        IActionResult result;
+        UserMapper.Clear();
+        try
+        {
+            page = (ExportInfo)((ViewResult)await controller.ExportPlaylist()).Model;
+            result = await controller.ExportPlaylist(
+                new ExportInfo { Title = "Test", Filter = songFilter.ToString() });
+        }
+        finally
+        {
+            UserMapper.Clear();
+        }
+
+        Assert.AreEqual(allowed, page.CanExport, "The page offers what the POST allows");
+        Assert.AreEqual(
+            allowed ? 1 : 0, index.Invocations.Count(i => i.Method.Name == nameof(SongIndex.Search)));
+        if (allowed)
+        {
+            Assert.AreEqual("text/csv", ((FileResult)result).ContentType);
+            return;
+        }
+
+        var view = (ViewResult)result;
+        Assert.IsNull(view.ViewName, "The form's own page says what's missing");
+        Assert.IsFalse(((ExportInfo)view.Model).CanExport);
+    }
+
     // Signs the controller's user in with a Spotify token, and makes every call to Spotify fail
     private static FailingHandler SignInWithSpotify(SongController controller, string role)
     {
