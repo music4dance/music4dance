@@ -17,15 +17,10 @@ import { expect, test } from "../fixtures/test";
 // next test or run - TagCategorySelector then (correctly) stops offering it to add.
 const uniqueTagName = () => `E2ETag${Date.now()}`;
 
-// saveChanges() is an async AJAX round-trip before `edit` flips back to false and the pencil
-// icon reappears - the Save Changes click has occasionally not registered as a real click (the
-// same button-swapped-out-from-under-the-click flake seen on the advanced-search form's Submit
-// button), so retry the click itself rather than just waiting longer for its effect.
+// One click has to do it, even while the tag picker's menu is still fading out
 async function saveAndWaitForViewMode(saveChanges: Locator, editTags: Locator) {
-  await expect(async () => {
-    await saveChanges.click();
-    await expect(editTags).toBeVisible({ timeout: 3_000 });
-  }).toPass({ timeout: 20_000 });
+  await saveChanges.click();
+  await expect(editTags).toBeVisible();
 }
 
 async function openSongDetails(page: Page, songId: string) {
@@ -65,6 +60,26 @@ test("adds a tag on a seeded song", async ({ page }) => {
 
   const songId = await findSeededSong(page, "ATN");
   await addTag(page, songId, uniqueTagName());
+});
+
+test("saves with one click while the tag picker is open", async ({ page }) => {
+  await login(page, "tester");
+
+  const songId = await findSeededSong(page, "ATN");
+  const tagName = uniqueTagName();
+  const { songTags, editTags, saveChanges, tagButton } = await openSongDetails(page, songId);
+  await editTags.click();
+  const addTags = songTags.getByRole("button", { name: "Add Tags" });
+  await addTags.click();
+  await songTags.locator('input[type="search"]').fill(tagName);
+  await songTags.getByText(`${tagName} (other)`, { exact: true }).click();
+  await expect(songTags.locator('input[type="search"]')).toBeHidden();
+
+  await addTags.click();
+  await expect(songTags.locator('input[type="search"]')).toBeFocused();
+  await saveAndWaitForViewMode(saveChanges, editTags);
+
+  await expect(tagButton(tagName)).toBeVisible();
 });
 
 // The server caches the tag vocabulary it sends to pages, so a new tag has to invalidate it. A

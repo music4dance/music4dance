@@ -6,7 +6,14 @@ import { useFocusTrap } from "@vueuse/integrations/useFocusTrap";
 
 const dropdown = ref<HTMLElement | null>(null);
 const searchInput = ref<HTMLElement | null>(null);
-const { activate, deactivate } = useFocusTrap(dropdown, { initialFocus: setInputFocus });
+// A click outside ends the trap and does what it was meant to. By default the trap swallows it, and the
+// trap lasts until the menu has faded out, so "pick a tag, click Save" lost the save. Focus stays with
+// what was clicked; closing the menu any other way puts it back on the button.
+const { activate, deactivate } = useFocusTrap(dropdown, {
+  initialFocus: setInputFocus,
+  clickOutsideDeactivates: true,
+  returnFocusOnDeactivate: false,
+});
 
 const model = defineModel<string[]>({ default: () => [] });
 const tagChars = /[^\p{L}\d()'&/ ]/gmu;
@@ -162,7 +169,7 @@ function onOptionClick(option: ListOption, addTag: (opt: string) => void): void 
         block
         class="tag-dropdown"
         @shown="activate()"
-        @hidden="deactivate()"
+        @hidden="deactivate({ returnFocus: true })"
       >
         <template #button-content> <IBiTagFill /> {{ chooseLabel }} </template>
         <div>

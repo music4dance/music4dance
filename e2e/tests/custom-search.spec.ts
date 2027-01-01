@@ -30,27 +30,12 @@ test("builds a dance+tag filter through the custom search UI", async ({ page }) 
   await dances.getByRole("button", { name: "Choose Dances" }).click();
   await dances.locator('input[type="search"]').fill("argentine tango");
   await dances.getByText("Argentine Tango (Tango Argentino)", { exact: true }).click();
-  // Give the Dances dropdown's own close/focus-trap teardown a moment to finish before opening
-  // another one - starting that teardown and this dropdown's open in the same tick has caused
-  // the newly-opened menu to be immediately torn down too.
-  await expect(dances.getByRole("button", { name: "Choose Dances" })).toHaveAttribute(
-    "aria-expanded",
-    "false",
-  );
-  // aria-expanded flips before the dropdown's own focus-trap teardown/animation actually
-  // finishes - opening the next dropdown in that window has intermittently torn the new one
-  // down again (see the ".tag-dropdown" comment above).
-  await page.waitForTimeout(300);
 
+  // Straight on to the next picker, while the first one's menu is still fading out
   const includeTags = tagDropdown(page, "Choose Tags to Include");
   await includeTags.getByRole("button", { name: "Choose Tags to Include" }).click();
   await includeTags.locator('input[type="search"]').fill("pop");
   await includeTags.getByText("Pop (musical genre)", { exact: true }).click();
-  await expect(includeTags.getByRole("button", { name: "Choose Tags to Include" })).toHaveAttribute(
-    "aria-expanded",
-    "false",
-  );
-  await page.waitForTimeout(300);
 
   await submitAdvancedSearch(page, "Dance Rating (Argentine Tango)");
 
