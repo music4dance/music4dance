@@ -72,9 +72,11 @@ public sealed partial record SongQuery(QueryGroup Where)
     /// </summary>
     public string SingleDanceId => SingleDance(Where);
 
-    /// <summary>The sort with the default filled in</summary>
+    /// <summary>The sort with the default filled in. Without words, there's nothing to be closest to</summary>
     public QuerySort EffectiveSort =>
-        Sort ?? new QuerySort(HasWords(Where.PushNegation()) ? SongSort.Closest : SongSort.Dances);
+        Sort is null or { Id: SongSort.Closest }
+            ? new QuerySort(HasWords(Where.PushNegation()) ? SongSort.Closest : SongSort.Dances)
+            : Sort;
 
     public string Description
     {

@@ -92,12 +92,11 @@ export class SongQuery {
     return singleDance(this.where);
   }
 
-  /** The sort with the default filled in */
+  /** The sort with the default filled in. Without words, there's nothing to be closest to */
   public get effectiveSort(): QuerySort {
-    return (
-      this.sort ??
-      new QuerySort(hasWords(this.where.pushNegation()) ? SortOrder.Match : SortOrder.Dances)
-    );
+    return this.sort && this.sort.id !== SortOrder.Match
+      ? this.sort
+      : new QuerySort(hasWords(this.where.pushNegation()) ? SortOrder.Match : SortOrder.Dances);
   }
 
   public get description(): string {

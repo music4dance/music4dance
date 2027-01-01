@@ -369,6 +369,8 @@ and every mix has a spelling, whether or not the builder offers it:
 - **Strict and total.** Any string gives either a tree or one error type, which controllers turn
   into a 400. Bots already send SQL-injection strings as dance and sort values. Unknown kinds,
   dances, services and sorts are errors.
+- **A condition is something the index can answer.** A dance has no musical genre tags there, so
+  `dance:SLS|+Pop:Music` is refused.
 - **Nothing is ignored.** In v2, `UserFilter` drops a clause it can't use, or one past its limits.
   That isn't safe in a tree: dropping a row from an "all" group widens the search, and dropping one
   from an "any" group narrows it. v3 refuses the string.
@@ -428,8 +430,11 @@ need care:
   the other dances had no tempo limit of their own, the result isn't identical, so the search
   keeps its v2 string until the user edits it. A marked tempo on a dance *group* can't be a row at
   all, so it stays v2.
-- **Anything v3 would refuse**, such as an unknown dance, a tag with no known category or an unknown
-  service letter, stays v2.
+- **Anything v3 would refuse**, such as an unknown dance, a tag with no known category, a genre on a
+  dance or an unknown service letter, stays v2.
+- **A style with v2's `^`** (song tags only) becomes a plain `tag` row, because v2 looks for styles on
+  the dances either way. `tag.song` with a style is a different search, which only v3 can say and no
+  song matches.
 - **Lucene text** the builder can't show as rows stays v2, with a note offering the old form while
   it exists, and the text as typed after that.
 
@@ -671,13 +676,19 @@ and TypeScript ([Model](#model)). Nothing on the site uses them yet: a v3 string
   suites. It has strings, trees, descriptions, v2 conversions, limits and strings to refuse. Every
   clause in `user-filter-descriptions.json` also becomes a one-row tree, so the two formats can't drift
   apart. Both suites also round-trip random trees and feed the parser random garbage.
-- **Real searches:** of the 6,504 signed-in searches in the 2026-11-23 backup, 6,497 convert to a tree
-  and back to the same v2 string. Four have odd tags and stay v2. Three have a range starting at 0,
-  which v2 keeps and a tree tidies away.
+- **Real searches:** of the 6,243 different strings that signed-in users have saved, as of the
+  2026-11-23 backup, 5,998 convert to a tree and back to the same v2 string. Another 232 come back as
+  the same search in today's spelling: a tag without its `+`, an old user clause (`+jane|`), a range
+  the wrong way round. Twelve hold something v3 refuses, so they stay v2, and one needs v3.
 - **Small fixes to the v2 classes:** a very large vote count in a link caused a server error; a
-  lower-case dance id failed in the browser though the server takes it; and the server had the
+  lower-case dance id failed in the browser though the server takes it; the server had the
   directions of two sorts the wrong way round in descriptions (last edited, and dance rating
-  descending).
+  descending); "Closest Match", chosen by name, sorted by dance rating; and the browser read numbers
+  that the server ignores (`1e2`, or a length with a fraction).
+- **Spellings that change:** a v2 link keeps its spelling unless its case in `song-queries.json` has a
+  `spelled` value. Apart from tidying (empty cells, old operators), those are a `*` with the `Dances`
+  sort named, which the form leaves out as the default, a `^` with nothing but styles, and a dance's
+  tags that aren't in order.
 
 ### Phase 2: the engine
 

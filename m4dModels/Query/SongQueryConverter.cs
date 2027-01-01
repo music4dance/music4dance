@@ -122,12 +122,14 @@ public static class SongQueryConverter
         return query.Where.IsWithinLimits ? query : null;
     }
 
-    // A sort that v2 doesn't know is the default, as it is for v2
+    // A sort that v2 doesn't know is the default, as it is for v2, and so is the closest match
     private static QuerySort ReadSort(SongFilter filter, string marked)
     {
         var order = (filter.SortOrder ?? "").Replace("_asc", "", StringComparison.OrdinalIgnoreCase);
         var sort = order.Contains('@') ? null : QuerySort.Parse(order);
-        var id = sort?.Id ?? (filter.TextSearch ? SongSort.Closest : SongSort.Dances);
+        var id = sort is null or { Id: SongSort.Closest }
+            ? filter.TextSearch ? SongSort.Closest : SongSort.Dances
+            : sort.Id;
         return marked != null && QuerySort.TakesDance(id)
             ? new QuerySort(id, marked, sort?.Descending ?? false)
             : sort;
@@ -141,23 +143,25 @@ public static class SongQueryConverter
 
     private static IEnumerable<QueryCondition> ReadTags(TagQuery tags)
     {
-        IReadOnlyList<string> options = tags.ExcludeDanceTags ? [TagKind.SongOnly] : [];
-        var all = QualifiedTags(tags).ToList();
-        var excluded = all.Where(t => t[0] == '-').Select(t => t[1..]).ToList();
+        // Only a dance has styles, so v2 looks for those on the dances even with a ^
+        IReadOnlyList<string> Options(string tag) =>
+            tags.ExcludeDanceTags && !TagKind.IsIn(tag, TagKind.Style) ? [TagKind.SongOnly] : [];
+
+        List<string> Signed(char sign) => [.. QualifiedTags(tags)
+            .Where(t => t[0] == sign).Select(t => TagKind.CanonicalTag(t[1..]) ?? throw new QueryFormatException("Unknown tag"))];
 
         // Every tag is wanted, and none of the excluded ones are
-        return all.Where(t => t[0] == '+')
-            .Select(t => new QueryCondition(ConditionKind.Tag, options, [t[1..]]))
-            .Concat(excluded.Count == 0 ? []
-                : [new QueryCondition(ConditionKind.Tag, options, excluded) { Negated = true }]);
+        return Signed('+').Select(t => new QueryCondition(ConditionKind.Tag, Options(t), [t]))
+            .Concat(Signed('-').GroupBy(t => Options(t).Count).OrderByDescending(g => g.Key)
+                .Select(g => new QueryCondition(ConditionKind.Tag, Options(g.First()), [.. g]) { Negated = true }));
     }
 
-    private static IEnumerable<string> QualifiedTags(TagQuery tags) =>
-        tags.IsEmpty ? [] :
-        [
-            .. tags.TagList.ExtractAdd().Tags.Select(t => "+" + t),
-            .. tags.TagList.ExtractRemove().Tags.Select(t => "-" + t)
-        ];
+    // With a sign on any of the tags, the ones without are ignored
+    private static List<string> QualifiedTags(TagQuery tags)
+    {
+        var signed = tags.WrittenTags.Where(t => t[0] is '+' or '-').ToList();
+        return signed.Count > 0 ? signed : [.. tags.WrittenTags.Select(t => "+" + t)];
+    }
 
     private static IEnumerable<QueryCondition> ReadServices(string services, bool negated) =>
         string.IsNullOrWhiteSpace(services) ? []
@@ -251,16 +255,15 @@ public static class SongQueryConverter
         var filter = SongFilter.Create(false);
         filter.Version = 2;
         filter.Action = query.Action;
-        filter.SortOrder = query.Sort == null ? null : (query.Sort with { DanceId = null }).ToString();
+        filter.SortOrder = WriteSort(query);
         filter.Level = query.Level == 0 ? null : query.Level;
         filter.Page = query.Page <= 1 ? null : query.Page;
         filter.Purchase = WriteServices(Of(ConditionKind.Service), Of(ConditionKind.Service, true));
 
         var tempo = tempos.Count == 0 ? null : RangeKind.Range(tempos[0]);
         var length = lengths.Count == 0 ? null : RangeKind.Range(lengths[0]);
-        if (tempo?.Min == 0 || length?.Min == 0)
+        if (HasZero(tempo) || HasZero(length))
         {
-            // The client's v2 takes a 0 for no minimum
             return null;
         }
 
@@ -274,6 +277,17 @@ public static class SongQueryConverter
                 ? filter
                 : null;
     }
+
+    // A mark makes the default sort that dance's, and the search form leaves out the default
+    private static string WriteSort(SongQuery query)
+    {
+        var byDefault = query.Sort is { Id: SongSort.Dances, DanceId: not null, Descending: false } &&
+            (query with { Sort = null }).EffectiveSort.Id == SongSort.Dances;
+        return query.Sort == null || byDefault ? null : (query.Sort with { DanceId = null }).ToString();
+    }
+
+    // The client's v2 takes a 0 for no limit
+    private static bool HasZero(QueryRange range) => range != null && (range.Min == 0 || range.Max == 0);
 
     private static bool WriteDances(SongFilter filter, SongQuery query, List<QueryCondition> rows, QueryRange tempo)
     {
@@ -291,7 +305,7 @@ public static class SongQueryConverter
         {
             // v2's range has to be for every result, and it's the marked dance's if there's more
             // than one. A mark also changes what a dance or tempo sort goes by
-            if (timed.Count > 1 || tempo != null || timed[0].Tempo.Min == 0 || timed[0].Dance is DanceGroup || !(single || exclusive) ||
+            if (timed.Count > 1 || tempo != null || HasZero(timed[0].Tempo) || timed[0].Dance is DanceGroup || !(single || exclusive) ||
                 (exclusive && (marked ?? timed[0].DanceId) != timed[0].DanceId) ||
                 (exclusive && marked == null && QuerySort.TakesDance(query.EffectiveSort.Id)))
             {
@@ -313,7 +327,7 @@ public static class SongQueryConverter
         {
             Id = d.DanceId,
             Threshold = d.Threshold,
-            TagQuery = new TagQuery(string.Join("|", d.Tags))
+            TagQuery = new TagQuery(null)
         }).ToList();
         if (marked != null)
         {
@@ -328,8 +342,10 @@ public static class SongQueryConverter
             (item ?? group).PrimaryTargetId = item == null ? marked : null;
         }
 
+        // With the tags in their own order, which an item would sort another way than the client does.
         // Not valid when a tag has a comma in it
-        var danceQuery = new DanceQuery(string.Join(",", items));
+        var danceQuery = new DanceQuery(string.Join(",",
+            items.Zip(dances, (item, dance) => string.Join("|", dance.Tags.Prepend(item.ToString())))));
         if (!danceQuery.IsValid)
         {
             return false;
@@ -356,7 +372,7 @@ public static class SongQueryConverter
         var fields = rows.Select(r => s_fields
             .Where(f => r.Options.Contains(f.Option)).Select(f => f.Field).DefaultIfEmpty(KeywordQuery.Everywhere).ToList()).ToList();
         if (rows.Any(r => !r.Options.Contains(WordsKind.AllWords)) || fields.Any(f => f.Count > 1) ||
-            fields.Select(f => f[0]).Distinct().Count() < rows.Count)
+            fields.Count(f => f[0] == KeywordQuery.Everywhere) > 1)
         {
             return false;
         }
@@ -368,15 +384,17 @@ public static class SongQueryConverter
 
     private static bool WriteTags(SongFilter filter, List<QueryCondition> include, List<QueryCondition> exclude)
     {
-        var rows = include.Concat(exclude).ToList();
-        if (include.Any(r => r.Values.Count > 1) || rows.Select(r => r.Options.Count).Distinct().Count() > 1)
+        var tags = include.Concat(exclude).SelectMany(r => r.Values.Select(v =>
+            (Text: (r.Negated ? "-" : "+") + v, SongOnly: r.Options.Count > 0))).ToList();
+        var songOnly = tags.Any(t => t.SongOnly);
+        // One ^ is for every tag but the styles, which it makes no difference to
+        if (include.Any(r => r.Values.Count > 1) ||
+            tags.Any(t => t.SongOnly != songOnly && !TagKind.IsIn(t.Text, TagKind.Style)))
         {
             return false;
         }
 
-        var tags = rows.SelectMany(r => r.Values.Select(v => (r.Negated ? "-" : "+") + v));
-        filter.Tags = rows.Count == 0 ? null
-            : (rows[0].Options.Count > 0 ? "^" : "") + string.Join("|", tags);
+        filter.Tags = tags.Count == 0 ? null : (songOnly ? "^" : "") + string.Join("|", tags.Select(t => t.Text));
         return true;
     }
 

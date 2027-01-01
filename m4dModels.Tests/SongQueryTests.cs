@@ -130,8 +130,14 @@ public class SongQueryTests
         foreach (var c in Cases("fromV2"))
         {
             var v2 = (string)c["v2"]!;
-            Assert.AreEqual((string)c["v3"],
-                SongQueryConverter.FromFilter(SongFilter.Create(false, v2))?.ToString(), v2);
+            var query = SongQueryConverter.FromFilter(SongFilter.Create(false, v2));
+            Assert.AreEqual((string)c["v3"], query?.ToString(), v2);
+            if (query != null)
+            {
+                // And it keeps its spelling, unless the case says otherwise
+                var spelled = (string)c["spelled"] ?? v2;
+                Assert.AreEqual(spelled.StartsWith("v3") ? spelled : V2(spelled), SongQueryConverter.Spelling(query), v2);
+            }
         }
     }
 

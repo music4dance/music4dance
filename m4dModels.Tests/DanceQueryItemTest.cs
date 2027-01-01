@@ -46,7 +46,10 @@ public class DanceQueryItemTest
     {
         const string value = "SWG+99999999999";
         Assert.IsTrue(DanceQueryItem.IsValidValue(value));
-        Assert.AreEqual(999999, DanceQueryItem.FromValue(value).Threshold);
+        var item = DanceQueryItem.FromValue(value);
+        Assert.AreEqual(int.MaxValue, item.Threshold);
+        Assert.IsTrue(item.TagQuery.IsEmpty);
+        Assert.AreEqual(-9999999, DanceQueryItem.FromValue("SWG-9999999").Threshold);
     }
 
     [TestMethod]

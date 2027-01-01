@@ -29,6 +29,12 @@ interface QueryCase {
   description: string;
 }
 
+interface V2Case {
+  v2: string;
+  v3: string | null;
+  spelled?: string;
+}
+
 interface TreeCase {
   all?: TreeCase[];
   any?: TreeCase[];
@@ -211,9 +217,13 @@ describe("SongQuery", () => {
     expect(tree.pushNegation().toString()).toEqual(c.pushed ?? c.simple);
   });
 
-  test.each(cases.fromV2)("reads the v2 filter $v2", (c) => {
+  const fromV2: V2Case[] = cases.fromV2;
+  test.each(fromV2)("reads the v2 filter $v2", (c) => {
     const query = SongQueryConverter.fromFilter(SongFilter.buildFilter(c.v2));
     expect(query?.toString() ?? null).toEqual(c.v3);
+    // And it keeps its spelling, unless the case says otherwise
+    const spelled = query && SongQueryConverter.spelling(query);
+    expect(spelled).toEqual(query && (c.spelled ?? v2(c.v2)));
   });
 
   test.each(cases.refused)("refuses %s", (text) => {

@@ -5,8 +5,10 @@ import { TagQuery } from "./TagQuery";
 
 const primaryMarker = "*";
 
-// At most six digits, as on the server, where a number in a URL could be too big to read
-const regex = /^([a-zA-Z0-9]+)(\*)?([a-zA-Z0-9]+)?([+-]?)(\d{0,6})\|?(.*)?$/;
+const regex = /^([a-zA-Z0-9]+)(\*)?([a-zA-Z0-9]+)?([+-]?)(\d*)\|?(.*)?$/;
+
+// The most the server can read, which it takes any bigger number for
+const maxThreshold = 2147483647;
 
 @jsonObject
 export class DanceQueryItem {
@@ -32,7 +34,7 @@ export class DanceQueryItem {
       throw new Error(`Couldn't find dance ${match[1]}`);
     }
 
-    const weight = match[5] ? parseInt(match[5]) : 1;
+    const weight = match[5] ? Math.min(parseInt(match[5]), maxThreshold) : 1;
     const tags = match[6] ?? undefined;
 
     return new DanceQueryItem({

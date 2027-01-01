@@ -41,4 +41,8 @@ export function canonicalTag(tag: string): string | undefined {
   return match?.[1] && category ? Tag.fromParts(match[1], category).key : undefined;
 }
 
+/** Whether a canonical tag is in the category */
+export const isInCategory = (tag: string, category: TagCategory): boolean =>
+  tag.endsWith(`:${category}`);
+
 export const tagLabel = (tag: string): string => Tag.fromString(tag).value;

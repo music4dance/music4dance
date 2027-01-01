@@ -1,12 +1,13 @@
 import { safeDanceDatabase } from "@/helpers/DanceEnvironmentManager";
 import type { NamedObject } from "../DanceDatabase/NamedObject";
 import { DanceQueryItem } from "../DanceQueryItem";
+import { TagCategory } from "../Tag";
 import type { ConditionKind } from "./ConditionKind";
 import type { QueryCondition } from "./QueryNode";
 import { QueryRange } from "./QueryRange";
 import { orList } from "./QueryText";
 import { describeTempo } from "./RangeKinds";
-import { canonicalTag, tagLabel } from "./TagKind";
+import { canonicalTag, isInCategory, tagLabel } from "./TagKind";
 
 /**
  * One dance or dance group in a dance condition: a DanceQueryItem (the dance and its votes), the
@@ -96,7 +97,10 @@ function describeLimits(dance: DanceValue): string[] {
   ];
 }
 
+// The index has no musical genres for a dance, so that isn't something to search for
 function canonicalDanceTag(tag: string): string | undefined {
   const canonical = /^[+-]/.test(tag) ? canonicalTag(tag.substring(1)) : undefined;
-  return canonical && `${tag[0]}${canonical}`;
+  return canonical && !isInCategory(canonical, TagCategory.Music)
+    ? `${tag[0]}${canonical}`
+    : undefined;
 }

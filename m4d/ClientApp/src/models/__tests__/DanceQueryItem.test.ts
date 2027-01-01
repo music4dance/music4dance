@@ -45,6 +45,14 @@ describe("DanceQueryItem", () => {
     expect(DanceQueryItem.isValidValue(value)).toBe(expected);
   });
 
+  // As the server reads it, where the number has to fit in an int
+  it("caps a huge threshold", () => {
+    const item = DanceQueryItem.fromValue("BOL+99999999999");
+    expect(item.threshold).toEqual(2147483647);
+    expect(item.tags).toBeUndefined();
+    expect(DanceQueryItem.fromValue("BOL-9999999").threshold).toEqual(-9999999);
+  });
+
   it("parses a negative threshold", () => {
     const item = DanceQueryItem.fromValue("RMB-3|Fun:Other");
     expect(item.id).toEqual("RMB");

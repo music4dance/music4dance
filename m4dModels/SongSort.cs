@@ -29,11 +29,16 @@ public class SongSort
     private static readonly string[] s_intrinsic =
         [Song.EnergyField, SongIndex.MoodField, SongIndex.BeatField];
 
+    /// <summary>
+    /// No sort, or one the site doesn't know, is the default: the closest match when there's text to
+    /// match (<paramref name="hasQuery"/>), or else dance rating. <see cref="Closest"/> is the same
+    /// thing, since the search service only has a score to go by when there's text.
+    /// </summary>
     public SongSort(string sort, bool hasQuery = false)
     {
+        HasQuery = hasQuery;
         if (string.IsNullOrWhiteSpace(sort))
         {
-            HasQuery = hasQuery;
             return;
         }
 

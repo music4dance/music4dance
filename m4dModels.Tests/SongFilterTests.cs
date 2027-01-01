@@ -192,8 +192,9 @@ public class SongFilterTests
         Trace.WriteLine(f1.Description);
         Trace.WriteLine(f2.Description);
 
+        // The site no longer sorts by album, so with text it's the closest match first
         Assert.AreEqual(
-            @"All Swing songs containing the text ""Goodman"", available on ITunes, including tag Pop, having tempo between 50 and 150 beats per minute, having length between 30 and 90 seconds. Sorted by Dance Rating from most popular to least popular.",
+            @"All Swing songs containing the text ""Goodman"", available on ITunes, including tag Pop, having tempo between 50 and 150 beats per minute, having length between 30 and 90 seconds.",
             f1.Description);
         Assert.AreEqual(
             @"All Swing songs available on ITunes, having length between 30 and 90 seconds. Sorted by Dance Rating from most popular to least popular.",

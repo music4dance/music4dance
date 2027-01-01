@@ -47,10 +47,11 @@ public sealed record DanceValue(string DanceId, int Threshold = 1, QueryRange Te
         return item + (Tempo == null ? "" : $"@{Tempo}") + string.Concat(Tags.Select(t => "|" + t));
     }
 
+    // The index has no musical genres for a dance, so that isn't something to search for
     private static string CanonicalTag(string tag)
     {
         var canonical = tag.Length > 0 && tag[0] is '+' or '-' ? TagKind.CanonicalTag(tag[1..]) : null;
-        return canonical == null ? null : tag[0] + canonical;
+        return canonical == null || TagKind.IsIn(canonical, TagKind.Music) ? null : tag[0] + canonical;
     }
 }
 

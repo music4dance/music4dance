@@ -39,7 +39,7 @@
     },
     {
       "v3": "v3-Advanced-Dances@SLS-.-.-.-all(dance:SLS@100..,dance:LTN|-Modern:Style)",
-      "v2": "v2-Advanced-AND,SLS*,LTN|\\-Modern:Style-Dances----100",
+      "v2": "v2-Advanced-AND,SLS*,LTN|\\-Modern:Style-----100",
       "description": "Songs danced as Salsa at 100 BPM or faster, danced as Latin (not tagged Modern). Sorted by Dance Rating for Salsa from most popular to least popular."
     },
     {
@@ -110,9 +110,41 @@
       "description": "Songs danced as Salsa, tagged Pop. Sorted by Dance Rating for Salsa from most popular to least popular."
     },
     {
+      "v3": "v3-Advanced-Dances@SLS-.-.-.-all(dance:SLS;CHA)",
+      "v2": "v2-Advanced-SLS*,CHA",
+      "note": "the default sort of a search with a mark",
+      "description": "Songs danced as Salsa or Cha Cha. Sorted by Dance Rating for Salsa from most popular to least popular."
+    },
+    {
+      "v3": "v3-Advanced-Dances@SLS_desc-.-.-.-all(dance:SLS;CHA)",
+      "v2": "v2-Advanced-SLS*,CHA-Dances_desc",
+      "description": "Songs danced as Salsa or Cha Cha. Sorted by Dance Rating for Salsa from least popular to most popular."
+    },
+    {
+      "v3": "v3-Advanced-Dances@SLS-.-.-.-all(dance:SLS;CHA,words:moon)",
+      "v2": "v2-Advanced-SLS*,CHA-Dances-moon",
+      "note": "where the default is the closest match",
+      "description": "Songs danced as Salsa or Cha Cha, matching \"moon\". Sorted by Dance Rating for Salsa from most popular to least popular."
+    },
+    {
       "v3": "v3-Advanced-Closest-.-.-.-all(words.all.title:moon river,words.all.artist:Andy Williams \\(live\\))",
       "v2": "v2-Advanced--Closest-`Title:(moon river) Artist:(Andy Williams \\(live\\))",
       "description": "Songs with \"moon river\" in the title, with \"Andy Williams (live)\" in the artist. Sorted by Closest Match."
+    },
+    {
+      "v3": "v3-Advanced-Closest-.-.-.-all(tag:Pop:Music)",
+      "v2": "v2-Advanced--Closest---------+Pop:Music",
+      "note": "with no words, there's nothing to be closest to",
+      "description": "Songs tagged Pop. Sorted by Dance Rating from most popular to least popular."
+    },
+    {
+      "v3": "v3-Advanced-.-.-.-.-all(words.all.artist:Ricky,words.all.artist:Martin,words.all:live)",
+      "v2": "v2-Advanced---`Artist:(Ricky) Artist:(Martin) live",
+      "description": "Songs with \"Ricky\" in the artist, with \"Martin\" in the artist, with \"live\" in the title, artist or album. Sorted by Closest Match."
+    },
+    {
+      "v3": "v3-Advanced-.-.-.-.-all(words.all:moon,words.all:river)",
+      "description": "Songs with \"moon\" in the title, artist or album, with \"river\" in the title, artist or album. Sorted by Closest Match."
     },
     {
       "v3": "v3-Advanced-.-.-.-.-all(words.all:moon river)",
@@ -156,6 +188,23 @@
       "description": "Songs tagged Slow on the song itself, tagged Live. Sorted by Dance Rating from most popular to least popular."
     },
     {
+      "v3": "v3-Advanced-.-.-.-.-all(tag.song:Slow:Tempo,tag:Traditional:Style,!tag.song:Live:Other,!tag:Modern:Style)",
+      "v2": "v2-Advanced-----------^+Slow:Tempo|+Traditional:Style|\\-Live:Other|\\-Modern:Style",
+      "note": "v2's ^ doesn't apply to styles, which only a dance has",
+      "description": "Songs tagged Slow on the song itself, tagged Traditional, not tagged Live on the song itself, not tagged Modern. Sorted by Dance Rating from most popular to least popular."
+    },
+    {
+      "v3": "v3-Advanced-.-.-.-.-all(tag.song:Traditional:Style)",
+      "note": "so v2 can't look for one on the song itself",
+      "description": "Songs tagged Traditional on the song itself. Sorted by Dance Rating from most popular to least popular."
+    },
+    {
+      "v3": "v3-Advanced-.-.-.-.-all(dance:SLS|+a:Other|-B:Other)",
+      "v2": "v2-Advanced-SLS|+a:Other|\\-B:Other",
+      "singleDance": "SLS",
+      "description": "Songs danced as Salsa (tagged a, not tagged B). Sorted by Dance Rating from most popular to least popular."
+    },
+    {
       "v3": "v3-Advanced-Comments-.-.-.-all(length:150..240)",
       "v2": "v2-Advanced--Comments------150-240",
       "description": "Songs lasting 2:30 to 4:00, including only songs with comments. Sorted by Comments from newest to oldest."
@@ -182,6 +231,20 @@
       "v3": "v3-Advanced-.-.-.-.-all(tempo:0..)",
       "note": "songs whose tempo is known, which the client can't say in v2",
       "description": "Songs at 0 BPM or faster. Sorted by Dance Rating from most popular to least popular."
+    },
+    {
+      "v3": "v3-Advanced-.-.-.-.-all(tempo:..0)",
+      "note": "the client can't say this in v2, either",
+      "description": "Songs at 0 BPM or slower. Sorted by Dance Rating from most popular to least popular."
+    },
+    {
+      "v3": "v3-Advanced-.-.-.-.-all(length:..0)",
+      "description": "Songs lasting 0:00 or shorter. Sorted by Dance Rating from most popular to least popular."
+    },
+    {
+      "v3": "v3-Advanced-.-.-.-.-all(dance:SLS@..0)",
+      "singleDance": "SLS",
+      "description": "Songs danced as Salsa at 0 BPM or slower. Sorted by Dance Rating from most popular to least popular."
     },
     {
       "v3": "v3-Advanced-.-.-h-.-all(user:me|d:SLS\\,CHA,!user:me|x:RMB,user:jane|t:Flop:Other:^,user:batch-s|a,user:jane|l)",
@@ -257,7 +320,8 @@
     },
     { "from": "all(tag:\\P\\o\\p:music)", "to": "all(tag:Pop:Music)" },
     { "from": "all(tempo:100.0..)", "to": "all(tempo:100..)" },
-    { "from": "all(tempo:0..100)", "to": "all(tempo:..100)" }
+    { "from": "all(tempo:0..100)", "to": "all(tempo:..100)" },
+    { "from": "all(dance:SLS+99999999999)", "to": "all(dance:SLS+2147483647)" }
   ],
   "simplify": [
     { "from": "all()", "simple": "all()" },
@@ -289,22 +353,48 @@
     }
   ],
   "fromV2": [
-    { "v2": "Index", "v3": "v3-Index-.-.-.-.-all()" },
+    { "v2": "Index", "v3": "v3-Index-.-.-.-.-all()", "spelled": "v2-Index" },
     {
       "v2": "Index-SLS,CHA-Title_asc-moon--\\-me|h-120-100-2-Pop:Music|Rock:Music-1",
-      "v3": "v3-Index-Title-1-h-2-all(dance:SLS;CHA,words:moon,tag:Pop:Music,tag:Rock:Music,tempo:100..120)"
+      "v3": "v3-Index-Title-1-h-2-all(dance:SLS;CHA,words:moon,tag:Pop:Music,tag:Rock:Music,tempo:100..120)",
+      "spelled": "v2-Index-SLS,CHA-Title-moon--\\-me|h-100-120---2-+Pop:Music|+Rock:Music-1"
     },
-    { "v2": "v2-azure+advanced-ALL", "v3": "v3-Advanced-.-.-.-.-all()" },
-    { "v2": "v2-Advanced-ADX,SLS,CHA", "v3": "v3-Advanced-.-.-.-.-all(dance:SLS,dance:CHA)" },
-    { "v2": "v2-Advanced-OOX,SLS,CHA", "v3": "v3-Advanced-.-.-.-.-all(dance:SLS;CHA)" },
-    { "v2": "v2-Advanced-SLS----+me|d", "v3": "v3-Advanced-.-.-.-.-all(dance:SLS,user:me|d:SLS)" },
-    { "v2": "v2-Advanced-----\\-me|x", "v3": "v3-Advanced-.-.-.-.-all(!user:me|a)" },
-    { "v2": "v2-Advanced-----+jane|", "v3": "v3-Advanced-.-.-.-.-all(user:jane|a,!user:jane|h)" },
-    { "v2": "v2-Advanced-----\\-jane|", "v3": "v3-Advanced-.-.-.-.-all(!user:jane|a)" },
-    { "v2": "v2-Advanced-----null", "v3": "v3-Advanced-.-.-.-.-all()" },
+    { "v2": "v2-azure+advanced-ALL", "v3": "v3-Advanced-.-.-.-.-all()", "spelled": "v2-Advanced" },
+    {
+      "v2": "v2-Advanced-ADX,SLS,CHA",
+      "v3": "v3-Advanced-.-.-.-.-all(dance:SLS,dance:CHA)",
+      "spelled": "v2-Advanced-AND,SLS,CHA"
+    },
+    {
+      "v2": "v2-Advanced-OOX,SLS,CHA",
+      "v3": "v3-Advanced-.-.-.-.-all(dance:SLS;CHA)",
+      "spelled": "v2-Advanced-SLS,CHA"
+    },
+    {
+      "v2": "v2-Advanced-SLS----+me|d",
+      "v3": "v3-Advanced-.-.-.-.-all(dance:SLS,user:me|d:SLS)",
+      "spelled": "v2-Advanced-SLS----+me|d:SLS"
+    },
+    {
+      "v2": "v2-Advanced-----\\-me|x",
+      "v3": "v3-Advanced-.-.-.-.-all(!user:me|a)",
+      "spelled": "v2-Advanced-----\\-me|a"
+    },
+    {
+      "v2": "v2-Advanced-----+jane|",
+      "v3": "v3-Advanced-.-.-.-.-all(user:jane|a,!user:jane|h)",
+      "spelled": "v2-Advanced-----\\-jane|h;+jane|a"
+    },
+    {
+      "v2": "v2-Advanced-----\\-jane|",
+      "v3": "v3-Advanced-.-.-.-.-all(!user:jane|a)",
+      "spelled": "v2-Advanced-----\\-jane|a"
+    },
+    { "v2": "v2-Advanced-----null", "v3": "v3-Advanced-.-.-.-.-all()", "spelled": "v2-Advanced" },
     {
       "v2": "v2-Advanced-----+me|t",
       "v3": "v3-Advanced-.-.-.-.-all()",
+      "spelled": "v2-Advanced",
       "note": "v2 ignores a tag clause without a tag"
     },
     { "v2": "v2-Advanced-----+me|h", "v3": "v3-Advanced-.-.-.-.-all(user:me|h)" },
@@ -312,12 +402,36 @@
     {
       "v2": "v2-Advanced-SLS*,CHA----+me|l-100-110",
       "v3": "v3-Advanced-Dances@SLS-.-.-.-all(dance:SLS@100..110;CHA,user:me|l)",
+      "spelled": "v3-Advanced-Dances@SLS-.-.-.-all(dance:SLS@100..110;CHA,user:me|l)",
       "note": "the one conversion that isn't the same search: v2's range applies to the songs for Cha Cha, too"
     },
-    { "v2": "v2-Advanced-SLS*,CHA-Title", "v3": "v3-Advanced-Title-.-.-.-all(dance:SLS;CHA)" },
+    {
+      "v2": "v2-Advanced-SLS*,CHA-Title",
+      "v3": "v3-Advanced-Title-.-.-.-all(dance:SLS;CHA)",
+      "spelled": "v2-Advanced-SLS,CHA-Title"
+    },
+    { "v2": "v2-Advanced-SLS*,CHA", "v3": "v3-Advanced-Dances@SLS-.-.-.-all(dance:SLS;CHA)" },
+    {
+      "v2": "v2-Advanced-SLS*,CHA-Dances",
+      "v3": "v3-Advanced-Dances@SLS-.-.-.-all(dance:SLS;CHA)",
+      "spelled": "v2-Advanced-SLS*,CHA",
+      "note": "the default sort by name"
+    },
+    {
+      "v2": "v2-Advanced-SLS*,CHA-Closest-moon",
+      "v3": "v3-Advanced-Closest-.-.-.-all(dance:SLS;CHA,words:moon)",
+      "spelled": "v2-Advanced-SLS,CHA-Closest-moon"
+    },
+    {
+      "v2": "v2-Advanced-SLS*,CHA-Closest",
+      "v3": "v3-Advanced-Dances@SLS-.-.-.-all(dance:SLS;CHA)",
+      "spelled": "v2-Advanced-SLS*,CHA",
+      "note": "no words, so it's the default, and the mark counts"
+    },
     {
       "v2": "v2-Advanced-LTN*SLS,CHA--moon",
-      "v3": "v3-Advanced-.-.-.-.-all(dance:LTN;CHA,words:moon)"
+      "v3": "v3-Advanced-.-.-.-.-all(dance:LTN;CHA,words:moon)",
+      "spelled": "v2-Advanced-LTN,CHA--moon"
     },
     {
       "v2": "v2-Advanced-LTN*SLS-----100",
@@ -327,7 +441,13 @@
     {
       "v2": "v2-Advanced--Popularity",
       "v3": "v3-Advanced-.-.-.-.-all()",
+      "spelled": "v2-Advanced",
       "note": "v2 uses the default for a sort it doesn't know"
+    },
+    {
+      "v2": "v2-Advanced--Popularity-moon",
+      "v3": "v3-Advanced-.-.-.-.-all(words:moon)",
+      "spelled": "v2-Advanced---moon"
     },
     {
       "v2": "v2-Advanced---`Artist:(Ricky) Artist:(Martin) live",
@@ -336,20 +456,57 @@
     {
       "v2": "v2-Advanced------------12",
       "v3": "v3-Advanced-.-4-.-.-all()",
+      "spelled": "v2-Advanced------------4",
       "note": "v2 ignores a bit it doesn't know"
     },
     {
       "v2": "v2-Advanced-----------|\\-Jazz:Music",
-      "v3": "v3-Advanced-.-.-.-.-all(!tag:Jazz:Music)"
+      "v3": "v3-Advanced-.-.-.-.-all(!tag:Jazz:Music)",
+      "spelled": "v2-Advanced-----------\\-Jazz:Music"
     },
     {
       "v2": "v2-Advanced-----------Pop:Music|\\-Jazz:Music|+Rock:Music",
       "v3": "v3-Advanced-.-.-.-.-all(tag:Rock:Music,!tag:Jazz:Music)",
+      "spelled": "v2-Advanced-----------+Rock:Music|\\-Jazz:Music",
       "note": "v2 ignores a tag without a sign next to one with"
     },
     {
+      "v2": "v2-Advanced-----------+Rock:Music|+Pop:Music",
+      "v3": "v3-Advanced-.-.-.-.-all(tag:Rock:Music,tag:Pop:Music)",
+      "note": "in the order they're written"
+    },
+    {
+      "v2": "v2-Advanced-----------^\\-Modern:Style|+Traditional:Style|\\-Live:Other|+Slow:Tempo",
+      "v3": "v3-Advanced-.-.-.-.-all(tag:Traditional:Style,tag.song:Slow:Tempo,!tag.song:Live:Other,!tag:Modern:Style)",
+      "spelled": "v2-Advanced-----------^+Traditional:Style|+Slow:Tempo|\\-Live:Other|\\-Modern:Style",
+      "note": "v2 looks for a style on the dances, ^ or not"
+    },
+    {
+      "v2": "v2-Advanced-----------^+Traditional:Style",
+      "v3": "v3-Advanced-.-.-.-.-all(tag:Traditional:Style)",
+      "spelled": "v2-Advanced-----------+Traditional:Style"
+    },
+    {
+      "v2": "v2-Advanced-SLS|\\-b:Other|+a:Other",
+      "v3": "v3-Advanced-.-.-.-.-all(dance:SLS|+a:Other|-b:Other)",
+      "spelled": "v2-Advanced-SLS|+a:Other|\\-b:Other"
+    },
+    { "v2": "v2-Advanced-SLS|+Pop:Music", "v3": null, "note": "a dance has no genres" },
+    {
+      "v2": "v2-Advanced-SLS+99999999999",
+      "v3": "v3-Advanced-.-.-.-.-all(dance:SLS+2147483647)",
+      "spelled": "v2-Advanced-SLS+2147483647"
+    },
+    {
+      "v2": "v2-Advanced------1e2-abc-99.5-60.0",
+      "v3": "v3-Advanced-.-.-.-.-all()",
+      "note": "v2 ignores what it can't read as a number, and a length is a whole one"
+    },
+    {
       "v2": "v2-Advanced-SLS-----0-109-0-90",
-      "v3": "v3-Advanced-.-.-.-.-all(dance:SLS@..109,length:..90)"
+      "v3": "v3-Advanced-.-.-.-.-all(dance:SLS@..109,length:..90)",
+      "spelled": "v2-Advanced-SLS------109--90",
+      "note": "a minimum of 0 is none"
     },
     { "v2": "v2-Advanced-----------Salsa:Dance", "v3": null },
     { "v2": "v2-Advanced----E", "v3": null },
@@ -384,9 +541,9 @@
     "v3-Advanced-.-.-.-.-all(dance:SLS@)",
     "v3-Advanced-.-.-.-.-all(dance:SLS@..)",
     "v3-Advanced-.-.-.-.-all(dance:SLS@120..100)",
-    "v3-Advanced-.-.-.-.-all(dance:SLS+99999999999)",
     "v3-Advanced-.-.-.-.-all(dance:SLS|Traditional:Style)",
     "v3-Advanced-.-.-.-.-all(dance:SLS|+Traditional)",
+    "v3-Advanced-.-.-.-.-all(dance:SLS|+Pop:Music)",
     "v3-Advanced-.-.-.-.-all(dance:SLS|)",
     "v3-Advanced-.-.-.-.-all(dance.all:SLS)",
     "v3-Advanced-.-.-.-.-all(dance:1' OR '1'='1)",

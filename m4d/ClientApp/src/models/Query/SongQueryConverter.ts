@@ -5,6 +5,7 @@ import { DanceQueryItem } from "../DanceQueryItem";
 import { KeywordQuery } from "../KeywordQuery";
 import { SongFilter } from "../SongFilter";
 import { SortOrder } from "../SongSort";
+import { TagCategory } from "../Tag";
 import type { TagQuery } from "../TagQuery";
 import { UserFilter } from "../UserFilter";
 import { UserQuery } from "../UserQuery";
@@ -14,7 +15,7 @@ import { QueryCondition, QueryFormatError, QueryGroup, type QueryNode } from "./
 import { QueryRange } from "./QueryRange";
 import { QuerySort } from "./QuerySort";
 import { allBonusContent, canonicalAction, SongQuery } from "./SongQuery";
-import { songOnly } from "./TagKind";
+import { canonicalTag, isInCategory, songOnly } from "./TagKind";
 import { userClause } from "./UserKind";
 import { allWords } from "./WordsKind";
 
@@ -145,11 +146,12 @@ function readAction(filter: SongFilter): string {
   );
 }
 
-// A sort that v2 doesn't know is the default, as it is for v2
+// A sort that v2 doesn't know is the default, as it is for v2, and so is the closest match
 function readSort(filter: SongFilter, marked?: string): QuerySort | undefined {
   const order = (filter.sortOrder ?? "").replace(/_asc/gi, "");
   const sort = order.includes("@") ? undefined : QuerySort.parse(order);
-  const id = sort?.id ?? (filter.TextSearch ? SortOrder.Match : SortOrder.Dances);
+  const byDefault = filter.TextSearch ? SortOrder.Match : SortOrder.Dances;
+  const id = sort && sort.id !== SortOrder.Match ? sort.id : byDefault;
   return marked && QuerySort.takesDance(id) ? new QuerySort(id, marked, sort?.descending) : sort;
 }
 
@@ -162,22 +164,38 @@ function readWords(keywords: KeywordQuery): QueryCondition[] {
 }
 
 function readTags(query: TagQuery): QueryCondition[] {
-  const options = query.excludeDanceTags ? [songOnly] : [];
-  const tags = qualifiedTags(query);
+  // Only a dance has styles, so v2 looks for those on the dances even with a ^
+  const options = (tag: string) =>
+    query.excludeDanceTags && !isInCategory(tag, TagCategory.Style) ? [songOnly] : [];
   const signed = (sign: string) =>
-    tags.filter((t) => t.startsWith(sign)).map((t) => t.substring(1));
-  const excluded = signed("-");
+    qualifiedTags(query)
+      .filter((t) => t.startsWith(sign))
+      .map((t) => {
+        const tag = canonicalTag(t.substring(1));
+        if (!tag) {
+          throw new QueryFormatError("Unknown tag");
+        }
+        return tag;
+      });
+  const excluded = [true, false].map((limited) =>
+    signed("-").filter((t) => options(t).length > 0 === limited),
+  );
 
   // Every tag is wanted, and none of the excluded ones are
   return [
-    ...signed("+").map((t) => new QueryCondition(ConditionKinds.Tag, [t], options)),
-    ...(excluded.length ? [new QueryCondition(ConditionKinds.Tag, excluded, options, true)] : []),
+    ...signed("+").map((t) => new QueryCondition(ConditionKinds.Tag, [t], options(t))),
+    ...excluded
+      .filter((tags) => tags.length)
+      .map((tags) => new QueryCondition(ConditionKinds.Tag, tags, options(tags[0]!), true)),
   ];
 }
 
 // As the server reads a list: with a sign on any of the tags, the ones without are ignored
 function qualifiedTags(query?: TagQuery): string[] {
-  const tags = (query?.tagList.tags ?? []).filter((t) => t.value).map((t) => t.key);
+  const tags = (query?.tagList.summary ?? "")
+    .split("|")
+    .map((t) => t.trim())
+    .filter((t) => t);
   const signed = tags.filter((t) => /^[+-]/.test(t));
   return signed.length ? signed : tags.map((t) => `+${t}`);
 }
@@ -279,7 +297,7 @@ function write(query: SongQuery, rows: QueryCondition[]): SongFilter | undefined
   const filter = new SongFilter();
   filter.version = 2;
   filter.action = query.action;
-  filter.sortOrder = query.sort?.withoutDance.toString();
+  filter.sortOrder = writeSort(query);
   filter.level = query.level || undefined;
   filter.page = query.page > 1 ? query.page : undefined;
   filter.purchase = SongFilter.joinPurchase(
@@ -302,6 +320,17 @@ function write(query: SongQuery, rows: QueryCondition[]): SongFilter | undefined
     )
     ? filter
     : undefined;
+}
+
+// A mark makes the default sort that dance's, and the search form leaves out the default
+function writeSort(query: SongQuery): string | undefined {
+  const { sort } = query;
+  const byDefault =
+    sort?.id === SortOrder.Dances &&
+    sort.danceId &&
+    !sort.descending &&
+    new SongQuery({ ...query, sort: undefined }).effectiveSort.id === SortOrder.Dances;
+  return byDefault ? undefined : sort?.withoutDance.toString();
 }
 
 function writeDances(
@@ -392,7 +421,7 @@ function writeWords(filter: SongFilter, rows: QueryCondition[]): boolean {
   if (
     rows.some((r) => !r.options.includes(allWords)) ||
     named.some((n) => n.length > 1) ||
-    new Set(parts.map((p) => p.field)).size < parts.length
+    named.filter((n) => !n.length).length > 1
   ) {
     return false;
   }
@@ -402,15 +431,19 @@ function writeWords(filter: SongFilter, rows: QueryCondition[]): boolean {
 }
 
 function writeTags(filter: SongFilter, rows: QueryCondition[]): boolean {
+  const tags = rows.flatMap((r) =>
+    r.values.map((v) => ({ text: (r.negated ? "-" : "+") + v, songOnly: !!r.options.length })),
+  );
+  const limited = tags.some((t) => t.songOnly);
+  // One ^ is for every tag but the styles, which it makes no difference to
   if (
     rows.some((r) => !r.negated && r.values.length > 1) ||
-    new Set(rows.map((r) => r.options.length)).size > 1
+    tags.some((t) => t.songOnly !== limited && !isInCategory(t.text, TagCategory.Style))
   ) {
     return false;
   }
 
-  const tags = rows.flatMap((r) => r.values.map((v) => (r.negated ? "-" : "+") + v));
-  filter.tags = tags.length ? (rows[0]!.options.length ? "^" : "") + tags.join("|") : undefined;
+  filter.tags = tags.length ? (limited ? "^" : "") + tags.map((t) => t.text).join("|") : undefined;
   return true;
 }
 

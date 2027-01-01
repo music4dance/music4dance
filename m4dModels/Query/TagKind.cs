@@ -11,7 +11,10 @@ public sealed partial class TagKind : ConditionKind
     /// <summary>On the song itself, not on one of its dances</summary>
     public const string SongOnly = "song";
 
-    private static readonly string[] s_categories = ["Music", "Style", "Tempo", "Other"];
+    public const string Music = "Music";
+    public const string Style = "Style";
+
+    private static readonly string[] s_categories = [Music, Style, "Tempo", "Other"];
 
     public override string Name => "tag";
 
@@ -34,6 +37,9 @@ public sealed partial class TagKind : ConditionKind
             string.Equals(c, match.Groups[2].Value, StringComparison.OrdinalIgnoreCase));
         return match.Success && category != null ? $"{match.Groups[1].Value}:{category}" : null;
     }
+
+    /// <summary>Whether a canonical tag is in the category</summary>
+    public static bool IsIn(string tag, string category) => tag.EndsWith(":" + category, StringComparison.Ordinal);
 
     public static string Label(string tag) => tag[..tag.IndexOf(':')];
 
