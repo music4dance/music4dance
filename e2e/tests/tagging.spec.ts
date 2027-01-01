@@ -1,7 +1,7 @@
-import type { Locator, Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
 import { login } from "../fixtures/auth";
-import { findSeededSong } from "../fixtures/songs";
+import { findSeededSong, saveSongChanges } from "../fixtures/songs";
 import { expect, test } from "../fixtures/test";
 
 // Adds and removes tags on a seeded song via TagListEditor.vue, verifying they round-trip through
@@ -16,17 +16,6 @@ import { expect, test } from "../fixtures/test";
 // reused across local runs), so a fixed name would already be one of tester's own tags on the
 // next test or run - TagCategorySelector then (correctly) stops offering it to add.
 const uniqueTagName = () => `E2ETag${Date.now()}`;
-
-// saveChanges() is an async AJAX round-trip before `edit` flips back to false and the pencil
-// icon reappears - the Save Changes click has occasionally not registered as a real click (the
-// same button-swapped-out-from-under-the-click flake seen on the advanced-search form's Submit
-// button), so retry the click itself rather than just waiting longer for its effect.
-async function saveAndWaitForViewMode(saveChanges: Locator, editTags: Locator) {
-  await expect(async () => {
-    await saveChanges.click();
-    await expect(editTags).toBeVisible({ timeout: 3_000 });
-  }).toPass({ timeout: 20_000 });
-}
 
 async function openSongDetails(page: Page, songId: string) {
   await page.goto(`/song/details/${songId}`);
@@ -49,13 +38,13 @@ async function openSongDetails(page: Page, songId: string) {
 }
 
 async function addTag(page: Page, songId: string, tagName: string) {
-  const { songTags, editTags, saveChanges, tagButton } = await openSongDetails(page, songId);
+  const { songTags, editTags, tagButton } = await openSongDetails(page, songId);
 
   await editTags.click();
   await songTags.getByRole("button", { name: "Add Tags" }).click();
   await songTags.locator('input[type="search"]').fill(tagName);
   await songTags.getByText(`${tagName} (other)`, { exact: true }).click();
-  await saveAndWaitForViewMode(saveChanges, editTags);
+  await saveSongChanges(page);
 
   await expect(tagButton(tagName)).toBeVisible();
 }
@@ -95,6 +84,29 @@ test("offers a new tag in Advanced Search to a new session", async ({ page, brow
   }
 });
 
+// The tag menu's focus trap used to swallow a click outside the menu, so the first click on Save
+// Changes did nothing while the menu was open or still closing.
+test("saves with one click while the tag menu is open", async ({ page }) => {
+  await login(page, "tester");
+
+  const songId = await findSeededSong(page, "ATN");
+  const tagName = uniqueTagName();
+  const { songTags, editTags, tagButton } = await openSongDetails(page, songId);
+
+  await editTags.click();
+  const addTags = songTags.getByRole("button", { name: "Add Tags" });
+  await addTags.click();
+  const search = songTags.locator('input[type="search"]');
+  await search.fill(tagName);
+  await songTags.getByText(`${tagName} (other)`, { exact: true }).click();
+  await expect(search).toBeHidden();
+  await addTags.click();
+  await expect(search).toBeFocused();
+  await saveSongChanges(page);
+
+  await expect(tagButton(tagName)).toBeVisible();
+});
+
 // Removes the tag after a full page reload, which is the path that used to break: tester is a
 // private (Privacy == 0) account, and the server anonymized the viewer's own history entries to
 // their user id, so after a reload their own tag showed up under "Others' Tags" - not removable,
@@ -106,13 +118,13 @@ test("removes a previously-added tag from a seeded song", async ({ page }) => {
   const tagName = uniqueTagName();
   await addTag(page, songId, tagName);
 
-  const { songTags, editTags, saveChanges, tagButton } = await openSongDetails(page, songId);
+  const { songTags, editTags, tagButton } = await openSongDetails(page, songId);
   await editTags.click();
   await songTags
     .locator(".list-inline-item", { hasText: tagName })
     .getByRole("button", { name: "Remove tag" })
     .click();
-  await saveAndWaitForViewMode(saveChanges, editTags);
+  await saveSongChanges(page);
   await expect(tagButton(tagName)).toHaveCount(0);
 
   await page.reload();

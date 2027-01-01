@@ -6,7 +6,15 @@ import { useFocusTrap } from "@vueuse/integrations/useFocusTrap";
 
 const dropdown = ref<HTMLElement | null>(null);
 const searchInput = ref<HTMLElement | null>(null);
-const { activate, deactivate } = useFocusTrap(dropdown, { initialFocus: setInputFocus });
+// The trap lasts until the menu has finished closing, and by default it swallows every click outside
+// the menu until then, so a click on "Save Changes" right after adding a tag did nothing. Let an
+// outside click end the trap and go through. It mustn't send focus back to the toggle, which would
+// scroll the page away from what was clicked: only closing the menu any other way does that.
+const { activate, deactivate } = useFocusTrap(dropdown, {
+  initialFocus: setInputFocus,
+  clickOutsideDeactivates: true,
+  returnFocusOnDeactivate: false,
+});
 
 const model = defineModel<string[]>({ default: () => [] });
 const tagChars = /[^\p{L}\d()'&/ ]/gmu;
@@ -162,7 +170,7 @@ function onOptionClick(option: ListOption, addTag: (opt: string) => void): void 
         block
         class="tag-dropdown"
         @shown="activate()"
-        @hidden="deactivate()"
+        @hidden="deactivate({ returnFocus: true })"
       >
         <template #button-content> <IBiTagFill /> {{ chooseLabel }} </template>
         <div>
