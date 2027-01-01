@@ -12,12 +12,16 @@ using m4d.ViewModels;
 using m4dModels;
 using m4dModels.Tests;
 
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding.Validation;
+using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.FeatureManagement;
@@ -345,6 +349,113 @@ public class SongControllerTests
 
         Assert.AreEqual("RequiresPremium", result.ViewName);
         StringAssert.Contains(((PremiumRedirect)result.Model!).Reason, "more than one user activity");
+    }
+
+    // The form is hidden from someone without premium, but it can still be posted: from a page opened
+    // before their trial ended, say
+
+    [TestMethod]
+    [DataRow(null)]
+    [DataRow("beta")]
+    [DataRow("premium")]
+    [DataRow("trial")]
+    public async Task CreateSpotifyPost_NeedsPremium(string role)
+    {
+        var controller = await CreateController(artistIndexEnabled: true);
+        var spotify = SignInWithSpotify(controller, role);
+
+        var result = (ViewResult)await controller.CreateSpotify(
+            null!, new SpotifyCreateInfo { Title = "Test", Count = 25, Filter = "Index-CHA" });
+
+        if (role is "premium" or "trial")
+        {
+            Assert.AreEqual(1, spotify.Requests);
+            return;
+        }
+
+        Assert.AreEqual(0, spotify.Requests, "Nothing may be created on Spotify");
+        Assert.IsNull(result.ViewName, "The form's own page says what's missing");
+        var info = (SpotifyCreateInfo)result.Model;
+        Assert.IsTrue(info.CanSpotify, "Premium must be the only thing missing");
+        Assert.IsFalse(info.IsPremium);
+    }
+
+    [TestMethod]
+    public async Task CreateSpotifyPost_Failure_KeepsTheDetailsForAdmins()
+    {
+        var controller = await CreateController(artistIndexEnabled: true);
+        _ = SignInWithSpotify(controller, "premium");
+
+        var result = (ViewResult)await controller.CreateSpotify(
+            null!, new SpotifyCreateInfo { Title = "Test", Count = 25, Filter = "Index-CHA" });
+
+        Assert.AreEqual("Error", result.ViewName);
+        Assert.AreEqual(
+            "Unable to create a Spotify playlist at this time. Please report the issue.",
+            (string)controller.ViewBag.StatusMessage);
+        // Error.cshtml shows this to admins only
+        StringAssert.Contains(((Exception)controller.ViewBag.Exception).ToString(), FailingHandler.Detail);
+    }
+
+    // Signs the controller's user in with a Spotify token, and makes every call to Spotify fail
+    private static FailingHandler SignInWithSpotify(SongController controller, string role)
+    {
+        // AdmAuthentication caches tokens by user name for the whole process
+        var claims = new List<Claim> { new(ClaimTypes.Name, $"test-{Guid.NewGuid():N}") };
+        if (role != null)
+        {
+            claims.Add(new Claim(ClaimTypes.Role, role));
+        }
+
+        var user = new ClaimsPrincipal(new ClaimsIdentity(claims, "Test"));
+        var properties = new AuthenticationProperties();
+        properties.StoreTokens(
+        [
+            new AuthenticationToken { Name = "access_token", Value = "test-access" },
+            new AuthenticationToken { Name = "refresh_token", Value = "test-refresh" },
+            new AuthenticationToken { Name = "expires_at", Value = DateTime.Now.AddHours(1).ToString("O") }
+        ]);
+        var authentication = new Mock<IAuthenticationService>();
+        authentication
+            .Setup(m => m.AuthenticateAsync(It.IsAny<HttpContext>(), It.IsAny<string>()))
+            .ReturnsAsync(AuthenticateResult.Success(new AuthenticationTicket(user, properties, "Test")));
+
+        var context = controller.ControllerContext.HttpContext;
+        context.User = user;
+        context.RequestServices = new ServiceCollection()
+            .AddSingleton(authentication.Object)
+            .BuildServiceProvider();
+        controller.TempData = new Mock<ITempDataDictionary>().Object;
+        controller.ObjectValidator = new Mock<IObjectModelValidator>().Object;
+        SetFilter(controller, SongFilter.Create(false, "Index-CHA"));
+        var index = new Mock<SongIndex>();
+        index.Setup(m => m.DanceMusicService).Returns(controller.Database);
+        typeof(DanceMusicCoreService)
+            .GetField("_songSearch", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(controller.Database, index.Object);
+
+        var handler = new FailingHandler();
+        typeof(DanceMusicController)
+            .GetField("_musicServiceManager", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(controller, new StubTokenManager(new ConfigurationBuilder().Build())
+            {
+                Http = new HttpClient(handler)
+            });
+        return handler;
+    }
+
+    private sealed class FailingHandler : HttpMessageHandler
+    {
+        public const string Detail = "an internal detail";
+
+        public int Requests { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Requests += 1;
+            throw new InvalidOperationException(Detail);
+        }
     }
 
     // ContentController.OnActionExecutionAsync sets Filter from the request; it doesn't run in a

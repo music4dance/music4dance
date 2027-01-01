@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
 using System.Diagnostics;
+using System.Security.Claims;
 
 namespace m4d.Services;
 
@@ -43,11 +44,44 @@ public class SongSearch(SongFilter filter, string userName, bool isPremium, Song
     // The filter with real user names, set by Search. Filter's user may be anonymized for display
     private SongFilter Deanonymized { get; set; }
 
+    /// <summary>Who may use the premium parts of a search: see <see cref="AccessProblem"/>.</summary>
+    public static bool HasPremium(ClaimsPrincipal user) =>
+        user.IsInRole(DanceMusicCoreService.PremiumRole) ||
+        user.IsInRole(DanceMusicCoreService.TrialRole) ||
+        user.IsInRole(DanceMusicCoreService.SiteAdminRole);
+
+    /// <summary>
+    /// What stops this caller from running <paramref name="filter"/> (the sign-in or premium page to
+    /// send them to), or null. Anything that runs a visitor's filter has to ask this, so that no way
+    /// of searching gets around another: <see cref="Search"/> throws it, and the API turns it into a
+    /// 401 or 403. Ask before <c>WithIdentity</c>, which hides a <c>me</c> clause.
+    /// </summary>
+    public static RedirectException AccessProblem(
+        SongFilter filter, bool isAuthenticated, bool isPremium, IndexCapabilities read = null)
+    {
+        if (filter.Level != null && filter.Level != 0 && !isPremium)
+        {
+            return new RedirectException("RequiresPremium", PremiumRedirect.BonusContent());
+        }
+
+        // Sign-in: to resolve "me", and for any search that has to test songs in memory
+        // (crawlers never start one of those builds)
+        if (!isAuthenticated && (filter.UserFilter.HasIdentity || filter.NeedsPredicate(read)))
+        {
+            return new RedirectException("Login", filter);
+        }
+
+        return filter.UserFilter.ActivityCount > 1 && !isPremium
+            ? new RedirectException("RequiresPremium", PremiumRedirect.ExtraActivity())
+            : null;
+    }
+
     public async Task<SearchResults> Search()
     {
-        if (Filter.Level != null && Filter.Level != 0 && !IsPremium)
+        var problem = AccessProblem(Filter, IsAuthenticated, IsPremium, Read);
+        if (problem != null)
         {
-            throw new RedirectException("RequiresPremium", PremiumRedirect.BonusContent());
+            throw problem;
         }
 
         var userFilter = Filter.UserFilter;
@@ -57,18 +91,6 @@ public class SongSearch(SongFilter filter, string userName, bool isPremium, Song
             {
                 Trace.WriteLine($"SongSearch: ignored user clauses past the limits: " +
                     string.Join(";", userFilter.Ignored.Select(c => c.Query)));
-            }
-
-            // Sign-in: to resolve "me", and for any search that has to test songs in memory
-            // (crawlers never start one of those builds)
-            if (!IsAuthenticated && (userFilter.HasIdentity || Filter.NeedsPredicate(Read)))
-            {
-                throw new RedirectException("Login", Filter);
-            }
-
-            if (userFilter.ActivityCount > 1 && !IsPremium)
-            {
-                throw new RedirectException("RequiresPremium", PremiumRedirect.ExtraActivity());
             }
 
             var currentUser = UserName;

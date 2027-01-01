@@ -58,12 +58,7 @@ public class ContentController(
             appliesPredicate);
     }
 
-    protected bool IsPremium()
-    {
-        return User.IsInRole(DanceMusicCoreService.PremiumRole) ||
-            User.IsInRole(DanceMusicCoreService.TrialRole) ||
-            User.IsInRole(DanceMusicCoreService.SiteAdminRole);
-    }
+    protected bool IsPremium() => SongSearch.HasPremium(User);
 
     protected ActionResult HandleRedirect(RedirectException redirect)
     {

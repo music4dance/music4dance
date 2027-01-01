@@ -1546,6 +1546,13 @@ public class SongController : ContentController
         HelpPage = "spotify-playlist";
 
         ModelState.Clear();
+
+        // The page lists what's missing, and leaves the form out as it does on a GET
+        if (!info.IsAuthenticated || !info.IsPremium)
+        {
+            return View(info);
+        }
+
         if (!TryValidateModel(info))
         {
             return View(info);
@@ -1570,7 +1577,7 @@ public class SongController : ContentController
         try
         {
             Logger.LogInformation($"CreateSpotify: {LogCreateInfo(info)}");
-            var search = new SongSearch(filter, UserName, true, SongIndex, UserManager, TaskQueue, ServiceHealth,
+            var search = new SongSearch(filter, UserName, info.IsPremium, SongIndex, UserManager, TaskQueue, ServiceHealth,
                 filteredSearch: FilteredSearch, read: await ReadCapabilities());
 
             var service = MusicService.GetService(ServiceType.Spotify);
@@ -1619,10 +1626,9 @@ public class SongController : ContentController
         }
         catch (Exception e)
         {
-            var metaString = LogMetaData(metadata);
-            var message = $"Unable to create a Spotify playlist at this time.  Please report the issue. ({e.Message}) {metaString}";
-            Logger.LogError(e, message);
-            ViewBag.StatusMessage = message;
+            // The details are for the log, and for admins through ViewBag.Exception
+            Logger.LogError(e, "Unable to create a Spotify playlist. {MetaData}", LogMetaData(metadata));
+            ViewBag.StatusMessage = "Unable to create a Spotify playlist at this time. Please report the issue.";
             ViewBag.Exception = e;
             return View("Error");
         }

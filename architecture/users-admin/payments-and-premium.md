@@ -2,7 +2,7 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-10-03
+**Last verified:** 2026-12-31 (server-side gates table); 2026-10-03 (the rest)
 **Code:** `m4d/Controllers/PaymentController.cs`, `m4d/Controllers/CommerceController.cs`,
 `m4d/Controllers/HomeController.cs` (`Contribute`), `m4dModels/SubscriptionLevelDescription.cs`,
 `m4dModels/ApplicationUser.cs` (`SubscriptionLevel`), `m4dModels/CheckoutSession.cs`, `m4d/APIControllers/RecomputeController.cs`
@@ -201,9 +201,9 @@ Expiry only removes the `premium` role. It doesn't reset `SubscriptionLevel`, do
 
 | Check | Definition | Used for |
 | --- | --- | --- |
-| `ContentController.IsPremium()` | `premium` or `trial` or `siteAdmin` | Passed to `SongSearch` from `SongController` and `CustomSearchController`: the bonus-content (`Filter.Level`) gate, described in [song-search-service](../search/song-search-service.md#search--entry-point) |
+| `SongSearch.HasPremium(user)`, also as `ContentController.IsPremium()` | `premium` or `trial` or `siteAdmin` | Searching: passed to `SongSearch` from `SongController` and `CustomSearchController`, and to `SongSearch.AccessProblem` from `GET /api/song?filter=`. Gates bonus content (`Filter.Level`) and a second activity clause, described in [song-search-service](../search/song-search-service.md#search--entry-point) |
 | `ContentController.DefaultCruftFilter()` | Same three roles | `CruftFilter.AllCruft` instead of `NoCruft` on title/artist lookups |
-| `SpotifyAuthService.IsPremium` | `premium` or `trial` | `ValidateSpotifyAccess` (used by `SpotifyPlaylistController` `api/spotify/playlist/user` and `/add`) and `SongController.CreateSpotify` |
+| `SpotifyAuthService.IsPremium` | `premium` or `trial` | `ValidateSpotifyAccess` (used by `SpotifyPlaylistController` `api/spotify/playlist/user` and `/add`) and `SongController.CreateSpotify`: the page lists what's missing in place of the form, and a POST is refused the same way |
 | `SongController.ExportPlaylist` | `premium` or `trial` (inline `IsInRole`) | CSV export detail: `PlaylistExport` uses `ExportLevel.Personal` for premium, `ExportLevel.Sparse` otherwise; non-premium users can still export their own songs (`IsSelf`) |
 | `Views/Shared/_head.cshtml` | `premium` only | Suppresses Google AdSense, the engagement system and the `CustomerReminder` banner |
 
