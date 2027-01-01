@@ -226,7 +226,7 @@ const songFilter = computed(() => {
   filter.tempoMin = tempoMin.value === 0 ? undefined : tempoMin.value;
   filter.tempoMax = tempoMax.value >= 400 ? undefined : tempoMax.value;
   filter.lengthMin = lengthMin.value === 0 ? undefined : lengthMin.value;
-  filter.lengthMax = lengthMax.value >= 400 ? undefined : lengthMax.value;
+  filter.lengthMax = lengthMax.value >= 600 ? undefined : lengthMax.value;
   // Add "^" prefix if dance_ALL tags are excluded
   filter.tags = excludeDanceTags.value ? `^${tagString.value}` : tagString.value;
   filter.level = level ? level : undefined;

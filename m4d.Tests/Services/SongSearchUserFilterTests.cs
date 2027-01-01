@@ -158,9 +158,27 @@ public class SongSearchUserFilterTests
         var ex = await Assert.ThrowsExactlyAsync<RedirectException>(
             () => CreateSearch(dms, index, Filter("+alice|a;+bob|a"), "dwgray", isPremium: false).Search());
         Assert.AreEqual("RequiresPremium", ex.View);
+        StringAssert.Contains(((PremiumRedirect)ex.Model).Reason, "more than one user activity");
 
         // List clauses aren't limited
         _ = await CreateSearch(dms, index, Filter("-me|h;-me|l;+bob|a"), "dwgray", isPremium: false).Search();
+    }
+
+    [TestMethod]
+    public async Task BonusContent_RequiresPremium()
+    {
+        var dms = await DanceMusicTester.CreateServiceWithUsers("SongSearchUserFilter_Bonus");
+        var index = CreateIndex(dms, []);
+        var filter = Filter(null!, "CHA");
+        filter.Level = 1;
+
+        var ex = await Assert.ThrowsExactlyAsync<RedirectException>(
+            () => CreateSearch(dms, index, filter, "dwgray", isPremium: false).Search());
+
+        Assert.AreEqual("RequiresPremium", ex.View);
+        StringAssert.Contains(((PremiumRedirect)ex.Model).Reason, "Bonus content");
+
+        _ = await CreateSearch(dms, index, filter, "dwgray").Search();
     }
 
     [TestMethod]

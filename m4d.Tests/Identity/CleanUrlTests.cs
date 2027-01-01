@@ -51,6 +51,15 @@ public class CleanUrlTests
     }
 
     [TestMethod]
+    public void CleanUrl_SearchFilter_ReturnsUnchanged()
+    {
+        // A "~" used to become "-", which splits the filter there
+        const string url = "/song/advancedsearchform?filter=v2-Index-CHA-.-a~b%20%26%20c%2B-.-%2Bme%7Cl";
+        var model = CreateModel();
+        Assert.AreEqual(url, model.PublicCleanUrl(url));
+    }
+
+    [TestMethod]
     public void CleanUrl_Null_ReturnsHome()
     {
         var model = CreateModel();

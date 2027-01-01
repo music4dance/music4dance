@@ -127,6 +127,24 @@ public class SearchesControllerTests
     // -------------------------------------------------------------------------
 
     [TestMethod]
+    public async Task Index_ListsASearchFromANewerVersion()
+    {
+        const string query = "v3-Advanced-.-.-.-any(dance:CHA;dance:RMB)";
+        var dms = await DanceMusicTester.CreateServiceWithUsers("Searches_NewerVersion");
+        var user = await dms.FindUser("dwgray");
+        await AddSearch(dms.Context, user.Id, query, count: 1,
+            created: new DateTime(2027, 1, 1),
+            modified: new DateTime(2027, 1, 1));
+
+        var result = await CreateController(dms, "dwgray").Index(user: null!);
+
+        var page = (SearchesPageModel)((VueModel)((ViewResult)result).Model!).Model;
+        var search = page.Searches.Single();
+        Assert.AreEqual("A search made with a newer version of music4dance", search.Description);
+        Assert.AreEqual(query, search.Query);
+    }
+
+    [TestMethod]
     public async Task DeleteAllConfirmed_NoAnonymousCounterpart_DetachesRowFromUser()
     {
         // Arrange

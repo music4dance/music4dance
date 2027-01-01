@@ -67,6 +67,16 @@ test("the admin pages load for an admin", async ({ page }) => {
   }
 });
 
+test("an error message is shown as text, not HTML", async ({ page }) => {
+  await login(page, "admin");
+  const id = "<img id='injected' src='/favicon.ico'>";
+
+  await page.goto(`/playlist/delete?id=${encodeURIComponent(id)}`);
+
+  await expect(page.locator("#body-content")).toContainText(`Playlist ${id} not found.`);
+  await expect(page.locator("#injected")).toHaveCount(0);
+});
+
 test("the admin pages turn other accounts away", async ({ page }) => {
   await login(page, "tester");
   for (const [url] of adminPages) {

@@ -44,5 +44,6 @@ export function loadTestPage(app: unknown, model?: unknown, menuContext?: MenuCo
 // TODO: What is App? Can we type it more specifically? Does it actually have a provide function?
 export function testPageSnapshot(app: unknown, model?: unknown, menuContext?: MenuContext): void {
   const wrapper = loadTestPage(app, model, menuContext);
-  expect(wrapper.html()).toMatchSnapshot();
+  // The copyright year in PageFrame's footer would fail every page's snapshot each January
+  expect(wrapper.html().replace(/© \d{4} -/, "© YEAR -")).toMatchSnapshot();
 }

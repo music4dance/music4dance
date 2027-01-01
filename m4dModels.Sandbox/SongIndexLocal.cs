@@ -356,6 +356,12 @@ public class SongIndexLocal : SongIndex
         SongFilter filter, int? pageSize = null, CruftFilter cruft = CruftFilter.NoCruft,
         IndexCapabilities read = null)
     {
+        // The real index throws this from GetOdataFilter, which isn't used here
+        if (filter.IsNewerVersion)
+        {
+            throw new NewerFilterVersionException(filter.Version);
+        }
+
         if (filter.CruftFilter != CruftFilter.NoCruft)
         {
             cruft = filter.CruftFilter;

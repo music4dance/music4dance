@@ -2,7 +2,7 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-12-01
+**Last verified:** 2026-12-31 (the `beta` role); 2026-12-01 (the rest)
 **Code:** `m4d/Areas/Identity/`, `m4dModels/ApplicationUser.cs`, `m4d/Controllers/ApplicationUsersController.cs`, `m4dModels/DanceMusicService.cs` (`MergeUsers`, `LoadUsers`), `m4dModels/DanceMusicCoreService.cs` (role constants)
 
 ## Overview
@@ -115,11 +115,11 @@ Roles are ASP.NET Core Identity roles. The names are constants on `DanceMusicCor
 
 | Role | Constant | Who holds it | What it gates |
 | --- | --- | --- | --- |
-| `siteAdmin` | `SiteAdminRole` (`const`, so `[Authorize]` attributes can use it) | The site owner and their aliases | The whole admin area: every `/Admin`, `/ApplicationUsers`, `/UsageLog`, `/ActivityLog`, `/SharedIds`, `/PlayList` and Tag editor action, the batch tools, the song title editor, the health report's error detail, and the privacy bypass above |
+| `siteAdmin` | `SiteAdminRole` (`const`, so `[Authorize]` attributes can use it) | The site owner and their aliases | The whole admin area: every `/Admin`, `/ApplicationUsers`, `/UsageLog`, `/ActivityLog`, `/SharedIds`, `/PlayList` and Tag editor action, the batch tools, the song title editor, error detail in the health report and on the error pages, and the privacy bypass above |
 | `canEdit` | `EditRole` | Trusted editors | Full song edits other than the title, tag removal |
 | `canTag` | `TagRole` | Taggers | Tagging |
 | `premium`, `trial` | `PremiumRole`, `TrialRole` | Subscribers | Bonus content (see [payments-and-premium](payments-and-premium.md)) |
-| `beta` | `BetaRole` | Testers | Song list export, the Spotify explorer, exception detail on the error page |
+| `beta` | `BetaRole` | Testers, added by hand when they ask on the feedback page | Song list export, the Spotify explorer |
 | `partnerDeveloper` | `PartnerDeveloperRole` | Partner developers | Their own API keys on `/PartnerKeys` |
 | `pseudoUser` | `PseudoRole` | Nobody | Never assigned: passed to `FindOrAddUser`, it creates a locked-out pseudo account instead of adding a role |
 

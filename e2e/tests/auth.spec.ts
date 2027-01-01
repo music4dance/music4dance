@@ -29,4 +29,20 @@ test.describe("auth", () => {
       }
     });
   }
+
+  // The filter is a value inside the login page's ReturnUrl, and each of these characters has been
+  // lost or split the filter on the way
+  test("signing in from a search brings all of it back", async ({ page }) => {
+    const words = "Rock & Roll+café~jay-z";
+    const filter = `v2-Index-CHA-.-${words.replaceAll("-", "\\-")}-.-+me|d:CHA`;
+    const { userName, password } = credentialsFor("tester");
+
+    await page.goto(`/song/filtersearch?filter=${encodeURIComponent(filter)}`);
+    await page.getByLabel("User Name or Email").fill(userName);
+    await page.getByLabel("Password", { exact: true }).fill(password);
+    await page.locator("#login-submit").click();
+
+    await page.waitForURL((url) => url.pathname.toLowerCase() === "/song/advancedsearchform");
+    await expect(page.locator("#search-string-group input").first()).toHaveValue(words);
+  });
 });

@@ -366,6 +366,21 @@ describe("AdvancedSearch.vue", () => {
       replaceSpy.mockRestore();
     });
 
+    // The box goes up to 600, which is no limit; 400 to 599 used to be dropped as no limit too
+    test.each([
+      [450, 450],
+      [599, 599],
+      [600, undefined],
+    ])("sends a maximum length of %i seconds as %s", async (length, expected) => {
+      const replaceSpy = vi.spyOn(window.history, "replaceState");
+
+      const wrapper = loadTestPage(App);
+      await wrapper.find("#length-max").setValue(length);
+
+      expect(replacedFilter(replaceSpy).lengthMax).toBe(expected);
+      replaceSpy.mockRestore();
+    });
+
     test("updates the URL live as the user edits the form", async () => {
       const replaceSpy = vi.spyOn(window.history, "replaceState");
 

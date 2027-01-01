@@ -11,11 +11,11 @@ ViewBag.BreadCrumbs = BreadCrumbItem.BuildInfoTrail(ViewBag.Title);
 @{
     if (!string.IsNullOrEmpty(ViewBag.errorMessage))
 {
-    <p class="text-danger">@Html.Raw(ViewBag.errorMessage)</p>
+    <p class="text-danger">@ViewBag.errorMessage</p>
 }
 else if (!string.IsNullOrEmpty(ViewBag.StatusMessage))
 {
-    <p class="text-danger">@Html.Raw(ViewBag.StatusMessage)</p>
+    <p class="text-danger">@ViewBag.StatusMessage</p>
 }
 else
 {
@@ -23,7 +23,7 @@ else
 }
 }
 
-@if ((TraceLevels.General.TraceVerbose || User.IsInRole(DanceMusicCoreService.SiteAdminRole) || User.IsInRole("beta")) && exception != null)
+@if ((TraceLevels.General.TraceVerbose || User.IsInRole(DanceMusicCoreService.SiteAdminRole)) && exception != null)
 {
 var hresult = "0x" + exception.HResult.ToString("X8");
     <p><b>Exception:</b>@exception.Message (@hresult)</p>

@@ -2,7 +2,7 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-12-24 (`QueryHash` lookup, case-insensitive); 2026-12-22 (logging skip conditions); 2026-10-05 (import/export section re-traced; rest code references only)
+**Last verified:** 2026-12-31 (filter format); 2026-12-24 (`QueryHash` lookup, case-insensitive); 2026-12-22 (logging skip conditions); 2026-10-05 (import/export section re-traced; rest code references only)
 **Code:** `m4dModels/Search.cs`, `m4d/Controllers/SearchesController.cs`
 
 ## Overview
@@ -193,11 +193,9 @@ For non-Azure filters, the action is forced to `"Advanced"` before building eith
 
 ## Filter Serialization Format
 
-`SongFilter.ToString()` serializes a filter as a tilde (`~`) separated string (originally a sub-character):
-
-```
-[v2~]action~dances~sortOrder~searchString~purchase~user~tempoMin~tempoMax[~lengthMin~lengthMax]~page~tags~level
-```
+The stored `Query` is `SongFilter.ToString()`, a hyphen-separated string described in
+[song-filter](song-filter.md#wire-format). A search saved by a newer release that was then rolled back
+stays in the list as "A search made with a newer version of music4dance".
 
 For saved searches the stored `Query` always has `page` as empty/null (normalized out). On display the Filter is deserialized back and the page is not restored.
 

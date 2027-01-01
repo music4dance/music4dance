@@ -2,7 +2,7 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-12-30 (the user cell and Advanced Search's By User section; the rest 2026-10-01, code references checked, behavior not re-traced)
+**Last verified:** 2026-12-31 (version handling and cell escaping); 2026-12-30 (the user cell and Advanced Search's By User section); the rest 2026-10-01 (code references checked, behavior not re-traced)
 **Code:** `m4dModels/SongFilter.cs`, `m4dModels/SongFilterNext.cs`, `m4d/ClientApp/src/models/SongFilter.ts`, `m4dModels/UserFilter.cs`, `m4d/ClientApp/src/models/UserFilter.ts`, `m4d/ClientApp/src/pages/advanced-search/userCell.ts`, `m4d/Controllers/CustomSearchController.cs`
 
 ## Overview
@@ -45,12 +45,20 @@ Advanced Search form.
   after `tempoMax`. Without it, length filtering isn't representable — `SongFilter.Create(bool
 nextVersion, ...)` picks `SongFilterNext` vs `SongFilter` based on
   `ISearchServiceManager.NextVersion` (index schema version), not client choice.
+- **Newer versions**: a `v3-` or later prefix is a string this build can't read, from a release that
+  was rolled back. The server parses nothing in it and sets `IsNewerVersion`; `ToString()` gives the
+  string back unchanged, so saving, logging and cloning keep it. `GetOdataFilter` throws
+  `NewerFilterVersionException`, so a caller that forgets to check fails instead of searching for
+  everything. `SongController`'s search, export and Spotify actions show a "Search not available"
+  page (400), and `api/song` returns 400. The client never gets one of these strings from the server,
+  so it has no check.
 - **Cell escaping**: literal `-` inside a cell (e.g. a dance-group tag name) is escaped as `\-`
-  before joining, then unescaped after splitting — both client and server use the same substitute
-  character trick (server: `U+001A`→now `~`; client: `U+001A`) to avoid corrupting on a stray
-  hyphen. A cell value of `.` or empty means "not set" (`ReadCell`/`readCell` both special-case it).
+  before joining, then unescaped after splitting. The server splits on a `-` with no `\` before it;
+  the client swaps `\-` for `U+001A` while it splits. A cell value of `.` or empty means "not set"
+  (`ReadCell`/`readCell` both special-case it).
 - **Trimming**: trailing `.`/`-` cells are stripped from the output — an all-default filter
-  serializes to `""` (or literally `"index"`, which is also collapsed to empty).
+  serializes to `""` (or literally `"index"`, which is also collapsed to empty). A last cell whose
+  own text ends in `.` or `-` loses that character too (on both sides).
 - This string is what appears in the `filter` query-string parameter on every search-driving route
   (`/song/filtersearch?filter=...`, `/song/azuresearch?filter=...`, etc.) and is what
   `GetFilterFromContext` (`m4d/Controllers/DMController.cs`) reads to rehydrate the ambient
@@ -683,3 +691,6 @@ Results render through a **separate** model and Vue page, not `song-index`:
   (tag values may contain `@`), new modifier letters (still need somewhere to name the dance), and
   filtering by user on the dance query's tags (a second place to filter by user, outside the
   sign-in, premium and limit rules). Replaced the plan `plans/dance-scoped-tag-clauses.md`.
+- 2026-12-31: the server keeps strings from newer versions, and no longer uses `~` as a stand-in for
+  an escaped hyphen, which turned a typed `~` into `-` (Phase 0 of
+  [search-builder](../plans/search-builder.md)).

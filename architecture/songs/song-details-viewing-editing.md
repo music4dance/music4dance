@@ -2,7 +2,7 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-11-04 (`startEditing` and merged-value links traced; the rest: 2026-10-01, code references checked, behavior not re-traced)
+**Last verified:** 2026-12-31 (`GET /api/song?filter=`); 2026-11-04 (`startEditing` and merged-value links traced; the rest: 2026-10-01, code references checked, behavior not re-traced)
 **Code:** `m4d/Controllers/SongController.cs` (`Details`), `m4d/ClientApp/src/pages/song/`, `m4d/ClientApp/src/pages/song/components/SongCore.vue`
 
 ## Overview
@@ -235,10 +235,16 @@ All endpoints are in `m4d/APIControllers/SongController.cs`:
 | Method  | URL                    | Auth          | Purpose                                       |
 | ------- | ---------------------- | ------------- | --------------------------------------------- |
 | `GET`   | `/api/song?search=...` | Anonymous     | Full-text search                              |
+| `GET`   | `/api/song?filter=...` | See below     | Run a search filter                           |
 | `GET`   | `/api/song/{id}`       | Anonymous     | Fetch a single song's `SongHistory`           |
 | `PATCH` | `/api/song/{id}`       | Authenticated | Append new edit properties (normal user save) |
 | `PUT`   | `/api/song/{id}`       | Authenticated | Replace entire history (admin save)           |
 | `POST`  | `/api/song/`           | Authenticated | Create a new song                             |
+
+**`?filter=`** follows the same rules as the site's search
+([`SongSearch.AccessProblem`](../search/song-search-service.md#search--entry-point)): 401 when the
+filter needs a signed-in user, 403 with the reason when it needs premium, and open to everyone
+otherwise.
 
 **PATCH vs PUT:**
 

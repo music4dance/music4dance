@@ -52,9 +52,25 @@ ServiceHealthManager serviceHealth) : DanceMusicApiController(context, userManag
             }
             else if (!string.IsNullOrWhiteSpace(filter))
             {
-                // "me" is the caller; an anonymous caller's "me" clause filters nothing
-                var songFilter = Database.SearchService.GetSongFilter(filter)
-                    .WithIdentity(User.Identity?.Name);
+                var songFilter = Database.SearchService.GetSongFilter(filter);
+                if (songFilter.IsNewerVersion)
+                {
+                    return BadRequest(new { error = "Unknown filter version" });
+                }
+
+                // The same rules as the site's own search
+                var problem = SongSearch.AccessProblem(
+                    songFilter, User.Identity?.IsAuthenticated == true, SongSearch.HasPremium(User));
+                if (problem != null)
+                {
+                    return problem.Model is PremiumRedirect premium
+                        ? StatusCode((int)HttpStatusCode.Forbidden, new { error = premium.Reason })
+                        : Unauthorized(new { error = "Sign in to run this search." });
+                }
+
+                // "me" is the caller
+                songFilter = songFilter.WithIdentity(User.Identity?.Name);
+
                 var predicate = songFilter.PostPredicate(Database);
                 if (predicate == null)
                 {

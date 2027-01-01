@@ -2,7 +2,7 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-12-30
+**Last verified:** 2026-12-31 (access checks and redirects); 2026-12-30 (the rest)
 **Code:** `m4d/Services/SongSearch.cs`, `m4d/Services/FilteredSearchService.cs`,
 `m4d/Services/SongListCache.cs`
 
@@ -45,17 +45,24 @@ public async Task<SearchResults> Search()
 
 In order:
 
-1. **Premium gate** — `Filter.Level != null && Filter.Level != 0 && !IsPremium` throws
-   `RedirectException("RequiresPremium")`, caught by `ContentController.HandleRedirect`.
+1. **Access** — `SongSearch.AccessProblem(filter, isAuthenticated, isPremium, read)` returns the
+   `RedirectException` that stops this caller, or null. `Search` throws it, and
+   `ContentController.HandleRedirect` catches it. `GET /api/song?filter=` asks the same method and
+   answers 401 or 403, so **anything new that runs a visitor's filter has to ask it too**. It checks,
+   in order:
+   - Premium: bonus content (`Level` set and not 0) →
+     `RedirectException("RequiresPremium", PremiumRedirect.BonusContent())`. The model says why, and
+     `HandleRedirect` adds the link back.
+   - Sign-in: a clause naming `me`, or a filter that needs an in-memory predicate
+     (`Filter.NeedsPredicate(read)`) → `RedirectException("Login", filter)` for an anonymous caller,
+     who comes back to Advanced Search with the same filter. It's encoded twice, being a value inside
+     `ReturnUrl`. Clauses that are plain OData stay open to everyone.
+   - Premium: more than one activity clause (anything but favorites and blocked) →
+     `RedirectException("RequiresPremium", PremiumRedirect.ExtraActivity())`.
 2. **User-filter resolution** (`Filter.UserFilter`, every clause of the User cell; see
    [user-name-visibility](../users-admin/user-name-visibility.md) for the anonymization model this
    builds on):
    - Empty → no-op, search runs unscoped by user.
-   - Sign-in: a clause naming `me`, or a filter that needs an in-memory predicate
-     (`Filter.NeedsPredicate(read)`), throws `RedirectException("Login", Filter)` for an anonymous
-     caller. Clauses that are plain OData stay open to everyone.
-   - Premium: more than one activity clause (anything but favorites and blocked) without premium
-     throws `RedirectException("RequiresPremium")`.
    - Each `me` resolves to the current caller, and each other named user is anonymized clause by
      clause (`UserMapper.AnonymizeFilter`) **unless** the caller `isAdmin` — admins can view any
      user's filter unscoped, regardless of that user's privacy setting.

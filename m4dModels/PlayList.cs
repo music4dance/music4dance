@@ -228,7 +228,11 @@ public class ExportInfo : PlaylistCreateInfo
 {
     [Display(Name = "Only include the dances that I searched on")]
     public bool IncludeSpecificDances { get; set; }
+    /// <summary>The export is only the caller's own votes and tags</summary>
     public bool IsSelf { get; set; }
+
+    /// <summary>Whether the page offers the export, and whether posting its form is allowed</summary>
+    public bool CanExport => IsAuthenticated && (IsPremium || IsSelf);
 }
 
 public class PlayListIndex

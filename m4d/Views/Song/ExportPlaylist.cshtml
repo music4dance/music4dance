@@ -7,7 +7,6 @@
     ViewData["HasIcons"] = true;
 ViewBag.Title = "Export Playlist";
 var filter = _searchService.GetSongFilter(Model.Filter);
-var canCreate = Model.IsAuthenticated && (Model.IsPremium || Model.IsSelf);
 var returnUrl = $"/song/exportplaylist?filter={filter}";
 }
 
@@ -76,7 +75,7 @@ var returnUrl = $"/song/exportplaylist?filter={filter}";
     </div>
 </div>
 
-@if (canCreate)
+@if (Model.CanExport)
 {
 using (Html.BeginForm())
 {

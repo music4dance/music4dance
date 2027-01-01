@@ -2,7 +2,7 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-11-29 (Spotify genre fetching removed; iTunes track lookup through the Apple Music API 2026-11-26; service-account branch 2026-10-08; the rest checked 2026-10-01)
+**Last verified:** 2026-12-31 (`POST CreateSpotify`); 2026-11-29 (Spotify genre fetching removed; iTunes track lookup through the Apple Music API 2026-11-26; service-account branch 2026-10-08; the rest checked 2026-10-01)
 **Code:** `m4d/Utilities/MusicServiceManager.cs`, `m4d/Utilities/AdmAuthentication.cs`
 
 `m4d/Utilities/MusicServiceManager.cs` is the single class responsible for all external music-service HTTP calls. It is injected as a scoped service (takes `IConfiguration` in its constructor).
@@ -317,10 +317,10 @@ Two user-facing paths create/modify Spotify playlists. Both require the requesti
 ### `SongController.CreateSpotify` (`m4d/Controllers/SongController.cs`) — legacy bulk export
 
 - **`GET CreateSpotify`**: calls `_spotifyAuthService.CheckSpotifyAccess(User, authResult)` (not the plain `CanSpotify` boolean) so it can tell apart "never connected" from "connected before, but Spotify just rejected a refresh" (`WasRejected`). If the user is authenticated but not currently Spotify-authorized and *does* have a Spotify login on file (`HasSpotifyLogin`), redirects to `GetSpotifyOAuthRedirectUrl(returnUrl, expired: spotifyAuthRejected)` — a `?reason=expired` query param on the redirect makes the shared Login page (see below) show a distinct message for the rejected case. Otherwise renders the `SpotifyCreateInfo` form (title/description/count/filter) with `CanSpotify`/`IsPremium`/`SubscriptionLevel` flags for the view to gate on.
-- **`POST CreateSpotify`**: re-checks `canSpotify`; if false, shows the "Connect your account to Spotify" info view (no redirect — this is a form submission, not a fresh page load). If true:
+- **`POST CreateSpotify`**: re-checks everything the form needs, since a form can be posted without the page offering it. Without a signed-in user or premium (`SpotifyAuthService.IsPremium`), it shows the `CreateSpotify` page again, which lists what's missing. If `canSpotify` is false, shows the "Connect your account to Spotify" info view (no redirect — this is a form submission, not a fresh page load). If true:
   1. `MusicServiceManager.CreatePlaylist(service, User, loginKey, title, description, fileProvider)` — `POST /v1/users/{key}/playlists` + `PUT /v1/playlists/{id}/images` (`loginKey` = the Spotify `ProviderKey` from `SpotifyAuthService.GetSpotifyLoginKey`, i.e. the Spotify user ID, not a token).
   2. Loops over search results in pages of 25, calling `MusicServiceManager.SetPlaylistTracks(service, User, metadata.Id, tracks, HttpMethod.Post)` — `POST /v1/playlists/{id}/tracks` — until `info.Count` tracks are added or results run out.
-  3. A `SpotifyAuthExpiredException` (thrown if a token refresh gets rejected mid-creation) is caught ahead of the blanket `catch (Exception e)` and shown as a distinct "reconnect your Spotify account" `Info` view with a link built from `GetSpotifyOAuthRedirectUrl`; any other exception still falls through to the generic `"Unable to create a Spotify playlist at this time. Please report the issue. ({e.Message})"` error view. See [§ Spotify Refresh-Token Expiration Handling](#spotify-refresh-token-expiration-handling) for the full mechanism.
+  3. A `SpotifyAuthExpiredException` (thrown if a token refresh gets rejected mid-creation) is caught ahead of the blanket `catch (Exception e)` and shown as a distinct "reconnect your Spotify account" `Info` view with a link built from `GetSpotifyOAuthRedirectUrl`; any other exception still falls through to the generic "Unable to create a Spotify playlist at this time. Please report the issue." error view. The exception and the playlist's metadata go to the log, and admins see the exception on the page (`ViewBag.Exception`). See [§ Spotify Refresh-Token Expiration Handling](#spotify-refresh-token-expiration-handling) for the full mechanism.
 
 ### Shared Login Page "reason=expired" Messaging
 
