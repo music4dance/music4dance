@@ -62,6 +62,15 @@ describe("SongSort", () => {
       expect(changed.query).toEqual("Title");
     });
 
+    it("goes to the default sort for one that doesn't exist", () => {
+      const sort = new SongSort("Title");
+
+      const changed = sort.change("Bogus");
+
+      expect(changed.id).toBeUndefined();
+      expect(changed.resolvedId).toEqual("Dances");
+    });
+
     it("is case-insensitive when matching the clicked column against the current one", () => {
       const sort = new SongSort("Title");
 

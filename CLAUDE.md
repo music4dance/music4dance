@@ -148,6 +148,14 @@ after it's removed.
 - Regenerate `dance-environment-fallback.json` only with the admin **Export fallbacks** action, which
   replaces user names with account GUIDs.
 
+### Code in Both Languages
+
+Some logic is written in both C# and TypeScript: `SongFilter` and its query classes, `SongQuery`, song
+replay and artist names. **A change to what one of these does must be made on both sides, with a case
+in the JSON file that both test suites run** (`m4d/ClientApp/src/models/__tests__/`, listed in
+`architecture/dev-testing/testing-patterns.md`). If the difference is deliberate, the case says why.
+After a change to search code, also run `node scripts/compare-search-models.mjs`.
+
 ### Server Test Patterns
 
 **Song creation** — use the serialized format, not direct property assignment:

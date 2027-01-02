@@ -1,7 +1,7 @@
 # Search Builder: AND, OR, NOT and Groups in Advanced Search
 
 **Type:** Plan
-**Status:** Partially implemented (Phases 0 and 1)
+**Status:** Partially implemented (Phases 0, 1 and [1b](#phase-1b-the-same-answers-for-v2-on-both-sides); [Phase 2](#phase-2-the-engine) is next)
 **Last verified:** 2027-01-01 (the format, the v2 conversion and the model, against the Phase 1 code); 2026-12-31 (other code references and usage numbers; the Azure Search behavior was tried on the test index, with the results in [Phase 0](#phase-0-groundwork))
 **Code:** `m4dModels/Query/`, `m4d/ClientApp/src/models/Query/`, `m4dModels/SongFilter.cs`, `m4d/ClientApp/src/models/SongFilter.ts`, `m4d/ClientApp/src/pages/advanced-search/App.vue`, `m4d/Services/SongSearch.cs`, `m4dModels/SongIndex.cs`, `m4dModels.Sandbox/SongIndexLocal.cs`
 
@@ -686,6 +686,39 @@ and TypeScript ([Model](#model)). Nothing on the site uses them yet: a v3 string
   sort named, which the form leaves out as the default, a `^` with nothing but styles, and a dance's
   tags that aren't in order.
 
+### Phase 1b: the same answers for v2 on both sides
+
+**Done 2027-01-01.** `SongFilter` and its cell classes (`DanceQuery`, `SongSort`, `TagQuery` and the
+rest) are written in both languages. They had no shared cases, and reviews kept finding differences.
+Phase 2 changes both sides, so they had to agree first.
+
+- **Shared v2 cases:** `song-filters.json`, beside `song-queries.json`, is run by both suites. A case
+  is a filter string with its cells, the string written back, the dance it's scoped to and the sort
+  that applies. Where the server differs on purpose, the case has the server's values and says why.
+- **The comparison:** `node scripts/compare-search-models.mjs` runs about 4,000 made-up searches
+  through both sides and lists what differs, in about 15 seconds. It needs no expected answers, so it
+  finds what nobody thought to write a case for. Run it when search code changes; it isn't a CI check.
+  It found no differences with three different seeds, in `SongFilter` or in the conversion to
+  `SongQuery`.
+- **A rule in `CLAUDE.md`:** a change to logic that exists in both languages comes with a shared case.
+
+What the comparison found, and now reads the same on both sides:
+
+| Input | Before | Now |
+| --- | --- | --- |
+| Tempo or length the wrong way round (`120-100`) | The client didn't swap them | Swapped |
+| Sort in another case (`TEMPO`) | "sorted by TEMPO from A to Z" on the client | Tempo |
+| A sort that doesn't exist (`Bogus`) | "sorted by Bogus from A to Z" on the client | The default sort |
+| `and,CHA,RMB` | The server took `and` for a dance, so the filter wasn't valid | `AND` |
+| No action (`v2--CHA`, or an empty string) | The client wrote `v2-undefined` | `Index` |
+| A tempo or length of 0 | The server searched for, and described, "greater than 0" | No limit |
+| Services in lower case (`is`) | The server filtered by them, but said "available on ." | Named |
+
+`SongFilter` descriptions still differ in wording: of 91 searches that each change one thing, 70 differ
+only in punctuation or capitals and 21 in what they say. People see both, since the results page uses
+the client's, and page titles, My Searches and Spotify playlists use the server's. Phase 2 replaces
+both, and `--descriptions` adds them to the comparison.
+
 ### Phase 2: the engine
 
 Size L; split by the table above. Compiler, history rows, sandbox, checks, user names and every
@@ -695,6 +728,11 @@ Left for this phase by Phase 1:
 
 - **`SongFilter` on both sides:** `Where` and the parsed tree, `IsNewerVersion` only for v4 and later,
   and a v3 string that won't parse gives a 400.
+- **Describe v2 searches with `SongQuery`:** `SongFilter.Description` on both sides converts the filter
+  and uses the tree's description, so there's one wording to maintain. Raw searches, and the few
+  filters that don't convert (12 of the 6,243 real ones), keep a fallback. Then delete the old
+  description code, except what the server's `ShortDescription` (page and playlist titles) still
+  uses. This changes the [wording people see](#decisions).
 - **Cap the size of what's compiled.** The parser limits groups and conditions, but not the values in
   a row ("tagged A or B or C …"), and Azure fails somewhere between 400 and 800 joined conditions. Add
   a limit on values, or refuse a compiled filter over a set size, before v3 links work.
@@ -746,7 +784,9 @@ In rough order of value for effort. Each stands alone.
 
 ## Testing
 
-- **Shared fixtures** in both test suites (done in Phase 1; OData to add in Phase 2).
+- **Shared fixtures** in both test suites (done for v3 in Phase 1 and v2 in Phase 1b; OData to add in
+  Phase 2).
+- **Server against client:** `scripts/compare-search-models.mjs`, when search code changes.
 - **Random trees:** write and read back; compiled OData compared with the in-memory test.
 - **Parity:** convert v2 searches with made-up user names to trees, and check that both compile
   paths return the same songs in the sandbox.
@@ -762,6 +802,7 @@ In rough order of value for effort. Each stands alone.
 | The builder is slower for simple searches | Dance and Words rows start open; the header search box is unchanged; both forms stay up while people try it |
 | Two forms for months means fixing things twice | Today's form is frozen except for bugs; both share the same editors |
 | Too few beta testers to learn anything | The line on today's form reaches everyone who searches; the second stage doesn't wait for a number of testers |
+| The server and the client drift apart | Shared cases for v2 as well as v3, one description for both formats, and the comparison script |
 | Two compile paths drift apart | Shared fixtures and the parity test; merge them in Phase 6 |
 | A rollback strands saved v3 searches | Phase 0 ships first: the search stays saved, and opening it says it needs a newer version |
 | Expensive queries | 40-condition limit, sign-in for history rows, existing rate limits, robots rules already cover the URLs |
@@ -785,6 +826,7 @@ Made on 2026-12-31:
 | How does someone join the beta? | They ask on the feedback page, and the role is added by hand |
 | Do beta testers see exception details? | No, admins only |
 | Which form does the menu open in the second stage? | The one the visitor used last, [kept in local storage](#rollout) |
+| Can v2 searches take the v3 wording? (decided 2027-01-01) | Yes, as it is: "All Cha Cha songs" becomes "Songs danced as Cha Cha", and "All songs containing the text "moon river"" becomes "Songs matching "moon river"", in new Spotify playlist descriptions too |
 
 Still open:
 

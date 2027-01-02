@@ -252,9 +252,8 @@ public class MusicService
 
         var services =
             (from c in pf
-             where CidMap.ContainsKey(c)
-             select CidMap[c]
-                into service
+             let service = GetService(c)
+             where service != null
              select service.Name).ToList();
 
         return services.Count == 0 ? null : string.Join(separator, services);

@@ -53,6 +53,10 @@ public class SongFilter
     // The string as it was given, when IsNewerVersion
     private readonly string _newerVersion;
     private string _action;
+    private decimal? _tempoMin;
+    private decimal? _tempoMax;
+    private int? _lengthMin;
+    private int? _lengthMax;
 
     static SongFilter()
     {
@@ -102,34 +106,20 @@ public class SongFilter
         SearchString = ReadCell(cells, idx++);
         Purchase = ReadCell(cells, idx++);
         User = ReadCell(cells, idx++);
+        TempoMin = ReadDecimal(cells, idx++);
+        TempoMax = ReadDecimal(cells, idx++);
+        if (TempoMin > TempoMax)
         {
-            var min = ReadDecimal(cells, idx++);
-            var max = ReadDecimal(cells, idx++);
-            if (min.HasValue && max.HasValue && min > max)
-            {
-                TempoMin = max;
-                TempoMax = min;
-            }
-            else
-            {
-                TempoMin = min;
-                TempoMax = max;
-            }
+            (TempoMin, TempoMax) = (TempoMax, TempoMin);
         }
 
         if (Version > 1)
         {
-            var min = ReadInt(cells, idx++);
-            var max = ReadInt(cells, idx++);
-            if (min.HasValue && max.HasValue && min > max)
+            LengthMin = ReadInt(cells, idx++);
+            LengthMax = ReadInt(cells, idx++);
+            if (LengthMin > LengthMax)
             {
-                LengthMin = max;
-                LengthMax = min;
-            }
-            else
-            {
-                LengthMin = min;
-                LengthMax = max;
+                (LengthMin, LengthMax) = (LengthMax, LengthMin);
             }
         }
 
@@ -217,10 +207,32 @@ public class SongFilter
     public string SearchString { get; set; }
     public string Purchase { get; set; }
     public string User { get; set; }
-    public decimal? TempoMin { get; set; }
-    public decimal? TempoMax { get; set; }
-    public int? LengthMin { get; set; }
-    public int? LengthMax { get; set; }
+
+    // A limit of 0 is no limit, as it is on the client
+    public decimal? TempoMin
+    {
+        get => _tempoMin;
+        set => _tempoMin = value == 0 ? null : value;
+    }
+
+    public decimal? TempoMax
+    {
+        get => _tempoMax;
+        set => _tempoMax = value == 0 ? null : value;
+    }
+
+    public int? LengthMin
+    {
+        get => _lengthMin;
+        set => _lengthMin = value == 0 ? null : value;
+    }
+
+    public int? LengthMax
+    {
+        get => _lengthMax;
+        set => _lengthMax = value == 0 ? null : value;
+    }
+
     public int? Page { get; set; }
     public string Tags { get; set; }
     public int? Level { get; set; }
@@ -627,7 +639,7 @@ public class SongFilter
                 _ = sb.AppendFormat("Length < {0} seconds", LengthMax.Value);
             }
 
-            if (SortOrder != null && SortOrder.StartsWith(SongSort.Comments))
+            if (SongSort.Id == SongSort.Comments)
             {
                 _ = sb.Append("only including songs with comments");
             }

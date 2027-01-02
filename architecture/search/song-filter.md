@@ -58,9 +58,15 @@ nextVersion, ...)` picks `SongFilterNext` vs `SongFilter` based on
   before joining, then unescaped after splitting. The server splits on a `-` with no `\` before it;
   the client swaps `\-` for `U+001A` while it splits. A cell value of `.` or empty means "not set"
   (`ReadCell`/`readCell` both special-case it).
-- **Trimming**: trailing `.`/`-` cells are stripped from the output — an all-default filter
-  serializes to `""` (or literally `"index"`, which is also collapsed to empty). A last cell whose
+- **Forgiving values**: on both sides, a tempo or length range the wrong way round is swapped, a limit
+  of 0 is no limit, a missing action is `Index`, and a sort that doesn't exist is the default sort.
+  Sort names, `AND` and service letters are read in any case.
+- **Trimming**: trailing `.`/`-` cells are stripped from the output. The server writes a plain
+  `index` as `""`; the client writes `v2-index`. A last cell whose
   own text ends in `.` or `-` loses that character too (on both sides).
+- **Server and client**: `song-filters.json` has cases that both test suites run, including the few
+  deliberate differences and why. See
+  [Shared Cases](../dev-testing/testing-patterns.md#shared-cases-for-code-in-both-languages).
 - This string is what appears in the `filter` query-string parameter on every search-driving route
   (`/song/filtersearch?filter=...`, `/song/azuresearch?filter=...`, etc.) and is what
   `GetFilterFromContext` (`m4d/Controllers/DMController.cs`) reads to rehydrate the ambient
@@ -702,3 +708,6 @@ Results render through a **separate** model and Vue page, not `song-index`:
   by dance rating even with text to match. The server's descriptions of the `Edited` and `Dances`
   sorts give the right direction. The client reads dance ids in either case and numbers as the server
   does.
+- 2027-01-01: shared test cases for v2 filters, and the seven differences between the server and the
+  client that a comparison of made-up searches found (Phase 1b of
+  [search-builder](../plans/search-builder.md#phase-1b-the-same-answers-for-v2-on-both-sides)).

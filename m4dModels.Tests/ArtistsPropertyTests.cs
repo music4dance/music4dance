@@ -14,29 +14,13 @@ public class ArtistsPropertyTests
         _dms = await DanceMusicTester.CreateServiceWithUsers("ArtistsProperty");
     }
 
-    private static string FindRepoFile(string relativePath)
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir != null)
-        {
-            var candidate = Path.Combine(dir.FullName, relativePath);
-            if (File.Exists(candidate))
-            {
-                return candidate;
-            }
-            dir = dir.Parent;
-        }
-        throw new FileNotFoundException(relativePath);
-    }
-
     private static Task<Song> CreateSong(IEnumerable<string> log) =>
         Song.Create(string.Join("\t", log), _dms);
 
     [TestMethod]
     public async Task SharedReplayCases()
     {
-        var path = FindRepoFile(Path.Combine("m4d", "ClientApp", "src", "models", "__tests__", "artists-replay-cases.json"));
-        var cases = (JArray)JObject.Parse(await File.ReadAllTextAsync(path))["cases"];
+        var cases = (JArray)SharedCases.Load("artists-replay-cases.json")["cases"];
         Assert.IsTrue(cases.Count > 0);
 
         foreach (var c in cases)
@@ -61,10 +45,9 @@ public class ArtistsPropertyTests
     }
 
     [TestMethod]
-    public async Task SharedCleanNameCases()
+    public void SharedCleanNameCases()
     {
-        var path = FindRepoFile(Path.Combine("m4d", "ClientApp", "src", "models", "__tests__", "artists-replay-cases.json"));
-        var cases = (JArray)JObject.Parse(await File.ReadAllTextAsync(path))["cleanName"];
+        var cases = (JArray)SharedCases.Load("artists-replay-cases.json")["cleanName"];
         Assert.IsTrue(cases.Count > 0);
 
         foreach (var c in cases)
@@ -75,10 +58,9 @@ public class ArtistsPropertyTests
     }
 
     [TestMethod]
-    public async Task SharedArtistKeyCases()
+    public void SharedArtistKeyCases()
     {
-        var path = FindRepoFile(Path.Combine("m4d", "ClientApp", "src", "models", "__tests__", "artists-replay-cases.json"));
-        var cases = (JArray)JObject.Parse(await File.ReadAllTextAsync(path))["artistKey"];
+        var cases = (JArray)SharedCases.Load("artists-replay-cases.json")["artistKey"];
         Assert.IsTrue(cases.Count > 0);
 
         foreach (var c in cases)
