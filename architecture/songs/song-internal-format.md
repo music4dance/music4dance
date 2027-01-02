@@ -622,7 +622,7 @@ They map to the same string values:
 | `unmergeCommand`          | `UnmergeCommand`           | `".Unmerge"`       |
 | —                         | `MergeSourceField`         | `"MergeSource"`    |
 | `addCommentField`         | `AddCommentField`          | `"Comment+"`       |
-| `removeCommentField`      | `RemoveCommentField`       | `"Comment-"`       |
+| `removeCommentField`      | `RemoveCommentField`       | `"Comment-"` (misspelled `"Commnent-"` in TypeScript, see [§13](#13-future-improvements)) |
 | —                         | `AddChoreographerField`    | `"Choreographer+"` |
 | —                         | `RemoveChoreographerField` | `"Choreographer-"` |
 | —                         | `AddStepSheetUrlField`     | `"StepSheetUrl+"`  |
@@ -923,3 +923,40 @@ and a production export (§12.2) by `SongId`, as the ISRC backfill did — must 
 `{}` and lowercase before comparing GUIDs, and compare `:NN` album/purchase indices as integers, not
 as substrings. `local/scripts/backfill-test-isrc.js` has a working reference implementation of both
 normalizations if a similar migration is needed again.
+
+## 13. Future improvements
+
+### One replay, tested on both sides
+
+The log is replayed twice: by `Song.LoadProperties` on the server, for the search index, and by
+`Song.loadProperties` in `Song.ts`, for what the page shows. Where they differ, a page can show votes
+or tags that search doesn't agree with. Only artists (`artists-replay-cases.json`) and trimmed albums
+(`album-trim-cases.json`) have cases that both test suites run.
+
+On 2027-01-01 the server's history was replayed by both, for the 399 songs in the sandbox data (§12.1)
+and 1,500 made-up logs. 307 of the 399 real songs came out the same. Another 70 differ only in
+`Sample`, where the server keeps the `.` that marks a missing one, and the client treats it as none.
+The rest differ in tags (the first row below). No real song differed in its votes.
+
+| Log | Server | Client |
+| --- | --- | --- |
+| A dance's votes drop to 0 (22 of the 399 songs) | Removes the song's `Dance` tags for it | Keeps the tags |
+| A dance's first votes are against it, then some are for it | Counts all of them | Ignores those before the first vote for it, so it shows too many |
+| `.Delete=` with no value | Deleted (§6.3) | Not deleted |
+| `.Delete=false` | Not deleted | Deleted |
+| A comment by a pseudo user | By `bob` | By `bob\|P` |
+| `DeleteTag` for a dance the song doesn't have | Ignores it | Throws |
+| `Tempo=.` | 0 | None |
+| `Comment-` | Removes the comment | Ignores it: the name is misspelled `Commnent-`. Nothing writes this field today |
+
+To do, in this order:
+
+1. Add `song-replay-cases.json` beside the other two, with a log and the song it should give, and a
+   case for each row above.
+2. Fix the rows. Start with the votes and `.Delete`. The leftover `Dance` tags don't show in the song
+   page's list of dances, which skips a dance without a rating, but `Song.explicitDanceIds` still
+   includes it, so the Add Dance list treats the dance as already on the song.
+3. Share the field names, which are written out in both languages (§8.3), or test that they match.
+
+This is separate from the [search builder plan](../plans/search-builder.md), which does the same for
+search filters. The two share no code, and neither waits for the other.

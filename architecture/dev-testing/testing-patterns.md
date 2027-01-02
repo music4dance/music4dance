@@ -15,9 +15,10 @@ This document describes the testing patterns and best practices established for 
 
 1. [Server-Side Testing Patterns](#server-side-testing-patterns)
 2. [Client-Side Testing Patterns](#client-side-testing-patterns)
-3. [Test Infrastructure](#test-infrastructure)
-4. [Best Practices](#best-practices)
-5. [Common Pitfalls](#common-pitfalls)
+3. [Shared Cases for Code in Both Languages](#shared-cases-for-code-in-both-languages)
+4. [Test Infrastructure](#test-infrastructure)
+5. [Best Practices](#best-practices)
+6. [Common Pitfalls](#common-pitfalls)
 
 ---
 
@@ -419,6 +420,30 @@ it('uses configuration from MenuContext', () => {
   expect(tracker.config.anonymousThreshold).toBe(3);
 });
 ```
+
+---
+
+## Shared Cases for Code in Both Languages
+
+Some logic is written twice, in C# and TypeScript, such as search filters and replaying a song's log.
+To keep the two the same, put the inputs and expected results in a JSON file that both test suites
+run. Both suites run on every pull request that changes code, so a change to one side alone fails.
+
+The files are in `m4d/ClientApp/src/models/__tests__/`. The client tests import them, and the server
+tests look for them above the test directory.
+
+| File | What it checks | Server test | Client test |
+| --- | --- | --- | --- |
+| `song-queries.json` | v3 searches: reading, writing, descriptions, converting v2, what's refused | `SongQueryTests.cs` | `SongQuery.test.ts` |
+| `user-filter-descriptions.json` | How a filter's user cell is described | `UserFilterDescriptionTests.cs` | `UserFilter.test.ts` |
+| `artists-replay-cases.json` | The `Artists` property, clean names and artist keys | `ArtistsPropertyTests.cs` | `SongArtists.test.ts` |
+| `album-trim-cases.json` | The albums kept in an anonymous song list | `SongHistoryTrimTests.cs` | `SongAlbumTrim.test.ts` |
+
+Plain data, such as a list of names, doesn't need cases: keep one JSON file that both sides read, as
+`artist-aliases.json` does.
+
+Still without shared cases: [v2 search filters](../plans/search-builder.md#phase-1b-the-same-answers-for-v2-on-both-sides)
+and [the rest of song replay](../songs/song-internal-format.md#13-future-improvements).
 
 ---
 
