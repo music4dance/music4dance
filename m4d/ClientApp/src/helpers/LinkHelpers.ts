@@ -3,6 +3,12 @@ import type { DanceType } from "@/models/DanceDatabase/DanceType";
 import type { TempoRange } from "@/models/DanceDatabase/TempoRange";
 import { wordsToKebab } from "./StringHelpers";
 
+/** This page's address within the site, query and hash included, to come back to. Not encoded. */
+export function currentPage(): string {
+  const { pathname, search, hash } = window.location;
+  return `${pathname}${search}${hash}`;
+}
+
 export function danceLink(dance: DanceInstance): string {
   return dance.danceType?.seoName ?? wordsToKebab(dance.name);
 }

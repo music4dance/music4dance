@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { getMenuContext } from "@/helpers/GetMenuContext";
+import { currentPage } from "@/helpers/LinkHelpers";
 
 interface Props {
   featureName: string;
@@ -24,7 +25,7 @@ const modelValue = defineModel<boolean>({ default: false });
 const menuContext = getMenuContext();
 
 // Compute return URL for links
-const returnUrl = computed(() => encodeURIComponent(window.location.pathname));
+const returnUrl = computed(() => encodeURIComponent(currentPage()));
 
 // "Manage external logins" only lets you add a login that isn't linked yet - for a rejected
 // refresh token the Spotify login is already linked, so re-running the OAuth challenge from
