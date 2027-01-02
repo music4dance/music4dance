@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { getMenuContext } from "@/helpers/GetMenuContext";
 
 const props = withDefaults(
   defineProps<{
@@ -17,8 +18,6 @@ const props = withDefaults(
 );
 
 const emit = defineEmits(["click-like"]);
-
-const redirectUrl = `/identity/account/login?returnUrl=${window.location.pathname}${window.location.search}${window.location.hash}`;
 
 const tip = computed(() => {
   if (!props.authenticated) {
@@ -39,7 +38,7 @@ const onClick = async (): Promise<void> => {
   if (props.authenticated) {
     emit("click-like");
   } else {
-    window.location.href = redirectUrl;
+    window.location.href = getMenuContext().getAccountLink("login");
   }
 };
 </script>

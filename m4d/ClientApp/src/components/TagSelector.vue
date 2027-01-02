@@ -6,9 +6,10 @@ import { useFocusTrap } from "@vueuse/integrations/useFocusTrap";
 
 const dropdown = ref<HTMLElement | null>(null);
 const searchInput = ref<HTMLElement | null>(null);
-// A click outside ends the trap and does what it was meant to. By default the trap swallows it, and the
-// trap lasts until the menu has faded out, so "pick a tag, click Save" lost the save. Focus stays with
-// what was clicked; closing the menu any other way puts it back on the button.
+// The trap lasts until the menu has finished closing, and by default it swallows every click outside
+// the menu until then, so a click on "Save Changes" right after adding a tag did nothing. Let an
+// outside click end the trap and go through. It mustn't send focus back to the toggle, which would
+// scroll the page away from what was clicked: only closing the menu any other way does that.
 const { activate, deactivate } = useFocusTrap(dropdown, {
   initialFocus: setInputFocus,
   clickOutsideDeactivates: true,

@@ -3,9 +3,9 @@ import axios, { AxiosError, type InternalAxiosRequestConfig } from "axios";
 import { MenuContext } from "../MenuContext";
 import { resetAntiforgeryTokenForTests } from "@/helpers/AntiforgeryToken";
 
-function mockLocation(pathname: string, search: string = "") {
+function mockLocation(pathname: string, search: string = "", hash: string = "") {
   Object.defineProperty(window, "location", {
-    value: { pathname, search },
+    value: { pathname, search, hash },
     writable: true,
     configurable: true,
   });
@@ -32,6 +32,18 @@ describe("MenuContext.getAccountLink", () => {
       expect(ctx.getAccountLink("register")).toBe(
         `/identity/account/register?returnUrl=${encodeURIComponent("/home/contribute")}`,
       );
+    });
+  });
+
+  describe("when on a page with a search", () => {
+    it("keeps all of it in one value", () => {
+      const search = "?filter=v2-Index-CHA--Rock%20%26%20Roll%2Bcaf%C3%A9&page=2";
+      mockLocation("/song/filtersearch", search, "#top");
+      const link = new MenuContext({}).getAccountLink("login");
+      expect(new URLSearchParams(link.split("?")[1]).get("returnUrl")).toBe(
+        `/song/filtersearch${search}#top`,
+      );
+      expect(link).not.toContain("&");
     });
   });
 

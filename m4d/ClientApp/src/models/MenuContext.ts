@@ -6,6 +6,7 @@ import {
   isAntiforgeryFailure,
   refreshAntiforgeryToken,
 } from "@/helpers/AntiforgeryToken";
+import { currentPage } from "@/helpers/LinkHelpers";
 import type { EngagementConfig } from "./EngagementConfig";
 
 /** The site owner's role: the whole admin area (DanceMusicCoreService.SiteAdminRole). */
@@ -121,12 +122,16 @@ export class MenuContext implements MenuContextInterface {
     return !!this.roles?.includes(role);
   }
 
+  /**
+   * The sign-in or register page, coming back to this one. The address is a value inside returnUrl,
+   * so it has to be encoded, or a search loses everything after its first `&`.
+   */
   public getAccountLink(page: string): string {
     // If already on an identity page, pass through the existing returnUrl rather than chaining
     const isIdentityPage = window.location.pathname.toLowerCase().startsWith("/identity/");
     let returnUrl = isIdentityPage
       ? (new URLSearchParams(window.location.search).get("returnUrl") ?? "/")
-      : window.location.pathname + window.location.search;
+      : currentPage();
     // Normalize blank/whitespace returnUrl to "/" to match server-side fallback
     if (!returnUrl || !returnUrl.trim()) {
       returnUrl = "/";

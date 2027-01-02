@@ -29,18 +29,8 @@ const state = computed(() => {
   return modified ? modified.like : undefined;
 });
 
-const redirect = (() => {
-  const location = window.location;
-  return `${location.pathname}${location.search}${location.hash}`;
-})();
-
-const onClick = (songId: string): void => {
-  if (props.user) {
-    emit("click-like", songId);
-  } else {
-    window.location.href = `/identity/account/login?returnUrl=${redirect}`;
-  }
-};
+// LikeButton sends anyone who isn't signed in to the login page instead
+const onClick = (songId: string): void => emit("click-like", songId);
 </script>
 
 <template>
