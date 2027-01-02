@@ -1,5 +1,3 @@
-import { toTitleCase } from "@/helpers/StringHelpers";
-
 export enum SortOrder {
   Title = "Title",
   Artist = "Artist",
@@ -15,6 +13,13 @@ export enum SortOrder {
   Comments = "Comments",
   Match = "Closest",
   Default = "",
+}
+
+const sortOrders = Object.values(SortOrder).filter((o) => o !== SortOrder.Default);
+
+/** The sort with this name, in any case, or undefined when the site doesn't know it */
+export function findSortOrder(name?: string): SortOrder | undefined {
+  return sortOrders.find((o) => o.toLowerCase() === name?.trim().toLowerCase());
 }
 
 export class SongSort {
@@ -66,8 +71,7 @@ export class SongSort {
   // Clicking the currently-sorted column should flip its direction; clicking a
   // different column should switch to it with the default (ascending) direction.
   public change(order: string): SongSort {
-    const sorder = toTitleCase(order);
-    if (sorder === this.id) {
+    if (this.id && findSortOrder(order) === this.id) {
       const direction = this.direction === "desc" ? undefined : "desc";
       return SongSort.fromParts(this.id, direction, this.hasQuery);
     } else {
@@ -177,14 +181,16 @@ export class SongSort {
     }
   }
 
+  // No sort, or one the site doesn't know, is the default. Mirrors the SongSort constructor on the
+  // server
   private normalize(query?: string): string {
-    if (!query) {
+    const parts = (query ?? "").split("_").map((p) => p.trim());
+    const id = findSortOrder(parts[0]);
+    if (!id) {
       return "";
     }
 
-    const parts = query.split("_").map((p) => p.trim());
-    const id = toTitleCase(parts[0] || "");
-    const descending = parts.length === 2 && parts[1]?.toLowerCase() === "desc";
+    const descending = parts[1]?.toLowerCase() === "desc";
     // The best match first is the only way round that one goes
     return id + (descending && id !== SortOrder.Match ? "_desc" : "");
   }

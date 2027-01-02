@@ -10,6 +10,7 @@ import { KeywordQuery } from "./KeywordQuery";
 import { TagQuery } from "./TagQuery";
 
 const subChar = "\u001a";
+const defaultAction = "Index";
 
 @jsonObject
 export class SongFilter {
@@ -31,17 +32,21 @@ export class SongFilter {
     if (filter.version > 1) {
       idx += 1;
     }
-    filter.action = SongFilter.readCell(cells, idx++);
+    filter.action = SongFilter.readCell(cells, idx++) ?? defaultAction;
     filter.dances = SongFilter.readCell(cells, idx++);
     filter.sortOrder = SongFilter.readCell(cells, idx++);
     filter.searchString = SongFilter.readCell(cells, idx++);
     filter.purchase = SongFilter.readCell(cells, idx++);
     filter.user = SongFilter.readCell(cells, idx++);
-    filter.tempoMin = SongFilter.readTempoCell(cells, idx++);
-    filter.tempoMax = SongFilter.readTempoCell(cells, idx++);
+    [filter.tempoMin, filter.tempoMax] = SongFilter.orderRange(
+      SongFilter.readTempoCell(cells, idx++),
+      SongFilter.readTempoCell(cells, idx++),
+    );
     if (filter.version > 1) {
-      filter.lengthMin = SongFilter.readNumberCell(cells, idx++);
-      filter.lengthMax = SongFilter.readNumberCell(cells, idx++);
+      [filter.lengthMin, filter.lengthMax] = SongFilter.orderRange(
+        SongFilter.readNumberCell(cells, idx++),
+        SongFilter.readNumberCell(cells, idx++),
+      );
     }
     filter.page = SongFilter.readNumberCell(cells, idx++);
     filter.tags = SongFilter.readCell(cells, idx++);
@@ -100,6 +105,11 @@ export class SongFilter {
     return SongFilter.readNumberCell(cells, index, /^-?\d+(\.\d+)?$/);
   }
 
+  // Like the server, 0 is no limit, and a range the wrong way round is turned the right way
+  private static orderRange(min?: number, max?: number): [number | undefined, number | undefined] {
+    return min && max && min > max ? [max, min] : [min || undefined, max || undefined];
+  }
+
   @jsonMember(Number) public version?: number = 1;
   @jsonMember(String) public action?: string = "index";
   @jsonMember(String) public searchString?: string;
@@ -139,7 +149,7 @@ export class SongFilter {
     const level = this.level ? this.level : "";
 
     const ret =
-      `v2-${this.action}-${this.encode(this.danceQuery.query)}-${this.encode(this.sortOrder)}-` +
+      `v2-${this.action ?? defaultAction}-${this.encode(this.danceQuery.query)}-${this.encode(this.sortOrder)}-` +
       `${this.encode(this.searchString)}-${this.encode(this.purchase)}-${this.encode(this.user)}-` +
       `${tempoMin}-${tempoMax}-${lengthMin}-${lengthMax}-${this.cleanPage}-${this.encode(
         this.tags,
@@ -186,7 +196,7 @@ export class SongFilter {
   // search actions (e.g. "azure+raw+") don't have their own route; they're all
   // served by the AzureSearch action.
   public get targetAction(): string {
-    return this.isAzure ? "azuresearch" : (this.action ?? "index");
+    return this.isAzure ? "azuresearch" : (this.action ?? defaultAction);
   }
 
   public get keywordQuery(): KeywordQuery {
@@ -259,7 +269,7 @@ export class SongFilter {
       !this.keywordQuery.isLucene &&
       this.danceQuery.isSimple &&
       this.userFilter.isDefault(user) &&
-      !this.sortOrder?.startsWith(SortOrder.Comments)
+      this.sort.id !== SortOrder.Comments
     );
   }
 
@@ -383,9 +393,7 @@ export class SongFilter {
   }
 
   private get describeComments(): string {
-    return this.sortOrder?.startsWith(SortOrder.Comments)
-      ? "including only songs with comments"
-      : "";
+    return this.sort.id === SortOrder.Comments ? "including only songs with comments" : "";
   }
 
   private get describeSort(): string {

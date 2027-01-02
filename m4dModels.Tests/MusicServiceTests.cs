@@ -9,6 +9,7 @@ public class MusicServiceTests
         Assert.IsNull(MusicService.FormatPurchaseFilter(""));
         Assert.IsNull(MusicService.FormatPurchaseFilter("BZY"));
         Assert.AreEqual("Amazon, Spotify", MusicService.FormatPurchaseFilter("AS"));
+        Assert.AreEqual("Amazon, Spotify", MusicService.FormatPurchaseFilter("as"));
         Assert.AreEqual("ITunes", MusicService.FormatPurchaseFilter("I", "; "));
     }
 }

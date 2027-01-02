@@ -15,20 +15,7 @@ public class SongQueryTests
     public static async Task ClassInitialize(TestContext _)
     {
         await DanceMusicTester.LoadDances();
-        s_cases = LoadCases("song-queries.json");
-    }
-
-    private static JObject LoadCases(string name)
-    {
-        var relative = Path.Combine("m4d", "ClientApp", "src", "models", "__tests__", name);
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir != null && !File.Exists(Path.Combine(dir.FullName, relative)))
-        {
-            dir = dir.Parent;
-        }
-
-        return JObject.Parse(File.ReadAllText(Path.Combine(
-            dir?.FullName ?? throw new FileNotFoundException(relative), relative)));
+        s_cases = SharedCases.Load("song-queries.json");
     }
 
     // Each side writes a v2 filter in its own way ("." or nothing for an empty cell), so compare
@@ -167,7 +154,7 @@ public class SongQueryTests
     [TestMethod]
     public void UserClauses_ReadAsTheyDoInV2()
     {
-        foreach (var c in LoadCases("user-filter-descriptions.json")["cases"]!)
+        foreach (var c in SharedCases.Load("user-filter-descriptions.json")["cases"]!)
         {
             var cell = (string)c["cell"]!;
             foreach (var clause in UserFilter.Parse(cell).Clauses)

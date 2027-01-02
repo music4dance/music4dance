@@ -1,7 +1,7 @@
 # Search Builder: AND, OR, NOT and Groups in Advanced Search
 
 **Type:** Plan
-**Status:** Partially implemented (Phases 0 and 1; [Phase 1b](#phase-1b-the-same-answers-for-v2-on-both-sides) is next)
+**Status:** Partially implemented (Phases 0, 1 and [1b](#phase-1b-the-same-answers-for-v2-on-both-sides); [Phase 2](#phase-2-the-engine) is next)
 **Last verified:** 2027-01-01 (the format, the v2 conversion and the model, against the Phase 1 code); 2026-12-31 (other code references and usage numbers; the Azure Search behavior was tried on the test index, with the results in [Phase 0](#phase-0-groundwork))
 **Code:** `m4dModels/Query/`, `m4d/ClientApp/src/models/Query/`, `m4dModels/SongFilter.cs`, `m4d/ClientApp/src/models/SongFilter.ts`, `m4d/ClientApp/src/pages/advanced-search/App.vue`, `m4d/Services/SongSearch.cs`, `m4dModels/SongIndex.cs`, `m4dModels.Sandbox/SongIndexLocal.cs`
 
@@ -688,57 +688,36 @@ and TypeScript ([Model](#model)). Nothing on the site uses them yet: a v3 string
 
 ### Phase 1b: the same answers for v2 on both sides
 
-Size S. Do this before Phase 2, which changes `SongFilter` in both languages.
+**Done 2027-01-01.** `SongFilter` and its cell classes (`DanceQuery`, `SongSort`, `TagQuery` and the
+rest) are written in both languages. They had no shared cases, and reviews kept finding differences.
+Phase 2 changes both sides, so they had to agree first.
 
-`SongFilter` and its cell classes (`DanceQuery`, `DanceQueryItem`, `KeywordQuery`, `TagQuery`,
-`TagList`, `SongSort`, and `UserFilter` and `UserQuery` apart from their descriptions) are written
-twice with no shared cases, and reviews keep finding differences between the two. The v3 model has
-shared cases and doesn't have the problem. On 2027-01-01, 3,935 made-up v2 searches were run through
-both sides:
+- **Shared v2 cases:** `song-filters.json`, beside `song-queries.json`, is run by both suites. A case
+  is a filter string with its cells, the string written back, the dance it's scoped to and the sort
+  that applies. Where the server differs on purpose, the case has the server's values and says why.
+- **The comparison:** `node scripts/compare-search-models.mjs` runs about 4,000 made-up searches
+  through both sides and lists what differs, in about 15 seconds. It needs no expected answers, so it
+  finds what nobody thought to write a case for. Run it when search code changes; it isn't a CI check.
+  It found no differences with three different seeds, in `SongFilter` or in the conversion to
+  `SongQuery`.
+- **A rule in `CLAUDE.md`:** a change to logic that exists in both languages comes with a shared case.
 
-| What was compared | Result |
-| --- | --- |
-| `SongFilter` descriptions, on 91 searches that each change one thing | 70 differ only in punctuation or capitals, and 21 in what they say |
-| `SongQuery` descriptions of the same searches, and of random ones | No differences in the 3,769 that convert on both sides |
-| Converting to `SongQuery` | 113 convert on the client only, every one because of a lower-case `and,` |
+What the comparison found, and now reads the same on both sides:
 
-People see both descriptions. The heading on the results page and the Advanced Search form use the
-client's; page titles and metadata, My Searches and Spotify playlists use the server's.
+| Input | Before | Now |
+| --- | --- | --- |
+| Tempo or length the wrong way round (`120-100`) | The client didn't swap them | Swapped |
+| Sort in another case (`TEMPO`) | "sorted by TEMPO from A to Z" on the client | Tempo |
+| A sort that doesn't exist (`Bogus`) | "sorted by Bogus from A to Z" on the client | The default sort |
+| `and,CHA,RMB` | The server took `and` for a dance, so the filter wasn't valid | `AND` |
+| No action (`v2--CHA`, or an empty string) | The client wrote `v2-undefined` | `Index` |
+| A tempo or length of 0 | The server searched for, and described, "greater than 0" | No limit |
+| Services in lower case (`is`) | The server filtered by them, but said "available on ." | Named |
 
-**1. Shared v2 cases.** Add `song-filters.json` beside `song-queries.json`, run by both suites. Each
-case is a filter string with what it reads as: the cells, the string written back, whether it's a
-single dance, the scope dance and the sort. Two rules:
-
-- A case may say that the two sides differ, and why (`"differs": "the server writes . for an empty
-  cell"`). Some differences are deliberate, and this is where to look them up.
-- Four server test classes each have their own code to find and load a case file. Share one helper.
-
-**2. Fix what the comparison found.**
-
-| Input | Server | Client | Make both |
-| --- | --- | --- | --- |
-| Tempo or length the wrong way round (`120-100`) | Swaps them | Keeps them: "between 120 and 100" | Swap |
-| Sort in another case (`TEMPO`) | Reads it as Tempo | "sorted by TEMPO from A to Z" | Read it as Tempo |
-| A sort that doesn't exist (`Bogus`) | The default sort | "sorted by Bogus from A to Z" | The default sort |
-| `and,CHA,RMB` | Takes `and` for a dance, so the filter isn't valid | Reads it as `AND` | Read it as `AND` |
-| No action (`v2--CHA`, or an empty string) | `Index` | Writes `v2-undefined` | `Index` |
-| A tempo of 0 | "greater than 0", and v3 when converted | No limit | No limit |
-| Services in lower case (`is`) | Filters by them, but says "available on ." | Names them | Name them |
-
-Differences in description wording aren't in the table, because Phase 2 removes them.
-
-**3. Keep the comparison.** Turn the throwaway script into `scripts/compare-search-models`: make
-random filters, run both sides, and list what differs. It needs no expected answers, so it finds what
-nobody thought to write a case for. It takes under a minute. Run it when search code changes; it
-isn't a CI check. To avoid a new project, each side can be a test that is skipped unless an
-environment variable names the input file.
-
-**4. Add a rule to `CLAUDE.md`:** a change to a class that exists in both languages comes with a
-shared case.
-
-Considered and left out: generating the TypeScript from the C#, which covers data and not behavior;
-and running one implementation in both places, which needs a lot of machinery when the form has to
-describe a search as it's edited.
+`SongFilter` descriptions still differ in wording: of 91 searches that each change one thing, 70 differ
+only in punctuation or capitals and 21 in what they say. People see both, since the results page uses
+the client's, and page titles, My Searches and Spotify playlists use the server's. Phase 2 replaces
+both, and `--descriptions` adds them to the comparison.
 
 ### Phase 2: the engine
 
@@ -805,9 +784,9 @@ In rough order of value for effort. Each stands alone.
 
 ## Testing
 
-- **Shared fixtures** in both test suites (done for v3 in Phase 1; v2 in
-  [Phase 1b](#phase-1b-the-same-answers-for-v2-on-both-sides); OData to add in Phase 2).
-- **Server against client:** the comparison script from Phase 1b, when search code changes.
+- **Shared fixtures** in both test suites (done for v3 in Phase 1 and v2 in Phase 1b; OData to add in
+  Phase 2).
+- **Server against client:** `scripts/compare-search-models.mjs`, when search code changes.
 - **Random trees:** write and read back; compiled OData compared with the in-memory test.
 - **Parity:** convert v2 searches with made-up user names to trees, and check that both compile
   paths return the same songs in the sandbox.

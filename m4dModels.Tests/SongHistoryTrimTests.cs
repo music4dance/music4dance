@@ -9,27 +9,7 @@ namespace m4dModels.Tests;
 [TestClass]
 public class SongHistoryTrimTests
 {
-    private static string FindRepoFile(string relativePath)
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir != null)
-        {
-            var candidate = Path.Combine(dir.FullName, relativePath);
-            if (File.Exists(candidate))
-            {
-                return candidate;
-            }
-            dir = dir.Parent;
-        }
-        throw new FileNotFoundException(relativePath);
-    }
-
-    private static IEnumerable<JToken> Cases()
-    {
-        var path = FindRepoFile(Path.Combine(
-            "m4d", "ClientApp", "src", "models", "__tests__", "album-trim-cases.json"));
-        return JObject.Parse(File.ReadAllText(path))["cases"]!;
-    }
+    private static IEnumerable<JToken> Cases() => SharedCases.Load("album-trim-cases.json")["cases"]!;
 
     private static SongHistory History(IEnumerable<string> log)
     {

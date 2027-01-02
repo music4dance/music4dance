@@ -1,8 +1,6 @@
 import { safeDanceDatabase } from "@/helpers/DanceEnvironmentManager";
 import { DanceGroup } from "../DanceDatabase/DanceGroup";
-import { SongSort, SortOrder } from "../SongSort";
-
-const orders = Object.values(SortOrder).filter((o) => o !== SortOrder.Default);
+import { findSortOrder, SongSort, SortOrder } from "../SongSort";
 
 /**
  * A v3 filter's sort: a SongSort that can also name the dance whose rating or tempo it goes by,
@@ -23,7 +21,7 @@ export class QuerySort {
   /** Undefined when it isn't one, or names a sort or a dance the site doesn't know */
   public static parse(text: string): QuerySort | undefined {
     const match = /^([a-z]+)(?:@([a-z0-9]+))?(_desc)?$/i.exec(text);
-    const id = orders.find((o) => o.toLowerCase() === match?.[1]?.toLowerCase());
+    const id = findSortOrder(match?.[1]);
     if (!match || !id) {
       return undefined;
     }

@@ -59,7 +59,7 @@ public class DanceQuery
                 .Where(s => !string.IsNullOrEmpty(s))
                 .ToList();
 
-            if (items.Count > 0 && string.Equals(items[0], And))
+            if (items.Count > 0 && string.Equals(items[0], And, StringComparison.OrdinalIgnoreCase))
             {
                 items.RemoveAt(0);
             }

@@ -15,27 +15,10 @@ public class UserFilterDescriptionTests
         await DanceMusicTester.LoadDances();
     }
 
-    private static string FindRepoFile(string relativePath)
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir != null)
-        {
-            var candidate = Path.Combine(dir.FullName, relativePath);
-            if (File.Exists(candidate))
-            {
-                return candidate;
-            }
-            dir = dir.Parent;
-        }
-        throw new FileNotFoundException(relativePath);
-    }
-
     [TestMethod]
     public void Description_MatchesTheSharedCases()
     {
-        var path = FindRepoFile(Path.Combine(
-            "m4d", "ClientApp", "src", "models", "__tests__", "user-filter-descriptions.json"));
-        var cases = JObject.Parse(File.ReadAllText(path))["cases"]!;
+        var cases = SharedCases.Load("user-filter-descriptions.json")["cases"]!;
 
         foreach (var c in cases)
         {

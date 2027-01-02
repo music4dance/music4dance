@@ -430,11 +430,12 @@ To keep the two the same, put the inputs and expected results in a JSON file tha
 run. Both suites run on every pull request that changes code, so a change to one side alone fails.
 
 The files are in `m4d/ClientApp/src/models/__tests__/`. The client tests import them, and the server
-tests look for them above the test directory.
+tests load them with `SharedCases.Load("song-filters.json")` (`m4dModels.Tests/SharedCases.cs`).
 
 | File | What it checks | Server test | Client test |
 | --- | --- | --- | --- |
 | `song-queries.json` | v3 searches: reading, writing, descriptions, converting v2, what's refused | `SongQueryTests.cs` | `SongQuery.test.ts` |
+| `song-filters.json` | v2 searches: reading, writing, sorts and scope dances | `SongFilterCaseTests.cs` | `SongFilterCases.test.ts` |
 | `user-filter-descriptions.json` | How a filter's user cell is described | `UserFilterDescriptionTests.cs` | `UserFilter.test.ts` |
 | `artists-replay-cases.json` | The `Artists` property, clean names and artist keys | `ArtistsPropertyTests.cs` | `SongArtists.test.ts` |
 | `album-trim-cases.json` | The albums kept in an anonymous song list | `SongHistoryTrimTests.cs` | `SongAlbumTrim.test.ts` |
@@ -442,8 +443,15 @@ tests look for them above the test directory.
 Plain data, such as a list of names, doesn't need cases: keep one JSON file that both sides read, as
 `artist-aliases.json` does.
 
-Still without shared cases: [v2 search filters](../plans/search-builder.md#phase-1b-the-same-answers-for-v2-on-both-sides)
-and [the rest of song replay](../songs/song-internal-format.md#13-future-improvements).
+If the two sides differ on purpose, say so in the case instead of leaving it out. In
+`song-filters.json`, `server` has the server's values and `differs` has the reason.
+
+For searches there's also `node scripts/compare-search-models.mjs`. It runs about 4,000 made-up
+searches through both sides and lists what differs, so it can find a case nobody wrote. Run it when
+code that reads, writes or describes a search changes, then add a case for anything it finds.
+
+Still without shared cases:
+[the rest of song replay](../songs/song-internal-format.md#13-future-improvements).
 
 ---
 

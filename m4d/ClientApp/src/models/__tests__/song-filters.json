@@ -1,0 +1,609 @@
+{
+  "description": "What a v2 (or v1) filter string reads as, shared by SongFilterCases.test.ts (client) and SongFilterCaseTests.cs (server). `reads` has what isn't empty: the cells, then `written` (the string written back, with nothing in the empty cells), whether it's raw, names an unknown dance, is for a single dance or for all of its dances, the dance marked with a * (`scopeDance`), and the sort that applies. `says` is phrases that both descriptions contain. Where the server differs on purpose, `server` has its values and `differs` says why. v3 filters are in song-queries.json.",
+  "cases": [
+    {
+      "filter": "v2-Index",
+      "reads": {
+        "version": 2,
+        "action": "Index",
+        "written": "v2-Index",
+        "sort": "Dances"
+      }
+    },
+    {
+      "filter": "v2-index",
+      "reads": {
+        "version": 2,
+        "action": "index",
+        "written": "v2-index",
+        "sort": "Dances"
+      }
+    },
+    {
+      "filter": "",
+      "reads": {
+        "version": 1,
+        "action": "Index",
+        "written": "v2-Index",
+        "sort": "Dances"
+      },
+      "server": {
+        "version": 0,
+        "written": null
+      },
+      "differs": "The server writes the plain index as an empty string, and reads that as no version"
+    },
+    {
+      "filter": "Index",
+      "reads": {
+        "version": 1,
+        "action": "Index",
+        "written": "v2-Index",
+        "sort": "Dances"
+      },
+      "server": {
+        "written": null
+      },
+      "differs": "The server writes the plain index as an empty string"
+    },
+    {
+      "filter": "Index-SLS,CHA-Title-moon--\\-me|h-100-120-2-+Pop:Music-1",
+      "reads": {
+        "version": 1,
+        "action": "Index",
+        "dances": "SLS,CHA",
+        "sortOrder": "Title",
+        "searchString": "moon",
+        "user": "-me|h",
+        "tempoMin": 100,
+        "tempoMax": 120,
+        "page": 2,
+        "tags": "+Pop:Music",
+        "level": 1,
+        "written": "v2-Index-SLS,CHA-Title-moon--\\-me|h-100-120---2-+Pop:Music-1",
+        "sort": "Title"
+      },
+      "server": {
+        "written": "Index-SLS,CHA-Title-moon--\\-me|h-100-120-2-+Pop:Music-1"
+      },
+      "differs": "The server writes a v1 filter as v1"
+    },
+    {
+      "filter": "V2-Advanced-CHA-.-.-.-.-.-.-.-.-.-.",
+      "reads": {
+        "version": 2,
+        "action": "Advanced",
+        "dances": "CHA",
+        "written": "v2-Advanced-CHA",
+        "singleDance": true,
+        "sort": "Dances"
+      }
+    },
+    {
+      "filter": "v2--CHA",
+      "reads": {
+        "version": 2,
+        "action": "Index",
+        "dances": "CHA",
+        "written": "v2-Index-CHA",
+        "singleDance": true,
+        "sort": "Dances"
+      }
+    },
+    {
+      "filter": "v2-newmusic--Created",
+      "reads": {
+        "version": 2,
+        "action": "newmusic",
+        "sortOrder": "Created",
+        "written": "v2-newmusic--Created",
+        "sort": "Created"
+      }
+    },
+    {
+      "filter": "v2-Advanced------120-100",
+      "reads": {
+        "version": 2,
+        "action": "Advanced",
+        "tempoMin": 100,
+        "tempoMax": 120,
+        "written": "v2-Advanced------100-120",
+        "sort": "Dances"
+      },
+      "says": ["tempo between 100 and 120"]
+    },
+    {
+      "filter": "v2-Advanced--------300-60",
+      "reads": {
+        "version": 2,
+        "action": "Advanced",
+        "lengthMin": 60,
+        "lengthMax": 300,
+        "written": "v2-Advanced--------60-300",
+        "sort": "Dances"
+      },
+      "says": ["length between 60 and 300"]
+    },
+    {
+      "filter": "v2-Advanced------99.5",
+      "reads": {
+        "version": 2,
+        "action": "Advanced",
+        "tempoMin": 99.5,
+        "written": "v2-Advanced------99.5",
+        "sort": "Dances"
+      }
+    },
+    {
+      "filter": "v2-Advanced------100.0-120.0",
+      "reads": {
+        "version": 2,
+        "action": "Advanced",
+        "tempoMin": 100,
+        "tempoMax": 120,
+        "written": "v2-Advanced------100-120",
+        "sort": "Dances"
+      },
+      "server": {
+        "written": "v2-Advanced------100.0-120.0"
+      },
+      "differs": "The server keeps the decimals it was given"
+    },
+    {
+      "filter": "v2-Advanced------0-120",
+      "reads": {
+        "version": 2,
+        "action": "Advanced",
+        "tempoMax": 120,
+        "written": "v2-Advanced-------120",
+        "sort": "Dances"
+      },
+      "says": ["tempo less than 120"]
+    },
+    {
+      "filter": "v2-Advanced------100-0",
+      "reads": {
+        "version": 2,
+        "action": "Advanced",
+        "tempoMin": 100,
+        "written": "v2-Advanced------100",
+        "sort": "Dances"
+      },
+      "says": ["tempo greater than 100"]
+    },
+    {
+      "filter": "v2-Advanced------0",
+      "reads": {
+        "version": 2,
+        "action": "Advanced",
+        "written": "v2-Advanced",
+        "sort": "Dances"
+      }
+    },
+    {
+      "filter": "v2-Advanced--------0-300",
+      "reads": {
+        "version": 2,
+        "action": "Advanced",
+        "lengthMax": 300,
+        "written": "v2-Advanced---------300",
+        "sort": "Dances"
+      },
+      "says": ["length less than 300"]
+    },
+    {
+      "filter": "v2-Advanced------fast-slow-1.5",
+      "reads": {
+        "version": 2,
+        "action": "Advanced",
+        "written": "v2-Advanced",
+        "sort": "Dances"
+      }
+    },
+    {
+      "filter": "v2-Advanced--TEMPO",
+      "reads": {
+        "version": 2,
+        "action": "Advanced",
+        "sortOrder": "TEMPO",
+        "written": "v2-Advanced--TEMPO",
+        "sort": "Tempo"
+      },
+      "says": ["sorted by Tempo from slowest to fastest"]
+    },
+    {
+      "filter": "v2-Advanced--tempo_DESC",
+      "reads": {
+        "version": 2,
+        "action": "Advanced",
+        "sortOrder": "tempo_DESC",
+        "written": "v2-Advanced--tempo_DESC",
+        "sort": "Tempo_desc"
+      },
+      "says": ["sorted by Tempo from fastest to slowest"]
+    },
+    {
+      "filter": "v2-Advanced--Title_asc",
+      "reads": {
+        "version": 2,
+        "action": "Advanced",
+        "sortOrder": "Title_asc",
+        "written": "v2-Advanced--Title_asc",
+        "sort": "Title"
+      }
+    },
+    {
+      "filter": "v2-Advanced--Bogus",
+      "reads": {
+        "version": 2,
+        "action": "Advanced",
+        "sortOrder": "Bogus",
+        "written": "v2-Advanced--Bogus",
+        "sort": "Dances"
+      },
+      "says": ["sorted by Dance Rating from most popular"]
+    },
+    {
+      "filter": "v2-Advanced--Bogus_desc-moon",
+      "reads": {
+        "version": 2,
+        "action": "Advanced",
+        "sortOrder": "Bogus_desc",
+        "searchString": "moon",
+        "written": "v2-Advanced--Bogus_desc-moon",
+        "sort": "Closest"
+      }
+    },
+    {
+      "filter": "v2-Advanced--Closest_desc-moon river",
+      "reads": {
+        "version": 2,
+        "action": "Advanced",
+        "sortOrder": "Closest_desc",
+        "searchString": "moon river",
+        "written": "v2-Advanced--Closest_desc-moon river",
+        "sort": "Closest"
+      }
+    },
+    {
+      "filter": "v2-Advanced--Closest",
+      "reads": {
+        "version": 2,
+        "action": "Advanced",
+        "sortOrder": "Closest",
+        "written": "v2-Advanced--Closest",
+        "sort": "Dances"
+      }
+    },
+    {
+      "filter": "v2-Advanced---moon river",
+      "reads": {
+        "version": 2,
+        "action": "Advanced",
+        "searchString": "moon river",
+        "written": "v2-Advanced---moon river",
+        "sort": "Closest"
+      }
+    },
+    {
+      "filter": "v2-Advanced--comments",
+      "reads": {
+        "version": 2,
+        "action": "Advanced",
+        "sortOrder": "comments",
+        "written": "v2-Advanced--comments",
+        "sort": "Comments"
+      },
+      "says": ["sorted by Comments"]
+    },
+    {
+      "filter": "v2-Advanced-CHA",
+      "reads": {
+        "version": 2,
+        "action": "Advanced",
+        "dances": "CHA",
+        "written": "v2-Advanced-CHA",
+        "singleDance": true,
+        "sort": "Dances"
+      }
+    },
+    {
+      "filter": "v2-Advanced-cha",
+      "reads": {
+        "version": 2,
+        "action": "Advanced",
+        "dances": "cha",
+        "written": "v2-Advanced-cha",
+        "singleDance": true,
+        "sort": "Dances"
+      }
+    },
+    {
+      "filter": "v2-Advanced-LTN",
+      "reads": {
+        "version": 2,
+        "action": "Advanced",
+        "dances": "LTN",
+        "written": "v2-Advanced-LTN",
+        "sort": "Dances"
+      }
+    },
+    {
+      "filter": "v2-Advanced-CHA,RMB",
+      "reads": {
+        "version": 2,
+        "action": "Advanced",
+        "dances": "CHA,RMB",
+        "written": "v2-Advanced-CHA,RMB",
+        "sort": "Dances"
+      },
+      "says": ["any of Cha Cha or Rumba"]
+    },
+    {
+      "filter": "v2-Advanced-AND,CHA,RMB",
+      "reads": {
+        "version": 2,
+        "action": "Advanced",
+        "dances": "AND,CHA,RMB",
+        "written": "v2-Advanced-AND,CHA,RMB",
+        "sort": "Dances",
+        "allDances": true
+      },
+      "says": ["all of Cha Cha and Rumba"]
+    },
+    {
+      "filter": "v2-Advanced-and,CHA,RMB",
+      "reads": {
+        "version": 2,
+        "action": "Advanced",
+        "dances": "and,CHA,RMB",
+        "written": "v2-Advanced-and,CHA,RMB",
+        "sort": "Dances",
+        "allDances": true
+      },
+      "says": ["all of Cha Cha and Rumba"]
+    },
+    {
+      "filter": "v2-Advanced-ADX,CHA,RMB",
+      "reads": {
+        "version": 2,
+        "action": "Advanced",
+        "dances": "ADX,CHA,RMB",
+        "written": "v2-Advanced-AND,CHA,RMB",
+        "sort": "Dances",
+        "allDances": true
+      },
+      "server": {
+        "written": "v2-Advanced-ADX,CHA,RMB"
+      },
+      "differs": "The server keeps the old operator, and reads it as AND"
+    },
+    {
+      "filter": "v2-Advanced-OOX,CHA,RMB",
+      "reads": {
+        "version": 2,
+        "action": "Advanced",
+        "dances": "OOX,CHA,RMB",
+        "written": "v2-Advanced-CHA,RMB",
+        "sort": "Dances"
+      },
+      "server": {
+        "written": "v2-Advanced-OOX,CHA,RMB"
+      },
+      "differs": "The server keeps the old operator, and reads it as any of the dances"
+    },
+    {
+      "filter": "v2-Advanced-ALL",
+      "reads": {
+        "version": 2,
+        "action": "Advanced",
+        "dances": "ALL",
+        "written": "v2-Advanced",
+        "sort": "Dances"
+      },
+      "server": {
+        "written": "v2-Advanced-ALL"
+      },
+      "differs": "The server keeps ALL, and reads it as no dances"
+    },
+    {
+      "filter": "v2-Advanced-CHA*,RMB-Dances",
+      "reads": {
+        "version": 2,
+        "action": "Advanced",
+        "dances": "CHA*,RMB",
+        "sortOrder": "Dances",
+        "written": "v2-Advanced-CHA*,RMB-Dances",
+        "scopeDance": "CHA",
+        "sort": "Dances"
+      }
+    },
+    {
+      "filter": "v2-Advanced-CHA,LTN*sls-Tempo",
+      "reads": {
+        "version": 2,
+        "action": "Advanced",
+        "dances": "CHA,LTN*sls",
+        "sortOrder": "Tempo",
+        "written": "v2-Advanced-CHA,LTN*sls-Tempo",
+        "scopeDance": "SLS",
+        "sort": "Tempo"
+      }
+    },
+    {
+      "filter": "v2-Advanced-CHA+5|+International:Style,RMB",
+      "reads": {
+        "version": 2,
+        "action": "Advanced",
+        "dances": "CHA+5|+International:Style,RMB",
+        "written": "v2-Advanced-CHA+5|+International:Style,RMB",
+        "sort": "Dances"
+      }
+    },
+    {
+      "filter": "v2-Advanced-CHA,XXX",
+      "reads": {
+        "version": 2,
+        "action": "Advanced",
+        "dances": "CHA,XXX",
+        "written": "v2-Advanced-CHA,XXX",
+        "unknownDance": true,
+        "sort": "Dances"
+      }
+    },
+    {
+      "filter": "v2-Advanced----IS",
+      "reads": {
+        "version": 2,
+        "action": "Advanced",
+        "purchase": "IS",
+        "written": "v2-Advanced----IS",
+        "sort": "Dances"
+      },
+      "says": ["available on iTunes or Spotify"]
+    },
+    {
+      "filter": "v2-Advanced----is",
+      "reads": {
+        "version": 2,
+        "action": "Advanced",
+        "purchase": "is",
+        "written": "v2-Advanced----is",
+        "sort": "Dances"
+      },
+      "says": ["available on iTunes or Spotify"]
+    },
+    {
+      "filter": "v2-Advanced----NR",
+      "reads": {
+        "version": 2,
+        "action": "Advanced",
+        "purchase": "NR",
+        "written": "v2-Advanced----NR",
+        "sort": "Dances"
+      },
+      "says": ["not available on ISRC"]
+    },
+    {
+      "filter": "v2-Advanced----SNA",
+      "reads": {
+        "version": 2,
+        "action": "Advanced",
+        "purchase": "SNA",
+        "written": "v2-Advanced----SNA",
+        "sort": "Dances"
+      }
+    },
+    {
+      "filter": "v2-Advanced---a\\-b---------",
+      "reads": {
+        "version": 2,
+        "action": "Advanced",
+        "searchString": "a-b",
+        "written": "v2-Advanced---a\\-b",
+        "sort": "Closest"
+      }
+    },
+    {
+      "filter": "v2-Advanced---`Artist:(Pink)",
+      "reads": {
+        "version": 2,
+        "action": "Advanced",
+        "searchString": "`Artist:(Pink)",
+        "written": "v2-Advanced---`Artist:(Pink)",
+        "sort": "Closest"
+      }
+    },
+    {
+      "filter": "v2-Advanced-----\\-me|h;+jane|a",
+      "reads": {
+        "version": 2,
+        "action": "Advanced",
+        "user": "-me|h;+jane|a",
+        "written": "v2-Advanced-----\\-me|h;+jane|a",
+        "sort": "Dances"
+      }
+    },
+    {
+      "filter": "v2-Advanced----------3",
+      "reads": {
+        "version": 2,
+        "action": "Advanced",
+        "page": 3,
+        "written": "v2-Advanced----------3",
+        "sort": "Dances"
+      }
+    },
+    {
+      "filter": "v2-Advanced----------1",
+      "reads": {
+        "version": 2,
+        "action": "Advanced",
+        "page": 1,
+        "written": "v2-Advanced",
+        "sort": "Dances"
+      },
+      "server": {
+        "written": "v2-Advanced----------1"
+      },
+      "differs": "The server writes page 1, which is where every search starts"
+    },
+    {
+      "filter": "v2-Advanced-----------^+Holiday:Other|\\-Pop:Music-3",
+      "reads": {
+        "version": 2,
+        "action": "Advanced",
+        "tags": "^+Holiday:Other|-Pop:Music",
+        "level": 3,
+        "written": "v2-Advanced-----------^+Holiday:Other|\\-Pop:Music-3",
+        "sort": "Dances"
+      }
+    },
+    {
+      "filter": "azure+advanced-CHA",
+      "reads": {
+        "version": 1,
+        "action": "azure+advanced",
+        "dances": "CHA",
+        "written": "v2-azure+advanced-CHA",
+        "singleDance": true,
+        "sort": "Dances"
+      },
+      "server": {
+        "action": "Advanced",
+        "written": "Advanced-CHA"
+      },
+      "differs": "The server reads the old advanced and simple searches as today's, and keeps them as v1"
+    },
+    {
+      "filter": "azure+simple-CHA",
+      "reads": {
+        "version": 1,
+        "action": "azure+simple",
+        "dances": "CHA",
+        "written": "v2-azure+simple-CHA",
+        "singleDance": true,
+        "sort": "Dances"
+      },
+      "server": {
+        "action": "Index",
+        "written": "Index-CHA"
+      },
+      "differs": "The server reads the old advanced and simple searches as today's, and keeps them as v1"
+    },
+    {
+      "filter": "azure+raw+lucene-DanceTags/any(t: t eq 'Salsa')-dance_SLS/Votes desc-moon-My search",
+      "reads": {
+        "version": 1,
+        "action": "azure+raw+lucene",
+        "dances": "DanceTags/any(t: t eq 'Salsa')",
+        "sortOrder": "dance_SLS/Votes desc",
+        "searchString": "moon",
+        "purchase": "My search",
+        "written": "azure+raw+lucene-DanceTags/any(t: t eq 'Salsa')-dance_SLS/Votes desc-moon-My search",
+        "raw": true,
+        "sort": "Closest"
+      }
+    }
+  ]
+}
