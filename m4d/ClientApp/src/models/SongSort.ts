@@ -49,9 +49,11 @@ export class SongSort {
     return this.computedId;
   }
 
+  // Closest match is the default by name: without a keyword search there's nothing to match, and the
+  // server goes by dance rating
   private get computedId(): string {
-    return this.data
-      ? (this.data.split("_")[0] ?? "")
+    return this.id && this.id !== SortOrder.Match
+      ? this.id
       : this.hasQuery
         ? SortOrder.Match
         : SortOrder.Dances;
@@ -126,7 +128,8 @@ export class SongSort {
       : prefix + ` from ${this.directionDescription}`;
   }
 
-  private get directionDescription(): string {
+  /** "slowest to fastest". Mirrors SongSort.DirectionDescription on the server */
+  public get directionDescription(): string {
     if (this.direction === "asc") {
       switch (this.computedId) {
         case SortOrder.Tempo:
@@ -180,9 +183,9 @@ export class SongSort {
     }
 
     const parts = query.split("_").map((p) => p.trim());
-    return (
-      toTitleCase(parts[0] || "") +
-      (parts.length === 2 && parts[1]?.toLowerCase() === "desc" ? "_desc" : "")
-    );
+    const id = toTitleCase(parts[0] || "");
+    const descending = parts.length === 2 && parts[1]?.toLowerCase() === "desc";
+    // The best match first is the only way round that one goes
+    return id + (descending && id !== SortOrder.Match ? "_desc" : "");
   }
 }

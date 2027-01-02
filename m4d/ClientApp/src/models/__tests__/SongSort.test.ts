@@ -2,6 +2,18 @@ import { describe, expect, it } from "vitest";
 import { SongSort } from "../SongSort";
 
 describe("SongSort", () => {
+  // As the server sorts them: without a keyword search there's nothing to match
+  it.each([
+    [undefined, true, "sorted by Closest Match"],
+    ["Closest", true, "sorted by Closest Match"],
+    ["Closest_desc", true, "sorted by Closest Match"],
+    ["Closest", false, "sorted by Dance Rating from most popular to least popular"],
+    ["Closest_desc", false, "sorted by Dance Rating from most popular to least popular"],
+    [undefined, false, "sorted by Dance Rating from most popular to least popular"],
+  ])("describes %s with a keyword search: %s", (sort, hasQuery, expected) => {
+    expect(new SongSort(sort, hasQuery).description).toEqual(expected);
+  });
+
   describe("change", () => {
     it("switches to a new column ascending when no sort is set", () => {
       const sort = new SongSort();

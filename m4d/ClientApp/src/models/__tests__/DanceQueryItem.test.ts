@@ -26,6 +26,33 @@ describe("DanceQueryItem", () => {
     expect(item.tagQuery?.hasTags).toBe(true);
   });
 
+  // The server takes a dance id in either case, so a link that works there has to work here
+  it("parses a lower-case id", () => {
+    const item = DanceQueryItem.fromValue("bol+2");
+    expect(item.id).toEqual("BOL");
+    expect(item.threshold).toEqual(2);
+    expect(item.toString()).toEqual("BOL+2");
+  });
+
+  it.each([
+    ["BOL", true],
+    ["bol+2|+Fast:Tempo", true],
+    ["BOL*-3", true],
+    ["ZZZ", false],
+    ["Bolero", false],
+    ["", false],
+  ])("says whether %s names a dance", (value, expected) => {
+    expect(DanceQueryItem.isValidValue(value)).toBe(expected);
+  });
+
+  // As the server reads it, where the number has to fit in an int
+  it("caps a huge threshold", () => {
+    const item = DanceQueryItem.fromValue("BOL+99999999999");
+    expect(item.threshold).toEqual(2147483647);
+    expect(item.tags).toBeUndefined();
+    expect(DanceQueryItem.fromValue("BOL-9999999").threshold).toEqual(-9999999);
+  });
+
   it("parses a negative threshold", () => {
     const item = DanceQueryItem.fromValue("RMB-3|Fun:Other");
     expect(item.id).toEqual("RMB");

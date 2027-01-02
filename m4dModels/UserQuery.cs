@@ -315,34 +315,40 @@ public class UserQuery
     /// are left out. Mirrors <c>phrase</c> in UserQuery.ts; user-filter-descriptions.json holds
     /// the cases both sides test.
     /// </summary>
-    public string Phrase
+    public string Phrase => PhraseFor(false);
+
+    /// <summary>
+    /// <see cref="Phrase"/>, or with <paramref name="negated"/> its opposite: "not in my
+    /// favorites", "user1 didn't vote for Salsa". Whether the clause is an include or an exclude
+    /// doesn't come into it.
+    /// </summary>
+    public string PhraseFor(bool negated)
     {
-        get
+        if (IsEmpty)
         {
-            if (IsEmpty)
-            {
-                return string.Empty;
-            }
-
-            var user = IsIdentity ? "I" : DisplayName;
-            var my = IsIdentity ? "my" : $"{DisplayName}'s";
-
-            var dances = ArgumentDances;
-            var danceNames = dances.Count == 0
-                ? string.Empty
-                : " " + string.Join(" or ", dances.Select(d => d.Name));
-
-            return Modifier switch
-            {
-                'l' => $"in {my} favorites",
-                'h' => $"in {my} blocked list",
-                'd' => $"{user} voted for{danceNames}",
-                'x' => $"{user} voted against{danceNames}",
-                't' => $"{user} tagged {TagLabel}{TagScopeLabel}",
-                'r' => $"{user} took the tag {TagLabel} off{TagScopeLabel}",
-                _ => $"{user} edited",
-            };
+            return string.Empty;
         }
+
+        var user = IsIdentity ? "I" : DisplayName;
+        var my = IsIdentity ? "my" : $"{DisplayName}'s";
+
+        var dances = ArgumentDances;
+        var danceNames = dances.Count == 0
+            ? string.Empty
+            : " " + string.Join(" or ", dances.Select(d => d.Name));
+
+        string Did(string did, string didNot) => $"{user} {(negated ? $"didn't {didNot}" : did)}";
+
+        return Modifier switch
+        {
+            'l' => $"{(negated ? "not " : "")}in {my} favorites",
+            'h' => $"{(negated ? "not " : "")}in {my} blocked list",
+            'd' => $"{Did("voted", "vote")} for{danceNames}",
+            'x' => $"{Did("voted", "vote")} against{danceNames}",
+            't' => $"{Did("tagged", "tag")} {TagLabel}{TagScopeLabel}",
+            'r' => $"{Did("took", "take")} the tag {TagLabel} off{TagScopeLabel}",
+            _ => Did("edited", "edit"),
+        };
     }
 
     private string TagScopeLabel

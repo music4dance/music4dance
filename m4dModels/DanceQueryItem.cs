@@ -33,8 +33,9 @@ public partial class DanceQueryItem
         }
 
         var dance = Dances.Instance.DanceFromId(match.Groups[1].Value) ?? throw new Exception($"Couldn't find dance {match.Groups[1].Value}");
-        var weight = match.Groups[5].Success && !string.IsNullOrEmpty(match.Groups[5].Value)
-            ? int.Parse(match.Groups[5].Value) : 1;
+        // A number in a URL can be too big to read, when all it can mean is "more than anyone has"
+        var digits = match.Groups[5].Value;
+        var weight = digits.Length == 0 ? 1 : int.TryParse(digits, out var votes) ? votes : int.MaxValue;
 
         var tags = match.Groups[6].Success ? match.Groups[6].Value : null;
 
@@ -122,6 +123,6 @@ public partial class DanceQueryItem
         }
     }
 
-    [GeneratedRegex(@"^([a-zA-Z0-9]+)(\*)?([a-zA-Z0-9]+)?([+-]?)(\d*)\|?(.*)?$")]
+    [GeneratedRegex(@"^([a-zA-Z0-9]+)(\*)?([a-zA-Z0-9]+)?([+-]?)([0-9]*)\|?(.*)?$")]
     private static partial Regex ThresholdWithTagsRegex();
 }

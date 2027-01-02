@@ -46,6 +46,13 @@ public class TagQuery
 
     public bool IsEmpty => TagList.IsEmpty;
 
+    /// <summary>
+    /// The tags with their signs, in the order they're written, as the client has them.
+    /// <see cref="TagList"/> sorts them.
+    /// </summary>
+    public IReadOnlyList<string> WrittenTags => _tagString.Split('|',
+        StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
     public static string TagFromFacetId(string facetId)
     {
         if (string.IsNullOrWhiteSpace(facetId))

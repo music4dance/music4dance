@@ -357,6 +357,13 @@ public class SongFilter
             : (idx == 0 ? null : Purchase[..idx], Purchase[(idx + 1)..]);
     }
 
+    /// <summary>The other way: service letters to be on any of, and to be on none of</summary>
+    public static string JoinPurchase(string include, string exclude)
+    {
+        var purchase = include + (string.IsNullOrEmpty(exclude) ? "" : $"{ExcludeSplit}{exclude}");
+        return string.IsNullOrEmpty(purchase) ? null : purchase;
+    }
+
     private static string BuildServiceClause(string services)
     {
         if (string.IsNullOrWhiteSpace(services))

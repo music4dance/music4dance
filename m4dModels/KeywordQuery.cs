@@ -5,29 +5,40 @@ namespace m4dModels;
 
 public class KeywordQuery(string s = "")
 {
+    /// <summary>The part of a search that isn't for one field</summary>
+    public const string Everywhere = "Everywhere";
+
     private readonly string data = s ?? "";
 
-    public static KeywordQuery FromParts(Dictionary<string, string> parts)
+    /// <summary>
+    /// The query for these parts: a simple one, which matches any of its words, when there's only
+    /// <see cref="Everywhere"/>, or else <see cref="AllWords"/>.
+    /// </summary>
+    public static KeywordQuery FromParts(Dictionary<string, string> parts) =>
+        parts.Any(p => !string.IsNullOrWhiteSpace(p.Value) && p.Key != Everywhere)
+            ? AllWords(parts.Select(p => (p.Key, p.Value)))
+            : new KeywordQuery(parts.GetValueOrDefault(Everywhere));
+
+    /// <summary>The query for songs that have all the words of every part where it looks for them</summary>
+    public static KeywordQuery AllWords(IEnumerable<(string Field, string Value)> parts) =>
+        new("`" + string.Join(" ", parts
+            .Where(p => !string.IsNullOrWhiteSpace(p.Value))
+            .OrderBy(p => p.Field == Everywhere)
+            .Select(p => p.Field == Everywhere ? p.Value : $"{p.Field}:({EscapeGrouping(p.Value)})")));
+
+    /// <summary>
+    /// The text by the field it's for, <see cref="Everywhere"/> last. Unlike GetField, a repeated
+    /// field (`Artist:(Ricky) Artist:(Martin)) keeps every clause.
+    /// </summary>
+    public IReadOnlyList<(string Field, string Value)> Clauses
     {
-        var simple = true;
-        var segments = new List<string>();
-        var everywhere = parts.TryGetValue("Everywhere", out var value) ? value : "";
-
-        foreach (var part in parts)
+        get
         {
-            if (!string.IsNullOrWhiteSpace(part.Value) && part.Key != "Everywhere")
-            {
-                segments.Add($"{part.Key}:({EscapeGrouping(part.Value)})");
-                simple = false;
-            }
+            var fields = !IsLucene ? [] : _regex.Matches(Keywords)
+                .Select(m => (Field: m.Groups["field"].Value, Value: Unescape(m.Groups["search"].Value).Trim()));
+            var everywhere = (IsLucene ? _regex.Replace(Keywords, "") : data).Trim();
+            return [.. fields.Append((Field: Everywhere, Value: everywhere)).Where(c => c.Value.Length > 0)];
         }
-
-        if (!string.IsNullOrEmpty(everywhere))
-        {
-            segments.Add(everywhere);
-        }
-
-        return new KeywordQuery(simple ? everywhere : "`" + string.Join(" ", segments));
     }
 
     public bool IsLucene => data.StartsWith('`');
@@ -57,22 +68,10 @@ public class KeywordQuery(string s = "")
                 return data;
             }
 
-            // Straight from the matches rather than Fields, so a repeated field
-            // (`Artist:(Ricky) Artist:(Martin)) keeps every clause. An empty group is invalid
-            // Lucene, so a blank value is dropped.
-            var search = Keywords;
-            var segments = _regex.Matches(search)
-                .Select(m => (Field: m.Groups["field"].Value, Value: Unescape(m.Groups["search"].Value).Trim()))
-                .Where(f => f.Value.Length > 0)
-                .Select(f => $"{f.Field}:({EscapeLucene(f.Value)})")
-                .ToList();
-            var everywhere = _regex.Replace(search, "").Trim();
-            if (everywhere.Length > 0)
-            {
-                segments.Add(EscapeLucene(everywhere));
-            }
-
-            return string.Join(" ", segments);
+            // An empty group is invalid Lucene, and Clauses has no blank ones
+            return string.Join(" ", Clauses.Select(c => c.Field == Everywhere
+                ? EscapeLucene(c.Value)
+                : $"{c.Field}:({EscapeLucene(c.Value)})"));
         }
     }
 

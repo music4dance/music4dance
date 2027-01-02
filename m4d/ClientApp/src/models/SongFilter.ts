@@ -37,8 +37,8 @@ export class SongFilter {
     filter.searchString = SongFilter.readCell(cells, idx++);
     filter.purchase = SongFilter.readCell(cells, idx++);
     filter.user = SongFilter.readCell(cells, idx++);
-    filter.tempoMin = SongFilter.readNumberCell(cells, idx++);
-    filter.tempoMax = SongFilter.readNumberCell(cells, idx++);
+    filter.tempoMin = SongFilter.readTempoCell(cells, idx++);
+    filter.tempoMax = SongFilter.readTempoCell(cells, idx++);
     if (filter.version > 1) {
       filter.lengthMin = SongFilter.readNumberCell(cells, idx++);
       filter.lengthMax = SongFilter.readNumberCell(cells, idx++);
@@ -86,11 +86,18 @@ export class SongFilter {
     return cells.length >= index && cells[index] && cells[index] !== "." ? cells[index] : undefined;
   }
 
-  private static readNumberCell(cells: string[], index: number): number | undefined {
-    const val =
-      cells.length >= index && cells[index] && cells[index] !== "." ? cells[index] : undefined;
+  // Like the server, a cell that isn't a number is as good as empty, and only a tempo has a fraction
+  private static readNumberCell(
+    cells: string[],
+    index: number,
+    pattern = /^-?\d+$/,
+  ): number | undefined {
+    const val = SongFilter.readCell(cells, index);
+    return val && pattern.test(val) ? Number(val) : undefined;
+  }
 
-    return val ? Number.parseFloat(val) : undefined;
+  private static readTempoCell(cells: string[], index: number): number | undefined {
+    return SongFilter.readNumberCell(cells, index, /^-?\d+(\.\d+)?$/);
   }
 
   @jsonMember(Number) public version?: number = 1;

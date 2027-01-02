@@ -2,7 +2,7 @@
 
 **Type:** Reference
 **Status:** Current
-**Last verified:** 2026-12-31 (version handling and cell escaping); 2026-12-30 (the user cell and Advanced Search's By User section); the rest 2026-10-01 (code references checked, behavior not re-traced)
+**Last verified:** 2027-01-01 (sorts and dance thresholds); 2026-12-31 (version handling and cell escaping); 2026-12-30 (the user cell and Advanced Search's By User section); the rest 2026-10-01 (code references checked, behavior not re-traced)
 **Code:** `m4dModels/SongFilter.cs`, `m4dModels/SongFilterNext.cs`, `m4d/ClientApp/src/models/SongFilter.ts`, `m4dModels/UserFilter.cs`, `m4d/ClientApp/src/models/UserFilter.ts`, `m4d/ClientApp/src/pages/advanced-search/userCell.ts`, `m4d/Controllers/CustomSearchController.cs`
 
 ## Overview
@@ -51,7 +51,9 @@ nextVersion, ...)` picks `SongFilterNext` vs `SongFilter` based on
   `NewerFilterVersionException`, so a caller that forgets to check fails instead of searching for
   everything. `SongController`'s search, export and Spotify actions show a "Search not available"
   page (400), and `api/song` returns 400. The client never gets one of these strings from the server,
-  so it has no check.
+  so it has no check. The v3 format itself has a parser, writer and v2 converter on both sides
+  (`m4dModels/Query/`, `m4d/ClientApp/src/models/Query/`), but `SongFilter` doesn't use them yet: see
+  [search-builder](../plans/search-builder.md).
 - **Cell escaping**: literal `-` inside a cell (e.g. a dance-group tag name) is escaped as `\-`
   before joining, then unescaped after splitting. The server splits on a `-` with no `\` before it;
   the client swaps `\-` for `U+001A` while it splits. A cell value of `.` or empty means "not set"
@@ -694,3 +696,9 @@ Results render through a **separate** model and Vue page, not `song-index`:
 - 2026-12-31: the server keeps strings from newer versions, and no longer uses `~` as a stand-in for
   an escaped hyphen, which turned a typed `~` into `-` (Phase 0 of
   [search-builder](../plans/search-builder.md)).
+- 2027-01-01: fixes found while building Phase 1 of [search-builder](../plans/search-builder.md). A
+  dance's vote threshold stops at the biggest `int`, because a larger number in a link caused a
+  server error. The `Closest` sort, and one the site doesn't know, are now the default sort; they went
+  by dance rating even with text to match. The server's descriptions of the `Edited` and `Dances`
+  sorts give the right direction. The client reads dance ids in either case and numbers as the server
+  does.

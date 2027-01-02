@@ -61,6 +61,16 @@ describe("song filter", () => {
     expect(f.lengthMax).toEqual(180);
   });
 
+  it("should read numbers as the server does", () => {
+    const filter = SongFilter.buildFilter("v2-Advanced------99.5-1e2-60.0-240-2x--7");
+    expect(filter.tempoMin).toEqual(99.5);
+    expect(filter.tempoMax).toBeUndefined();
+    expect(filter.lengthMin).toBeUndefined();
+    expect(filter.lengthMax).toEqual(240);
+    expect(filter.page).toBeUndefined();
+    expect(filter.level).toEqual(7);
+  });
+
   it("should pass isEmpty on a trivial filter", () => {
     const f = SongFilter.buildFilter("");
     expect(f).toBeDefined();
